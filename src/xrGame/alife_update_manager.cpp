@@ -273,7 +273,7 @@ void CALifeUpdateManager::new_game(LPCSTR save_name)
 	for (; I != E; ++I)
 		(*I).second->on_register();
 
-#ifdef DEBUG
+#if defined(DEBUG) && !defined(ENGINE_LUA_ALIFE_STORAGE_MANAGER_CALLBACKS)
 	save								(save_name);
 #endif // #ifdef DEBUG
 

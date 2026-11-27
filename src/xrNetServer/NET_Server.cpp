@@ -3,7 +3,11 @@
 #include "dxerr.h"
 #else
 #ifndef DXTRACE_ERR
+#ifdef DEBUG
 #define DXTRACE_ERR(str, hr) (Msg("! DXERR %s: 0x%08x", (str), (unsigned)(hr)), (hr))
+#else
+#define DXTRACE_ERR(str, hr) (hr)
+#endif
 #endif
 #endif
 #include "NET_Common.h"

@@ -96,3 +96,16 @@ target_link_libraries(xrCore PUBLIC
     comdlg32
     ws2_32
 )
+
+if(MINGW OR CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    set_source_files_properties(
+        rt_lzo1x_1.cpp
+        rt_lzo1x_9x.cpp
+        rt_lzo1x_d1.cpp
+        rt_lzo1x_d2.cpp
+        rt_lzo1x_d3.cpp
+        LzHuf.cpp
+        ppmd_compressor.cpp
+        PROPERTIES COMPILE_OPTIONS "-O2;-fno-tree-vectorize;-fno-tree-slp-vectorize;-fno-tree-loop-distribute-patterns"
+    )
+endif()

@@ -285,9 +285,7 @@ int CScriptEngine::lua_pcall_failed(lua_State* L)
 #if !XRAY_EXCEPTIONS
 	Debug.fatal(DEBUG_INFO, error_msg);
 #endif
-	if (lua_isstring(L, -1))
-		lua_pop(L, 1);
-	return (LUA_ERRRUN);
+	return (lua_gettop(L) > 0 ? 1 : 0);
 }
 
 void lua_cast_failed(lua_State* L, LUABIND_TYPE_INFO info)

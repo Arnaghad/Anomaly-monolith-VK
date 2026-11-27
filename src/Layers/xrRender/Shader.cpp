@@ -153,16 +153,24 @@ BOOL ShaderElement::equal(ShaderElement* S)
 //
 BOOL Shader::equal(Shader& S)
 {
+	auto eq = [](const ref_selement& a, const ref_selement& b) -> BOOL
+	{
+		if (!a && !b) return TRUE;
+		if (!a || !b) return FALSE;
+		return const_cast<ShaderElement*>(&*a)->equal(const_cast<ShaderElement*>(&*b));
+	};
 	return
-		E[0]->equal(&*S.E[0]) &&
-		E[1]->equal(&*S.E[1]) &&
-		E[2]->equal(&*S.E[2]) &&
-		E[3]->equal(&*S.E[3]) &&
-		E[4]->equal(&*S.E[4]);
+		eq(E[0], S.E[0]) &&
+		eq(E[1], S.E[1]) &&
+		eq(E[2], S.E[2]) &&
+		eq(E[3], S.E[3]) &&
+		eq(E[4], S.E[4]);
 }
 
 BOOL Shader::equal(Shader* S)
 {
+	if (0 == S && 0 == this) return TRUE;
+	if (0 == S || 0 == this) return FALSE;
 	return equal(*S);
 }
 

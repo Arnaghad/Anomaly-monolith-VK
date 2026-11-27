@@ -42,6 +42,12 @@
 #include "../../entitycondition.h"
 #include "../../../xrServerEntities/script_engine.h"
 #include "ai_stalker_impl.h"
+
+CAgentManager& CAI_Stalker::agent_manager() const
+{
+	return (Level().seniority_holder().team(g_Team()).squad(g_Squad()).group(g_Group()).agent_manager());
+}
+
 #include "../../sound_player.h"
 #include "../../stalker_sound_data.h"
 #include "../../stalker_sound_data_visitor.h"

@@ -46,6 +46,7 @@ if(MINGW OR CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 
     add_compile_options(
         -fno-strict-aliasing
+        "$<$<NOT:$<CONFIG:Debug>>:-fno-delete-null-pointer-checks>"
         -Wno-unknown-pragmas
         -Wno-unused-parameter
         -Wno-unused-variable
