@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "../xrRender/r__dsgraph_structure.h"
 #include "../xrRender/r__occlusion.h"
@@ -134,6 +134,10 @@ public:
 		
 		// HDR10
 		u32 dx11_hdr10 : 1;
+
+		// Optional modded-exes postprocess shaders
+		u32 fakescope_shader : 1;
+		u32 heatvision_shader : 1;
 		
 		float forcegloss_v;
 	} o;

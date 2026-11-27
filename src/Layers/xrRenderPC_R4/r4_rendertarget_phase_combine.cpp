@@ -558,11 +558,11 @@ void CRenderTarget::phase_combine()
 		phase_nightvision();
 
 	//--DSR-- HeatVision_start
-	if (ps_r2_heatvision > 0)
+	if (ps_r2_heatvision > 0 && RImplementation.o.heatvision_shader)
 		phase_heatvision();
 	//--DSR-- HeatVision_end
 
-	if (scope_fake_enabled)
+	if (scope_fake_enabled && RImplementation.o.fakescope_shader)
 	{
 		phase_fakescope(); //crookr
 	}

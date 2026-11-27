@@ -493,6 +493,8 @@ void CRender::create()
 	o.ssfx_motionblur = FS.exist(fn, "$game_shaders$", "r3\\ssfx_motion_blur", ".ps") ? 1 : 0;
 	o.ssfx_motionvectors = FS.exist(fn, "$game_shaders$", "r3\\screenspace_mvectors", ".h") ? 1 : 0;
 	o.ssfx_glass = FS.exist(fn, "$game_shaders$", "r3\\ssfx_glass", ".ps") ? 1 : 0; 
+	o.fakescope_shader = FS.exist(fn, "$game_shaders$", "r3\\fakescope", ".ps") ? 1 : 0;
+	o.heatvision_shader = FS.exist(fn, "$game_shaders$", "r3\\heatvision", ".ps") ? 1 : 0;
 
 	Msg("- Supports SSS UPDATE 23");
 	Msg("- SSS CORE INSTALLED %i", o.ssfx_core);
