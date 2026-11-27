@@ -3,6 +3,9 @@
 
 #include "xrMemory_align.h"
 #include "xrMemory_pure.h"
+#ifdef XRAY_USE_MIMALLOC
+# include <mimalloc.h>
+#endif
 
 #ifndef __BORLANDC__
 
@@ -53,12 +56,16 @@ void* xrMemory::mem_alloc(size_t size
 #ifdef PURE_ALLOC
 	if (g_use_pure_alloc)
 	{
+#ifdef XRAY_USE_MIMALLOC
+		void* result = mi_zalloc_aligned(size ? size : 1, PURE_MEMORY_ALIGNMENT);
+#else
 		//void* result = malloc(size);
 		void* result = _aligned_malloc(size, PURE_MEMORY_ALIGNMENT);
 #ifdef PURE_MEMORY_FILL_ZERO
 		if (result)
 			memset(result, 0, size);
 #endif // PURE_MEMORY_FILL_ZERO
+#endif // XRAY_USE_MIMALLOC
 
 #ifdef USE_MEMORY_MONITOR
         memory_monitor::monitor_alloc(result, size, _name);
@@ -141,8 +148,12 @@ void xrMemory::mem_free(void* P)
 #ifdef PURE_ALLOC
 	if (g_use_pure_alloc)
 	{
+#ifdef XRAY_USE_MIMALLOC
+		mi_free(P);
+#else
 		//free(P);
 		_aligned_free(P);
+#endif
 		return;
 	}
 #endif // PURE_ALLOC
@@ -196,6 +207,12 @@ void* xrMemory::mem_realloc(void* P, size_t size
 #ifdef PURE_ALLOC
 	if (g_use_pure_alloc)
 	{
+#ifdef XRAY_USE_MIMALLOC
+		size_t old_size = P ? mi_usable_size(P) : 0;
+		void* result = mi_realloc_aligned(P, size ? size : 1, PURE_MEMORY_ALIGNMENT);
+		if (result && size > old_size)
+			memset((u8*)result + old_size, 0, size - old_size);
+#else
 #ifdef PURE_MEMORY_FILL_ZERO
 		size_t old_size = P ? _aligned_msize(P, PURE_MEMORY_ALIGNMENT, 0) : 0;
 #endif // PURE_MEMORY_FILL_ZERO
@@ -207,6 +224,7 @@ void* xrMemory::mem_realloc(void* P, size_t size
 		if (result && size > old_size)
 			memset((u8*)result + old_size, 0, size - old_size);
 #endif // PURE_MEMORY_FILL_ZERO
+#endif // XRAY_USE_MIMALLOC
 
 # ifdef USE_MEMORY_MONITOR
         memory_monitor::monitor_free(P);

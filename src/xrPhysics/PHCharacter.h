@@ -20,10 +20,10 @@ class CPHAICharacter;
 
 namespace ALife
 {
-	enum EHitType;
+	enum EHitType : u32;
 };
 
-static enum EEnvironment
+enum EEnvironment
 {
 	peOnGround,
 	peAtWall,

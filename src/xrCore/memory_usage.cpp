@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include <malloc.h>
 #include <errno.h>
+#include <psapi.h>
 
 XRCORE_API void vminfo(size_t* _free, size_t* reserved, size_t* committed)
 {
@@ -39,6 +40,12 @@ XRCORE_API void log_vminfo()
 
 size_t xrMemory::mem_usage()
 {
+#if defined(XRAY_USE_MIMALLOC) || (defined(__GNUC__) && !defined(_MSC_VER))
+	PROCESS_MEMORY_COUNTERS pmc = {};
+	if (GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc)))
+		return pmc.WorkingSetSize;
+	return 0;
+#else
 	_HEAPINFO hinfo = {};
 	int status;
 	size_t bytesUsed = 0;
@@ -64,4 +71,5 @@ size_t xrMemory::mem_usage()
 		break;
 	}
 	return bytesUsed;
+#endif
 }

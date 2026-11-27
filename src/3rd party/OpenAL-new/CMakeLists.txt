@@ -1,0 +1,135 @@
+add_library(OpenAL-new STATIC
+    common/alcomplex.cpp
+    common/alfstream.cpp
+    common/almalloc.cpp
+    common/alstring.cpp
+    common/dynload.cpp
+    common/polyphase_resampler.cpp
+    common/ringbuffer.cpp
+    common/strutils.cpp
+    common/threads.cpp
+    al/auxeffectslot.cpp
+    al/buffer.cpp
+    al/effect.cpp
+    al/effects/autowah.cpp
+    al/effects/chorus.cpp
+    al/effects/compressor.cpp
+    al/effects/convolution.cpp
+    al/effects/dedicated.cpp
+    al/effects/distortion.cpp
+    al/effects/echo.cpp
+    al/effects/effects.cpp
+    al/effects/equalizer.cpp
+    al/effects/fshifter.cpp
+    al/effects/modulator.cpp
+    al/effects/null.cpp
+    al/effects/pshifter.cpp
+    al/effects/reverb.cpp
+    al/effects/vmorpher.cpp
+    al/error.cpp
+    al/event.cpp
+    al/extension.cpp
+    al/filter.cpp
+    al/listener.cpp
+    al/source.cpp
+    al/state.cpp
+    al/eax/api.cpp
+    al/eax/call.cpp
+    al/eax/exception.cpp
+    al/eax/fx_slot_index.cpp
+    al/eax/fx_slots.cpp
+    al/eax/globals.cpp
+    al/eax/utils.cpp
+    alc/alc.cpp
+    alc/alu.cpp
+    alc/alconfig.cpp
+    alc/context.cpp
+    alc/device.cpp
+    alc/effects/autowah.cpp
+    alc/effects/chorus.cpp
+    alc/effects/compressor.cpp
+    alc/effects/convolution.cpp
+    alc/effects/dedicated.cpp
+    alc/effects/distortion.cpp
+    alc/effects/echo.cpp
+    alc/effects/equalizer.cpp
+    alc/effects/fshifter.cpp
+    alc/effects/modulator.cpp
+    alc/effects/null.cpp
+    alc/effects/pshifter.cpp
+    alc/effects/reverb.cpp
+    alc/effects/vmorpher.cpp
+    alc/panning.cpp
+    alc/backends/base.cpp
+    alc/backends/loopback.cpp
+    alc/backends/null.cpp
+    alc/backends/winmm.cpp
+    alc/backends/dsound.cpp
+    alc/backends/wasapi.cpp
+    alc/backends/wave.cpp
+    core/ambdec.cpp
+    core/ambidefs.cpp
+    core/bformatdec.cpp
+    core/bs2b.cpp
+    core/bsinc_tables.cpp
+    core/buffer_storage.cpp
+    core/context.cpp
+    core/converter.cpp
+    core/cpu_caps.cpp
+    core/cubic_tables.cpp
+    core/devformat.cpp
+    core/device.cpp
+    core/effectslot.cpp
+    core/except.cpp
+    core/filters/biquad.cpp
+    core/filters/nfc.cpp
+    core/filters/splitter.cpp
+    core/fmt_traits.cpp
+    core/fpu_ctrl.cpp
+    core/helpers.cpp
+    core/hrtf.cpp
+    core/logging.cpp
+    core/mastering.cpp
+    core/mixer.cpp
+    core/uhjfilter.cpp
+    core/uiddefs.cpp
+    core/voice.cpp
+    core/mixer/mixer_c.cpp
+    core/mixer/mixer_sse.cpp
+    core/mixer/mixer_sse2.cpp
+    core/mixer/mixer_sse3.cpp
+    core/mixer/mixer_sse41.cpp
+)
+
+target_include_directories(OpenAL-new
+    PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/common"
+)
+
+target_compile_definitions(OpenAL-new
+    PUBLIC
+        AL_LIBTYPE_STATIC
+    PRIVATE
+        AL_BUILD_LIBRARY
+        AL_ALEXT_PROTOTYPES
+        ALC_API=
+        AL_API=
+        RESTRICT=__restrict
+)
+
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    set_source_files_properties(core/mixer/mixer_sse2.cpp PROPERTIES COMPILE_OPTIONS "-msse2")
+    set_source_files_properties(core/mixer/mixer_sse3.cpp PROPERTIES COMPILE_OPTIONS "-msse3")
+    set_source_files_properties(core/mixer/mixer_sse41.cpp PROPERTIES COMPILE_OPTIONS "-msse4.1")
+endif()
+
+target_link_libraries(OpenAL-new PUBLIC
+    ole32
+    winmm
+    avrt
+    ksuser
+    uuid
+)

@@ -74,6 +74,7 @@ namespace xray
 
 			void check_stack_overflow(u32 stack_increment)
 			{
+#ifdef _MSC_VER
 				__try
 				{
 					void* p = _alloca(stack_increment);
@@ -83,6 +84,9 @@ namespace xray
 				{
 					_resetstkoflw();
 				}
+#else
+				(void)stack_increment;
+#endif
 			}
 
 			void string_tupples::error_process() const

@@ -5,7 +5,9 @@
 #include "os_clipboard.h"
 
 #include <sal.h>
+#ifdef _MSC_VER
 #include <dxerr.h>
+#endif
 
 #pragma warning(push)
 #pragma warning(disable:4995)
@@ -29,7 +31,11 @@ static BOOL bException = TRUE;
 #ifndef NO_BUG_TRAP
 # define USE_BUG_TRAP
 #endif //-!NO_BUG_TRAP
+#ifdef _MSC_VER
 # define DEBUG_INVOKE __asm int 3
+#else
+# define DEBUG_INVOKE DebugBreak()
+#endif
 static BOOL bException = FALSE;
 #endif
 
@@ -84,6 +90,7 @@ namespace crash_saving
 // demonized: print stack trace
 #include <Windows.h>
 #include "mezz_stringbuffer.h"
+#ifdef _MSC_VER
 #include "../3rd party/stackwalker/include/StackWalker.h"
 class xr_StackWalker : public StackWalker {
 public:
@@ -107,6 +114,7 @@ protected:
         Msg("%s", s.c_str());
     }
 };
+#endif
 extern void printLuaStack();
 void LogStackTrace(LPCSTR header = nullptr, bool printStack = false)
 {
@@ -119,8 +127,15 @@ void LogStackTrace(LPCSTR header = nullptr, bool printStack = false)
     if (printStack) {
         printLuaStack();
         Msg("\n");
+#ifdef _MSC_VER
         auto s = xr_StackWalker();
         s.ShowCallstack();
+#else
+        void* frames[64];
+        USHORT count = CaptureStackBackTrace(0, 64, frames, nullptr);
+        for (USHORT i = 0; i < count; ++i)
+            Msg("  [%u] 0x%p", (unsigned)i, frames[i]);
+#endif
     }
 }
 
@@ -239,7 +254,10 @@ void xrDebug::gather_info(const char* expression, const char* description, const
 void xrDebug::do_exit(const std::string& message)
 {
 	FlushLog();
-	MessageBox(NULL, message.c_str(), "Error", MB_OK | MB_ICONERROR | MB_SYSTEMMODAL);
+	if (getenv("XRAY_NO_DIALOGS") != nullptr)
+		fprintf(stderr, "Error: %s\n", message.c_str());
+	else
+		MessageBox(NULL, message.c_str(), "Error", MB_OK | MB_ICONERROR | MB_SYSTEMMODAL);
 	TerminateProcess(GetCurrentProcess(), 1);
 }
 
@@ -277,14 +295,21 @@ void xrDebug::backend(const char* expression, const char* description, const cha
     if (IsDebuggerPresent())
         DebugBreak();
 
-	ShowCursor(true);
-	ShowWindow(GetActiveWindow(), SW_FORCEMINIMIZE);
-	MessageBox(
-		NULL,
-		assertion_info,
-		"Fatal Error",
-		MB_OK | MB_ICONERROR | MB_SYSTEMMODAL
-	);
+	if (getenv("XRAY_NO_DIALOGS") != nullptr)
+	{
+		fprintf(stderr, "Fatal Error:\n%s\n", assertion_info);
+	}
+	else
+	{
+		ShowCursor(true);
+		ShowWindow(GetActiveWindow(), SW_FORCEMINIMIZE);
+		MessageBox(
+			NULL,
+			assertion_info,
+			"Fatal Error",
+			MB_OK | MB_ICONERROR | MB_SYSTEMMODAL
+		);
+	}
 
 	CS.Leave();
 
@@ -702,6 +727,7 @@ void save_mini_dump (_EXCEPTION_POINTERS* pExceptionInfo)
             xr_strcat ( szDumpPath, t_stemp );
             xr_strcat ( szDumpPath, ".mdmp" );
 
+#ifdef _MSC_VER
             __try
             {
                 if (FS.path_exist("$logs$"))
@@ -714,6 +740,17 @@ void save_mini_dump (_EXCEPTION_POINTERS* pExceptionInfo)
                 xr_strcpy (szDumpPath,"logs/");
                 xr_strcat (szDumpPath,temp);
             }
+#else
+            if (FS.path_exist("$logs$"))
+                FS.update_path (szDumpPath,"$logs$",szDumpPath);
+            else
+            {
+                string_path temp;
+                xr_strcpy (temp,szDumpPath);
+                xr_strcpy (szDumpPath,"logs/");
+                xr_strcat (szDumpPath,temp);
+            }
+#endif
 
             // create the file
             HANDLE hFile = ::CreateFile( szDumpPath, GENERIC_WRITE, FILE_SHARE_WRITE, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL );
@@ -841,7 +878,7 @@ LONG WINAPI UnhandledFilter(_EXCEPTION_POINTERS* pExceptionInfo)
 		xr_strcat(error_message, sizeof(error_message), "\r\n");
 #ifdef DEBUG
         if (!IsDebuggerPresent())
-            os_clipboard::update_clipboard(buffer);
+            os_clipboard::update_clipboard(error_message);
 #endif //-DEBUG
 	}
 
@@ -1156,7 +1193,9 @@ void debug_on_thread_spawn()
 	//std::set_terminate (_terminate);
 #endif // USE_BUG_TRAP
 
+#ifdef _MSC_VER
 	_set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+#endif
 	signal(SIGABRT, abort_handler);
 	signal(SIGABRT_COMPAT, abort_handler);
 	signal(SIGFPE, floating_point_handler);
@@ -1167,8 +1206,10 @@ void debug_on_thread_spawn()
 
 	_set_invalid_parameter_handler(&invalid_parameter_handler);
 
+#ifdef _MSC_VER
 	_set_new_mode(1);
 	_set_new_handler(&out_of_memory_handler);
+#endif
 	// std::set_new_handler (&std_out_of_memory_handler);
 
 	_set_purecall_handler(&pure_call_handler);

@@ -48,7 +48,7 @@ public:
     {
         if constexpr (Counter == CounterPolicy::Atomic)
         {
-            u32 t = __ref_count.fetch_sub(1, std::memory_order_acq_rel)
+            u32 t = __ref_count.fetch_sub(1, std::memory_order_acq_rel);
             return t - 1;
         }
         else
@@ -183,7 +183,7 @@ TEMPLATE_SPECIALIZATION
 class intrusive_ptr
 {
 public:
-    typedef object_type object_type;
+    using value_type = object_type;
     typedef _intrusive_ptr self_type;
 
 private:
@@ -387,14 +387,14 @@ IC typename _intrusive_ptr::self_type& _intrusive_ptr::operator=(intrusive_ptr<o
 }
 
 TEMPLATE_SPECIALIZATION
-IC typename _intrusive_ptr::object_type& _intrusive_ptr::operator*() const
+IC object_type& _intrusive_ptr::operator*() const
 {
     VERIFY(m_object);
     return (*m_object);
 }
 
 TEMPLATE_SPECIALIZATION
-IC typename _intrusive_ptr::object_type* _intrusive_ptr::operator->() const
+IC object_type* _intrusive_ptr::operator->() const
 {
     VERIFY(m_object);
     return (m_object);
@@ -432,7 +432,7 @@ IC void _intrusive_ptr::set(self_type const& rhs)
 }
 
 TEMPLATE_SPECIALIZATION
-IC typename _intrusive_ptr::object_type* _intrusive_ptr::get() const noexcept
+IC object_type* _intrusive_ptr::get() const noexcept
 {
     return (m_object);
 }

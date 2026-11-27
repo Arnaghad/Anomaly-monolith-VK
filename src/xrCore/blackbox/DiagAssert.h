@@ -224,9 +224,9 @@ DiagOutputVB(LPCSTR szMsg);
 // occurs on the expansion of the macro.
 #pragma warning ( disable : 4127 )
 
-#ifdef _EDITOR
+#if defined(_EDITOR) || !defined(_MSC_VER)
 #   define PORTABLE_BUGSLAYERUTIL
-#endif // _EDITOR
+#endif // _EDITOR || !_MSC_VER
 
 #ifdef PORTABLE_BUGSLAYERUTIL
 #define ASSERTMACRO(a,x)                                            \

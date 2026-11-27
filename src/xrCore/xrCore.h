@@ -30,14 +30,14 @@
 
 #if (defined(_DEBUG) || defined(MIXED) || defined(DEBUG)) && !defined(FORCE_NO_EXCEPTIONS)
 // "debug" or "mixed"
-#if !defined(_CPPUNWIND)
+#if !defined(_CPPUNWIND) && !defined(__EXCEPTIONS)
 #error Please enable exceptions...
 #endif
 #define _HAS_EXCEPTIONS 1 // STL
 #define XRAY_EXCEPTIONS 1 // XRAY
 #else
 // "release"
-#if defined(_CPPUNWIND) && !defined __BORLANDC__
+#if defined(_CPPUNWIND) && !defined(__BORLANDC__) && !defined(__GNUC__)
 #error Please disable exceptions...
 #endif
 #define _HAS_EXCEPTIONS 1 // STL
@@ -52,6 +52,7 @@
 #endif
 
 # include "xrCore_platform.h"
+# include "mingw_compat.h"
 
 /*
 // stl-config
@@ -194,8 +195,13 @@
 #include <map>
 
 #ifndef _EDITOR
-# include <hash_map>
-# include <hash_set>
+# if defined(_MSC_VER)
+#  include <hash_map>
+#  include <hash_set>
+# else
+#  include <unordered_map>
+#  include <unordered_set>
+# endif
 #endif
 
 #include <string>
@@ -288,7 +294,11 @@ DEFINE_VECTOR(shared_str, RStringVec, RStringVecIt);
 DEFINE_SET(shared_str, RStringSet, RStringSetIt);
 DEFINE_VECTOR(xr_rtoken, RTokenVec, RTokenVecIt);
 
+#ifdef _MSC_VER
 #define xr_pure_interface __interface
+#else
+#define xr_pure_interface struct
+#endif
 
 #include "FS.h"
 #include "log.h"

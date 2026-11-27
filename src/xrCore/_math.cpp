@@ -324,6 +324,7 @@ void _initialize_cpu_thread()
 		_MM_SET_FLUSH_ZERO_MODE(_MM_FLUSH_ZERO_ON);
 		if (_denormals_are_zero_supported)
 		{
+#ifdef _MSC_VER
 			__try
 			{
 				_MM_SET_DENORMALS_ZERO_MODE(_MM_DENORMALS_ZERO_ON);
@@ -332,6 +333,9 @@ void _initialize_cpu_thread()
 			{
 				_denormals_are_zero_supported = FALSE;
 			}
+#else
+			_MM_SET_DENORMALS_ZERO_MODE(_MM_DENORMALS_ZERO_ON);
+#endif
 		}
 	}
 }
@@ -353,6 +357,7 @@ void thread_name(const char* name)
 	tn.szName = name;
 	tn.dwThreadID = DWORD(-1);
 	tn.dwFlags = 0;
+#ifdef _MSC_VER
 	__try
 	{
 		RaiseException(0x406D1388, 0, sizeof(tn) / sizeof(DWORD), (ULONG_PTR *)&tn);
@@ -360,6 +365,14 @@ void thread_name(const char* name)
 	__except (EXCEPTION_CONTINUE_EXECUTION)
 	{
 	}
+#else
+	if (IsDebuggerPresent())
+	{
+		// Only raise MSVC debugger thread-name exception when a debugger is attached
+		// (unhandled without SEH on MinGW otherwise).
+		(void)tn;
+	}
+#endif
 }
 #pragma pack(pop)
 

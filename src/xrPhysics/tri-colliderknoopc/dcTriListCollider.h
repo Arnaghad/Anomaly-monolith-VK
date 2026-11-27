@@ -35,8 +35,8 @@ public:
 private:
 	IC void VxToGlClTriState(u32 v, CDB::TRI* T_array);
 	IC void SideToGlClTriState(u32 v0, u32 v1, CDB::TRI* T_array);
-	template <class T>
-	IC int dSortTriPrimitiveCollide(T primitive,
+	template <class Primitive>
+	IC int dSortTriPrimitiveCollide(Primitive primitive,
 	                                dxGeom* o1, dxGeom* o2,
 	                                int flags, dContactGeom* contact, int skip,
 	                                const Fvector& AABB

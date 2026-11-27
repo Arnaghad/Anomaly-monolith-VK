@@ -8,7 +8,13 @@
 #pragma warning(push)
 #pragma warning(disable:4995)
 #include <malloc.h>
+#ifdef _MSC_VER
 #include "dxerr.h"
+#else
+#ifndef DXTRACE_ERR
+#define DXTRACE_ERR(str, hr) (Msg("! DXERR %s: 0x%08x", (str), (unsigned)(hr)), (hr))
+#endif
+#endif
 #include "profiler.h"
 
 //#pragma warning(pop)
@@ -1118,7 +1124,9 @@ void IPureClient::Sync_Thread()
 		clPing.dwTime_ClientSend = TimerAsync(device_timer);
 
 		// Send it
+#ifdef _MSC_VER
 		__try
+#endif
 		{
 			DPN_BUFFER_DESC desc;
 			DPNHANDLE hAsync = 0;
@@ -1132,11 +1140,13 @@ void IPureClient::Sync_Thread()
 				break;
 			}
 		}
+#ifdef _MSC_VER
 		__except (EXCEPTION_EXECUTE_HANDLER)
 		{
 			Msg("* CLIENT: SyncThread: EXIT. (failed to send - disconnected?)");
 			break;
 		}
+#endif
 
 		// Waiting for reply-packet to arrive
 		if (!net_Syncronised)

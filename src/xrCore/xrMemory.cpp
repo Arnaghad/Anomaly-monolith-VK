@@ -292,3 +292,48 @@ XRCORE_API BOOL is_stack_ptr(void* _ptr)
 	ptrdiff_t difference = (ptrdiff_t)_abs(s64(ptrdiff_t(ptr_local) - ptrdiff_t(ptr_refsound)));
 	return (difference < (512 * 1024));
 }
+
+#if defined(__GNUC__) && !defined(_MSC_VER) && !defined(NO_XRNEW)
+#include <new>
+#ifdef XRAY_USE_MIMALLOC
+#include <mimalloc.h>
+#endif
+
+static void* xr_cpp_new_impl(std::size_t size, std::size_t align)
+{
+#ifdef XRAY_USE_MIMALLOC
+	if (align > 16)
+		return mi_zalloc_aligned(size ? size : 1, align);
+#endif
+	(void)align;
+#ifdef DEBUG_MEMORY_NAME
+	return Memory.mem_alloc(size ? size : 1, "C++ NEW");
+#else
+	return Memory.mem_alloc(size ? size : 1);
+#endif
+}
+
+void* operator new(std::size_t size) { return xr_cpp_new_impl(size, 16); }
+void* operator new[](std::size_t size) { return xr_cpp_new_impl(size, 16); }
+void* operator new(std::size_t size, const std::nothrow_t&) noexcept { return xr_cpp_new_impl(size, 16); }
+void* operator new[](std::size_t size, const std::nothrow_t&) noexcept { return xr_cpp_new_impl(size, 16); }
+
+void* operator new(std::size_t size, std::align_val_t al) { return xr_cpp_new_impl(size, static_cast<std::size_t>(al)); }
+void* operator new[](std::size_t size, std::align_val_t al) { return xr_cpp_new_impl(size, static_cast<std::size_t>(al)); }
+void* operator new(std::size_t size, std::align_val_t al, const std::nothrow_t&) noexcept { return xr_cpp_new_impl(size, static_cast<std::size_t>(al)); }
+void* operator new[](std::size_t size, std::align_val_t al, const std::nothrow_t&) noexcept { return xr_cpp_new_impl(size, static_cast<std::size_t>(al)); }
+
+void operator delete(void* p) noexcept { if (p) Memory.mem_free(p); }
+void operator delete[](void* p) noexcept { if (p) Memory.mem_free(p); }
+void operator delete(void* p, std::size_t) noexcept { if (p) Memory.mem_free(p); }
+void operator delete[](void* p, std::size_t) noexcept { if (p) Memory.mem_free(p); }
+void operator delete(void* p, const std::nothrow_t&) noexcept { if (p) Memory.mem_free(p); }
+void operator delete[](void* p, const std::nothrow_t&) noexcept { if (p) Memory.mem_free(p); }
+
+void operator delete(void* p, std::align_val_t) noexcept { if (p) Memory.mem_free(p); }
+void operator delete[](void* p, std::align_val_t) noexcept { if (p) Memory.mem_free(p); }
+void operator delete(void* p, std::size_t, std::align_val_t) noexcept { if (p) Memory.mem_free(p); }
+void operator delete[](void* p, std::size_t, std::align_val_t) noexcept { if (p) Memory.mem_free(p); }
+void operator delete(void* p, std::align_val_t, const std::nothrow_t&) noexcept { if (p) Memory.mem_free(p); }
+void operator delete[](void* p, std::align_val_t, const std::nothrow_t&) noexcept { if (p) Memory.mem_free(p); }
+#endif

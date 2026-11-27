@@ -15,7 +15,7 @@
 #undef _WIN32_WINNT
 
 #ifndef _WIN32_WINNT
-#ifdef _MSC_VER
+#if defined(_MSC_VER) || defined(__GNUC__)
 #define _WIN32_WINNT _WIN32_WINNT_WIN7
 #else // ifdef _MSC_VER
 #define _WIN32_WINNT 0x0501

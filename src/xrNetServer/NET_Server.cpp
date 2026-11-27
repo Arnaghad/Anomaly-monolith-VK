@@ -1,5 +1,11 @@
 #include "stdafx.h"
+#ifdef _MSC_VER
 #include "dxerr.h"
+#else
+#ifndef DXTRACE_ERR
+#define DXTRACE_ERR(str, hr) (Msg("! DXERR %s: 0x%08x", (str), (unsigned)(hr)), (hr))
+#endif
+#endif
 #include "NET_Common.h"
 #include "net_server.h"
 #include <functional>

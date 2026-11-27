@@ -96,7 +96,12 @@ class resptr_core : public C
 protected:
 	typedef resptr_core this_type;
 	typedef resptr_core<T, C> self;
+	using C::p_;
+	using C::_inc;
+	using C::_dec;
+	using C::_set;
 public:
+	using C::_get;
 	// construction
 	resptr_core() { p_ = 0; }
 

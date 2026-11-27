@@ -29,9 +29,10 @@ public:
 
 #ifdef DEBUG
 	virtual shared_str	_BCL	getDebugName() = 0;
+#else
+    virtual shared_str	_BCL getDebugName() { return nullptr; }
 #endif
 	virtual u32 _BCL getID() { return 1; }
-    virtual shared_str	_BCL getDebugName() { return nullptr; }
 
 	virtual LPCSTR _BCL getDebugShader() { return nullptr; }
 	virtual LPCSTR _BCL getDebugTexture() { return nullptr; }

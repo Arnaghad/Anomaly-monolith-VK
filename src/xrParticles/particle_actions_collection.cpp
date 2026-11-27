@@ -4,8 +4,10 @@
 #include "particle_actions_collection.h"
 #include "particle_effect.h"
 
+#ifdef _MSC_VER
 #include <tbb/parallel_for.h>
 #include <tbb/blocked_range.h>
+#endif
 
 using namespace PAPI;
 

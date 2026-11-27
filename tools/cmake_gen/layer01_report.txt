@@ -1,0 +1,636 @@
+﻿=== c:\Backup\Source\anomaly-monolith-vk\src\xrCore\xrCore.vcxproj [Release|x64] (StaticLibrary, stdcpp17) ===
+  PCH: header='' create=['stdafx.cpp']
+  Defs: ['PROFILER_OPTICK', 'PURE_ALLOC', 'WIN32', 'NDEBUG', '_WINDOWS', '_USRDLL', 'XRCORE_EXPORTS', '_SECURE_SCL=0']
+  IncDirs: ['.', '$(SolutionDir)3rd party/optick-git/src', '$(XRAY_16X_LIBS)', '$(xrSdkDir)include']
+  Active sources (66):
+    blackbox/BlackBoxUI.cpp
+    blackbox/BSUFunctions.cpp
+    blackbox/CrashHandler.cpp
+    blackbox/GetLoadedModules.cpp
+    blackbox/IsNT.cpp
+    blackbox/NT4ProcessInfo.cpp
+    blackbox/stdafx_.cpp
+    blackbox/TLHELPProcessInfo.cpp
+    clsid.cpp
+    cpuid.cpp
+    crc32.cpp
+    dump_string.cpp
+    ShaderSourceCRC.cpp
+    FileSystem.cpp
+    FileSystem_borland.cpp
+    file_stream_reader.cpp
+    FS.cpp
+    FTimer.cpp
+    LocatorAPI.cpp
+    LocatorAPI_auth.cpp
+    LocatorAPI_defs.cpp
+    Lock.cpp
+    log.cpp
+    LzHuf.cpp
+    lzo_compressor.cpp
+    memory_allocation_stats.cpp
+    memory_monitor.cpp
+    memory_usage.cpp
+    mezz_stringbuffer.cpp
+    Model.cpp
+    NET_utils.cpp
+    os_clipboard.cpp
+    ppmd_compressor.cpp
+    rt_compressor.cpp
+    rt_compressor9.cpp
+    rt_lzo1x_1.cpp
+    rt_lzo1x_9x.cpp
+    rt_lzo1x_d1.cpp
+    rt_lzo1x_d2.cpp
+    rt_lzo1x_d3.cpp
+    rt_lzo_init.cpp
+    ScopeLock.cpp
+    stdafx.cpp
+    stream_reader.cpp
+    string_concatenations.cpp
+    xrCore.cpp
+    xrDebugNew.cpp
+    xrMemory.cpp
+    xrMemory_align.cpp
+    xrMemory_debug.cpp
+    xrMemory_POOL.cpp
+    xrMemory_pso_Copy.cpp
+    xrMemory_pso_Fill.cpp
+    xrMemory_pso_Fill32.cpp
+    xrMemory_subst_borland.cpp
+    xrMemory_subst_msvc.cpp
+    xrsharedmem.cpp
+    xrstring.cpp
+    xrSyncronize.cpp
+    Xr_ini.cpp
+    xr_shared.cpp
+    xr_trims.cpp
+    _compressed_normal.cpp
+    _math.cpp
+    _sphere.cpp
+    _std_extensions.cpp
+  Excluded (3): ['blackbox/DiagAssert.cpp', 'LocatorAPI_Notifications.cpp', 'xrDebug.cpp']
+
+=== c:\Backup\Source\anomaly-monolith-vk\src\Layers\xrAPI\xrAPI.vcxproj [Release|x64] (StaticLibrary, stdcpp17) ===
+  PCH: header='' create=['stdafx.cpp']
+  Defs: ['WIN32', 'NDEBUG', '_WINDOWS', '_USRDLL', 'XRAPI_EXPORTS']
+  IncDirs: []
+  Active sources (2):
+    stdafx.cpp
+    xrAPI.cpp
+
+=== c:\Backup\Source\anomaly-monolith-vk\src\xrCDB\xrCDB.vcxproj [Release|x64] (StaticLibrary, stdcpp17) ===
+  PCH: header='stdafx.h' create=['StdAfx.cpp']
+  Defs: ['WIN32', 'NDEBUG', '_WINDOWS', '_USRDLL', 'XRCDB_EXPORTS', '_SECURE_SCL=0']
+  IncDirs: ['$(SolutionDir)xrCore', '$(xrSdkDir)include']
+  Active sources (39):
+    Frustum.cpp
+    ISpatial.cpp
+    ISpatial_q_box.cpp
+    ISpatial_q_frustum.cpp
+    ISpatial_q_ray.cpp
+    ISpatial_verify.cpp
+    Opcode.cpp
+    OPC_AABB.cpp
+    OPC_AABBCollider.cpp
+    OPC_AABBTree.cpp
+    OPC_Collider.cpp
+    OPC_Common.cpp
+    OPC_Container.cpp
+    OPC_Matrix3x3.cpp
+    OPC_Matrix4x4.cpp
+    OPC_Model.cpp
+    OPC_OBB.cpp
+    OPC_OBBCollider.cpp
+    OPC_OptimizedTree.cpp
+    OPC_Plane.cpp
+    OPC_PlanesCollider.cpp
+    OPC_Point.cpp
+    OPC_Ray.cpp
+    OPC_RayCollider.cpp
+    OPC_SphereCollider.cpp
+    OPC_TreeBuilders.cpp
+    OPC_TreeCollider.cpp
+    OPC_Triangle.cpp
+    OPC_VolumeCollider.cpp
+    StdAfx.cpp
+    xrCDB.cpp
+    xrCDB_box.cpp
+    xrCDB_Collector.cpp
+    xrCDB_frustum.cpp
+    xrCDB_ray.cpp
+    xrXRC.cpp
+    xr_area.cpp
+    xr_area_query.cpp
+    xr_area_raypick.cpp
+  Excluded (1): ['cl_raypick.cpp']
+
+=== c:\Backup\Source\anomaly-monolith-vk\src\xrCPU_Pipe\xrCPU_Pipe.vcxproj [Release|x64] (StaticLibrary, stdcpp17) ===
+  PCH: header='stdafx.h' create=['StdAfx.cpp']
+  Defs: ['WIN32', 'NDEBUG', '_WINDOWS', '_USRDLL', 'XRCPU_PIPE_EXPORTS', '_SECURE_SCL=0']
+  IncDirs: ['$(xrSdkDir)include']
+  Active sources (7):
+    PLC.cpp
+    StdAfx.cpp
+    ttapi.cpp
+    xrCPU_Pipe.cpp
+    xrSkin2W.cpp
+    xrSkin2W_SSE.cpp
+    xrSkin2W_thread.cpp
+
+=== c:\Backup\Source\anomaly-monolith-vk\src\xrParticles\xrParticles.vcxproj [Release|x64] (StaticLibrary, stdcpp17) ===
+  PCH: header='' create=['stdafx.cpp']
+  Defs: ['NDEBUG', 'WIN32', '_WINDOWS', 'XR_PARTICLES_EXPORTS', '_SECURE_SCL=0']
+  IncDirs: ['$(xrSdkDir)include']
+  Active sources (8):
+    noise.cpp
+    particle_actions.cpp
+    particle_actions_collection.cpp
+    particle_actions_collection_io.cpp
+    particle_core.cpp
+    particle_effect.cpp
+    particle_manager.cpp
+    stdafx.cpp
+
+=== c:\Backup\Source\anomaly-monolith-vk\src\xrXMLParser\xrXMLParser.vcxproj [Release|x64] (StaticLibrary, stdcpp17) ===
+  PCH: header='' create=['StdAfx.cpp']
+  Defs: ['NDEBUG', 'WIN32', '_WINDOWS', 'XRXMLPARSER_EXPORTS', '_SECURE_SCL=0']
+  IncDirs: ['$(xrSdkDir)include', '$(xrSdkDir)include']
+  Active sources (5):
+    StdAfx.cpp
+    tinyxml.cpp
+    tinyxmlerror.cpp
+    tinyxmlparser.cpp
+    xrXMLParser.cpp
+
+=== c:\Backup\Source\anomaly-monolith-vk\src\xrNetServer\xrNetServer.vcxproj [Release|x64] (StaticLibrary, stdcpp17) ===
+  PCH: header='' create=['stdafx.cpp']
+  Defs: ['NDEBUG', 'WIN32', '_WINDOWS', 'XR_NETSERVER_EXPORTS', '_SECURE_SCL=0']
+  IncDirs: ['.', '$(SolutionDir)xrCore', '$(xrSdkDir)include']
+  Deps: ['Ws2_32.lib', 'dxerr.lib']
+  Active sources (8):
+    ip_filter.cpp
+    NET_AuthCheck.cpp
+    NET_Client.cpp
+    NET_Common.cpp
+    NET_Compressor.cpp
+    NET_Log.cpp
+    NET_Server.cpp
+    stdafx.cpp
+
+=== c:\Backup\Source\anomaly-monolith-vk\src\xrPhysics\xrPhysics.vcxproj [Release|x64] (StaticLibrary, stdcpp17) ===
+  PCH: header='' create=['stdafx.cpp']
+  Defs: ['WIN32', 'NDEBUG', '_WINDOWS', 'dSINGLE', '_USRDLL', 'XRPHYSICS_EXPORTS', 'MSVC', '_SECURE_SCL=0']
+  IncDirs: ['$(xrSdkDir)include']
+  Active sources (59):
+    ../xrServerEntities/PHNetState.cpp
+    ActorCameraCollision.cpp
+    collisiondamagereceiver.cpp
+    console_vars.cpp
+    dcylinder/dCylinder.cpp
+    debug_output.cpp
+    DisablingParams.cpp
+    dRayMotions.cpp
+    ElevatorState.cpp
+    ExtendedGeom.cpp
+    Geometry.cpp
+    GeometryBits.cpp
+    IActivationShape.cpp
+    MathUtils.cpp
+    MovementBoxDynamicActivate.cpp
+    params.cpp
+    PHActivationShape.cpp
+    PHActorCharacter.cpp
+    PHAICharacter.cpp
+    PHCapture.cpp
+    PHCaptureInit.cpp
+    PHCharacter.cpp
+    PHCollideValidator.cpp
+    PHContactBodyEffector.cpp
+    PHDisabling.cpp
+    PHDynamicData.cpp
+    PHElement.cpp
+    PHElementNetState.cpp
+    PHFracture.cpp
+    PHGeometryOwner.cpp
+    PHInterpolation.cpp
+    PHIsland.cpp
+    PHJoint.cpp
+    PHJointDestroyInfo.cpp
+    PHMoveStorage.cpp
+    PHObject.cpp
+    PHShell.cpp
+    PHShellActivate.cpp
+    PHShellNetState.cpp
+    PHShellSplitter.cpp
+    PHSimpleCharacter.cpp
+    PHSplitedShell.cpp
+    PHStaticGeomShell.cpp
+    phvalide.cpp
+    PHWorld.cpp
+    Physics.cpp
+    PhysicsExternalCommon.cpp
+    PhysicsShell.cpp
+    PhysicsShellAnimator.cpp
+    physics_scripted.cpp
+    ShellHit.cpp
+    stdafx.cpp
+    tri-colliderknoopc/dSortTriPrimitive.cpp
+    tri-colliderknoopc/dTriBox.cpp
+    tri-colliderknoopc/dTriCallideK.cpp
+    tri-colliderknoopc/dTriCylinder.cpp
+    tri-colliderknoopc/dTriList.cpp
+    tri-colliderknoopc/dTriSphere.cpp
+    xrPhysics.cpp
+  Excluded (1): ['tri-colliderknoopc/dcTriListCollider.cpp']
+
+=== c:\Backup\Source\anomaly-monolith-vk\src\xrSound\xrSound.vcxproj [Release|x64] (StaticLibrary, stdcpp17) ===
+  PCH: header='' create=['stdafx.cpp']
+  Defs: ['WIN32', 'NDEBUG', '_WINDOWS', '_USRDLL', 'XRSOUND_EXPORTS', '_SECURE_SCL=0', 'AL_LIBTYPE_STATIC']
+  IncDirs: ['$(xrSdkDir)include', '$(XRAY_16X_LIBS)libvorbis-1.2.3/include', '$(XRAY_16X_LIBS)libogg-1.1.4/include', '$(SolutionDir)3rd party/OpenAL-new/include']
+  Deps: ['libogg_static.lib', 'libvorbis_static.lib', 'libvorbisfile_static.lib', 'OpenAL32.lib']
+  Active sources (20):
+    guids.cpp
+    NotificationClient.cpp
+    OpenALDeviceList.cpp
+    sound.cpp
+    SoundRender_Cache.cpp
+    SoundRender_Core.cpp
+    SoundRender_CoreA.cpp
+    SoundRender_Core_Processor.cpp
+    SoundRender_Core_SourceManager.cpp
+    SoundRender_Core_StartStop.cpp
+    SoundRender_Emitter.cpp
+    SoundRender_Emitter_FSM.cpp
+    SoundRender_Emitter_StartStop.cpp
+    SoundRender_Emitter_streamer.cpp
+    SoundRender_Environment.cpp
+    SoundRender_Source.cpp
+    SoundRender_Source_loader.cpp
+    SoundRender_Target.cpp
+    SoundRender_TargetA.cpp
+    stdafx.cpp
+
+=== c:\Backup\Source\anomaly-monolith-vk\src\3rd party\luabind\luabind.vcxproj [Release|x64] (StaticLibrary, stdcpp17) ===
+  PCH: header='' create=[]
+  Defs: ['WIN32', 'NDEBUG', 'LUABIND_BUILDING', '_SECURE_SCL=0', '_HAS_ITERATOR_DEBUGGING=0', 'LUABIND_NO_EXCEPTIONS']
+  IncDirs: ['$(xrSdkDir)include', '$(ProjectDir)../luajit-2/src/', '$(xrSdkDir)include/luabind', '$(ProjectDir)luabind/src', '$(ProjectDir)']
+  Deps: ['lua51.lib', 'kernel32.lib', 'user32.lib', 'gdi32.lib', 'winspool.lib', 'shell32.lib', 'ole32.lib', 'oleaut32.lib', 'uuid.lib', 'comdlg32.lib', 'advapi32.lib']
+  Active sources (20):
+    luabind/src/class.cpp
+    luabind/src/class_info.cpp
+    luabind/src/class_registry.cpp
+    luabind/src/class_rep.cpp
+    luabind/src/create_class.cpp
+    luabind/src/error.cpp
+    luabind/src/find_best_match.cpp
+    luabind/src/function.cpp
+    luabind/src/implicit_cast.cpp
+    luabind/src/link_compatibility.cpp
+    luabind_memory.cpp
+    luabind/src/object.cpp
+    luabind/src/object_rep.cpp
+    luabind/src/open.cpp
+    luabind/src/pcall.cpp
+    luabind/src/ref.cpp
+    luabind/src/scope.cpp
+    luabind/src/stack_content_by_name.cpp
+    luabind/src/weak_ref.cpp
+    luabind/src/wrapper_base.cpp
+
+=== c:\Backup\Source\anomaly-monolith-vk\src\3rd party\lua-extensions\lua_extensions.vcxproj [Release|x64] (StaticLibrary, stdcpp17) ===
+  PCH: header='' create=[]
+  Defs: ['_WINDLL', '_CRT_SECURE_NO_WARNINGS']
+  IncDirs: ['$(SolutionDir)3rd party/luajit-2/src/']
+  Active sources (19):
+    base.cpp
+    lfs.c
+    lmarshal.c
+    luasocket/auxiliar.c
+    luasocket/buffer.c
+    luasocket/compat.c
+    luasocket/except.c
+    luasocket/inet.c
+    luasocket/io.c
+    luasocket/luasocket.c
+    luasocket/mime.c
+    luasocket/options.c
+    luasocket/select.c
+    luasocket/tcp.c
+    luasocket/timeout.c
+    luasocket/udp.c
+    luasocket/wsocket.c
+    luapanda.cpp
+    script_additional_libs.cpp
+
+=== c:\Backup\Source\anomaly-monolith-vk\src\3rd party\ode\contrib\msvc7\ode_default\default.vcxproj [Release|x64] (StaticLibrary, stdcpp17) ===
+  PCH: header='' create=[]
+  Defs: ['WIN32', '_WINDOWS', 'NDEBUG', 'dSINGLE', 'MSVC', 'dNODEBUG', '_SECURE_SCL=0']
+  IncDirs: ['../../../include']
+  Active sources (33):
+    ../../../ode/src/array.cpp
+    ../../../ode/src/Bounder33.cpp
+    ../../../ode/src/collision_kernel.cpp
+    ../../../ode/src/collision_quadtreespace.cpp
+    ../../../ode/src/collision_space.cpp
+    ../../../ode/src/collision_std.cpp
+    ../../../ode/src/collision_transform.cpp
+    ../../../ode/src/collision_util.cpp
+    ../../../ode/src/error.cpp
+    ../../../ode/src/export-dif.cpp
+    ../../../ode/src/fastdot.c
+    ../../../ode/src/fastldlt.c
+    ../../../ode/src/fastlsolve.c
+    ../../../ode/src/fastltsolve.c
+    ../../../ode/src/joint.cpp
+    ../../../ode/src/lcp.cpp
+    ../../../ode/src/mass.cpp
+    ../../../ode/src/mat.cpp
+    ../../../ode/src/matrix.cpp
+    ../../../ode/src/memory.cpp
+    ../../../ode/src/misc.cpp
+    ../../../ode/src/obstack.cpp
+    ../../../ode/src/ode.cpp
+    ../../../ode/src/odemath.cpp
+    ../../../ode/src/quickstep.cpp
+    ../../../ode/src/rotation.cpp
+    ../../../ode/src/step.cpp
+    ../../../ode/src/stepfast.cpp
+    ../../../ode/src/StepJointInternal.cpp
+    ../../../ode/src/testing.cpp
+    ../../../ode/src/timer.cpp
+    ../../../ode/src/util.cpp
+    de_padf_integration.cpp
+
+=== c:\Backup\Source\anomaly-monolith-vk\src\3rd party\imgui\imgui.vcxproj [Release|x64] (StaticLibrary, stdcpp17) ===
+  PCH: header='' create=[]
+  Defs: ['NDEBUG', '_CONSOLE']
+  IncDirs: ['$(SolutionDir)3rd party/imgui/']
+  Active sources (9):
+    backends/imgui_impl_dx10.cpp
+    backends/imgui_impl_dx11.cpp
+    backends/imgui_impl_dx9.cpp
+    imgui.cpp
+    imgui_custom.cpp
+    imgui_demo.cpp
+    imgui_draw.cpp
+    imgui_tables.cpp
+    imgui_widgets.cpp
+
+=== c:\Backup\Source\anomaly-monolith-vk\src\3rd party\crypto\crypto.vcxproj [Release|x64] (StaticLibrary, stdcpp17) ===
+  PCH: header='' create=[]
+  Defs: ['CRYPTO_BUILD', '_CRT_SECURE_NO_WARNINGS']
+  IncDirs: ['openssl', '$(xrSdkDir)include', '$(SolutionDir)include']
+  Active sources (92):
+    crypto.cpp
+    openssl/src/asn1_lib.c
+    openssl/src/a_bitstr.c
+    openssl/src/a_d2i_fp.c
+    openssl/src/a_dup.c
+    openssl/src/a_int.c
+    openssl/src/a_object.c
+    openssl/src/a_type.c
+    openssl/src/bio_lib.c
+    openssl/src/bn_add.c
+    openssl/src/bn_asm.c
+    openssl/src/bn_blind.c
+    openssl/src/bn_ctx.c
+    openssl/src/bn_div.c
+    openssl/src/bn_exp.c
+    openssl/src/bn_exp2.c
+    openssl/src/bn_gcd.c
+    openssl/src/bn_kron.c
+    openssl/src/bn_lib.c
+    openssl/src/bn_mod.c
+    openssl/src/bn_mont.c
+    openssl/src/bn_mul.c
+    openssl/src/bn_prime.c
+    openssl/src/bn_print.c
+    openssl/src/bn_rand.c
+    openssl/src/bn_recp.c
+    openssl/src/bn_shift.c
+    openssl/src/bn_sqr.c
+    openssl/src/bn_sqrt.c
+    openssl/src/bn_word.c
+    openssl/src/bss_file.c
+    openssl/src/buffer.c
+    openssl/src/buf_str.c
+    openssl/src/b_print.c
+    openssl/src/cryptlib.c
+    openssl/src/dh_check.c
+    openssl/src/dh_key.c
+    openssl/src/dh_lib.c
+    openssl/src/digest.c
+    openssl/src/dsa_asn1.c
+    openssl/src/dsa_depr.c
+    openssl/src/dsa_err.c
+    openssl/src/dsa_gen.c
+    openssl/src/dsa_key.c
+    openssl/src/dsa_lib.c
+    openssl/src/dsa_ossl.c
+    openssl/src/dsa_sign.c
+    openssl/src/dsa_utl.c
+    openssl/src/dsa_vrf.c
+    openssl/src/eng_ctrl.c
+    openssl/src/eng_init.c
+    openssl/src/eng_lib.c
+    openssl/src/eng_list.c
+    openssl/src/eng_table.c
+    openssl/src/err.c
+    openssl/src/err_def.c
+    openssl/src/ex_data.c
+    openssl/src/lhash.c
+    openssl/src/md_rand.c
+    openssl/src/mem.c
+    openssl/src/mem_clr.c
+    openssl/src/m_sha1.c
+    openssl/src/obj_dat.c
+    openssl/src/obj_lib.c
+    openssl/src/rand_eng.c
+    openssl/src/rand_lib.c
+    openssl/src/rand_win.c
+    openssl/src/rsa_lib.c
+    openssl/src/rsa_sign.c
+    openssl/src/sha1dgst.c
+    openssl/src/sha1_one.c
+    openssl/src/sha256.c
+    openssl/src/sha512.c
+    openssl/src/sha_dgst.c
+    openssl/src/sha_one.c
+    openssl/src/stack.c
+    openssl/src/tasn_dec.c
+    openssl/src/tasn_enc.c
+    openssl/src/tasn_fre.c
+    openssl/src/tasn_new.c
+    openssl/src/tasn_typ.c
+    openssl/src/tasn_utl.c
+    openssl/src/tb_dh.c
+    openssl/src/tb_digest.c
+    openssl/src/tb_dsa.c
+    openssl/src/tb_rand.c
+    openssl/src/x_algor.c
+    openssl/src/x_bignum.c
+    openssl/src/x_long.c
+    openssl/src/x_sig.c
+    xr_dsa.cpp
+    xr_sha.cpp
+
+=== c:\Backup\Source\anomaly-monolith-vk\src\3rd party\giflib\giflib.vcxproj [Release|x64] (StaticLibrary, stdcpp17) ===
+  PCH: header='' create=[]
+  Defs: ['NDEBUG', '_LIB']
+  IncDirs: ['$(SolutionDir)3rd party/giflib/']
+  Active sources (7):
+    dgif_lib.c
+    egif_lib.c
+    gifalloc.c
+    gif_err.c
+    gif_font.c
+    gif_hash.c
+    openbsd-reallocarray.c
+
+=== c:\Backup\Source\anomaly-monolith-vk\sdk\include\theora\libtheora_static.vcxproj [Release|x64] (StaticLibrary, stdcpp17) ===
+  PCH: header='' create=[]
+  Defs: ['_CRT_SECURE_NO_DEPRECATE', '_CRT_NONSTDC_NO_DEPRECATE', '_BIND_TO_CURRENT_CRT_VERSION', 'WIN32', 'NDEBUG', '_WINDOWS']
+  IncDirs: ['../../include', '../../lib']
+  Active sources (33):
+    lib/analyze.c
+    lib/apiwrapper.c
+    lib/bitpack.c
+    lib/cpu.c
+    lib/decapiwrapper.c
+    lib/decinfo.c
+    lib/decode.c
+    lib/dequant.c
+    lib/encapiwrapper.c
+    lib/encfrag.c
+    lib/encinfo.c
+    lib/encode.c
+    lib/enquant.c
+    lib/fdct.c
+    lib/fragment.c
+    lib/huffdec.c
+    lib/huffenc.c
+    lib/idct.c
+    lib/info.c
+    lib/internal.c
+    lib/mathops.c
+    lib/mcenc.c
+    lib/quant.c
+    lib/rate.c
+    lib/state.c
+    lib/tokenize.c
+    lib/x86_vc/mmxencfrag.c
+    lib/x86_vc/mmxfdct.c
+    lib/x86_vc/mmxfrag.c
+    lib/x86_vc/mmxidct.c
+    lib/x86_vc/mmxstate.c
+    lib/x86_vc/x86enc.c
+    lib/x86_vc/x86state.c
+  Excluded (1): ['lib/encoder_disabled.c']
+
+=== c:\Backup\Source\anomaly-monolith-vk\src\3rd party\OpenAL-new\OpenAL-new.vcxproj [Release|x64] (StaticLibrary, stdcpp17) ===
+  PCH: header='' create=[]
+  Defs: ['WIN32', '_WINDOWS', 'NDEBUG', 'AL_LIBTYPE_STATIC', 'AL_BUILD_LIBRARY', 'AL_ALEXT_PROTOTYPES', 'ALC_API=', 'AL_API=', '_WIN32', 'NOMINMAX', 'RESTRICT=__restrict', '_CRT_SECURE_NO_WARNINGS', '_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR']
+  IncDirs: ['$(SolutionDir)3rd party/OpenAL-new/include', '$(SolutionDir)3rd party/OpenAL-new', '$(SolutionDir)3rd party/OpenAL-new/common']
+  Active sources (100):
+    common/alcomplex.cpp
+    common/alfstream.cpp
+    common/almalloc.cpp
+    common/alstring.cpp
+    common/dynload.cpp
+    common/polyphase_resampler.cpp
+    common/ringbuffer.cpp
+    common/strutils.cpp
+    common/threads.cpp
+    al/auxeffectslot.cpp
+    al/buffer.cpp
+    al/effect.cpp
+    al/effects/autowah.cpp
+    al/effects/chorus.cpp
+    al/effects/compressor.cpp
+    al/effects/convolution.cpp
+    al/effects/dedicated.cpp
+    al/effects/distortion.cpp
+    al/effects/echo.cpp
+    al/effects/effects.cpp
+    al/effects/equalizer.cpp
+    al/effects/fshifter.cpp
+    al/effects/modulator.cpp
+    al/effects/null.cpp
+    al/effects/pshifter.cpp
+    al/effects/reverb.cpp
+    al/effects/vmorpher.cpp
+    al/error.cpp
+    al/event.cpp
+    al/extension.cpp
+    al/filter.cpp
+    al/listener.cpp
+    al/source.cpp
+    al/state.cpp
+    al/eax/api.cpp
+    al/eax/call.cpp
+    al/eax/exception.cpp
+    al/eax/fx_slot_index.cpp
+    al/eax/fx_slots.cpp
+    al/eax/globals.cpp
+    al/eax/utils.cpp
+    alc/alc.cpp
+    alc/alu.cpp
+    alc/alconfig.cpp
+    alc/context.cpp
+    alc/device.cpp
+    alc/effects/autowah.cpp
+    alc/effects/chorus.cpp
+    alc/effects/compressor.cpp
+    alc/effects/convolution.cpp
+    alc/effects/dedicated.cpp
+    alc/effects/distortion.cpp
+    alc/effects/echo.cpp
+    alc/effects/equalizer.cpp
+    alc/effects/fshifter.cpp
+    alc/effects/modulator.cpp
+    alc/effects/null.cpp
+    alc/effects/pshifter.cpp
+    alc/effects/reverb.cpp
+    alc/effects/vmorpher.cpp
+    alc/panning.cpp
+    alc/backends/base.cpp
+    alc/backends/loopback.cpp
+    alc/backends/null.cpp
+    alc/backends/winmm.cpp
+    alc/backends/dsound.cpp
+    alc/backends/wasapi.cpp
+    alc/backends/wave.cpp
+    core/ambdec.cpp
+    core/ambidefs.cpp
+    core/bformatdec.cpp
+    core/bs2b.cpp
+    core/bsinc_tables.cpp
+    core/buffer_storage.cpp
+    core/context.cpp
+    core/converter.cpp
+    core/cpu_caps.cpp
+    core/cubic_tables.cpp
+    core/devformat.cpp
+    core/device.cpp
+    core/effectslot.cpp
+    core/except.cpp
+    core/filters/biquad.cpp
+    core/filters/nfc.cpp
+    core/filters/splitter.cpp
+    core/fmt_traits.cpp
+    core/fpu_ctrl.cpp
+    core/helpers.cpp
+    core/hrtf.cpp
+    core/logging.cpp
+    core/mastering.cpp
+    core/mixer.cpp
+    core/uhjfilter.cpp
+    core/uiddefs.cpp
+    core/voice.cpp
+    core/mixer/mixer_c.cpp
+    core/mixer/mixer_sse.cpp
+    core/mixer/mixer_sse2.cpp
+    core/mixer/mixer_sse3.cpp
+    core/mixer/mixer_sse41.cpp
+
