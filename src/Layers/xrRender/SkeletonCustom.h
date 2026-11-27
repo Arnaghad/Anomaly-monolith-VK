@@ -10,6 +10,7 @@
 
 // refs
 class CKinematics;
+class CSkeletonX;
 class CInifile;
 class CBoneData;
 struct SEnumVerticesCallback;

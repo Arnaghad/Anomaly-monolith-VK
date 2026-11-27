@@ -27,7 +27,7 @@ namespace nv
 
 
 // Override new/delete
-
+#ifdef _MSC_VER
 inline void * operator new (size_t size) throw()
 {
 	return nv::mem::malloc(size); 
@@ -47,6 +47,7 @@ inline void operator delete [] (void * p) throw()
 {
 	nv::mem::free(p); 
 }
+#endif
 
 /*
 #ifdef _DEBUG

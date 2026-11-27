@@ -4,9 +4,9 @@
 
 class dx103DFluidGrid;
 class dx103DFluidData;
-__interface IPhysicsShell;
-__interface IPhysicsElement;
-__interface IPhysicsGeometry;
+xr_pure_interface IPhysicsShell;
+xr_pure_interface IPhysicsElement;
+xr_pure_interface IPhysicsGeometry;
 
 class dx103DFluidObstacles
 {

@@ -7,7 +7,7 @@
 #else
 
 #ifndef NDEBUG
-# ifndef INGAME_EDITOR
+# if !defined(INGAME_EDITOR) && __has_include("../Include/editor/interfaces.hpp")
 # define INGAME_EDITOR
 # endif // #ifndef INGAME_EDITOR
 #endif // #ifndef NDEBUG

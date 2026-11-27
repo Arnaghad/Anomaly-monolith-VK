@@ -39,8 +39,8 @@
 #		define nvDebugBreak()		__asm__ volatile ("trap");
 #	elif NV_CC_GNUC && NV_CPU_X86 && NV_OS_DARWIN
 #		define nvDebugBreak()		__asm__ volatile ("int3");
-#	elif NV_CC_GNUC && NV_CPU_X86 
-#		define nvDebugBreak()		__asm__ ( "int %0" : :"I"(3) )
+#	elif NV_CC_GNUC && (NV_CPU_X86 || defined(__x86_64__))
+#		define nvDebugBreak()		__builtin_trap()
 #	else
 #		include <signal.h>
 #		define nvDebugBreak()		raise(SIGTRAP); 

@@ -4,7 +4,7 @@
 #include "hwcaps.h"
 #include "hw.h"
 
-#ifndef _EDITOR
+#if !defined(_EDITOR) && defined(_MSC_VER)
 #include <nvapi.h>
 //	#include "ATI/atimgpud.h"
 #endif
@@ -14,6 +14,9 @@ namespace
 #ifndef _EDITOR
 	u32 GetNVGpuNum()
 	{
+#ifndef _MSC_VER
+		return 0;
+#else
 		NvLogicalGpuHandle logicalGPUs[NVAPI_MAX_LOGICAL_GPUS];
 		NvU32 logicalGPUCount;
 		NvPhysicalGpuHandle physicalGPUs[NVAPI_MAX_PHYSICAL_GPUS];
@@ -66,6 +69,7 @@ namespace
 		}
 
 		return iGpuNum;
+#endif
 	}
 
 	u32 GetATIGpuNum()

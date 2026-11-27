@@ -26,6 +26,7 @@ endif()
 find_library(OGG_LIBRARY NAMES ogg REQUIRED)
 find_library(VORBIS_LIBRARY NAMES vorbis REQUIRED)
 find_library(VORBISFILE_LIBRARY NAMES vorbisfile REQUIRED)
+find_library(JPEG_LIBRARY NAMES jpeg turbojpeg REQUIRED)
 
 # Layer 0: Core
 add_subdirectory("src/xrCore")
@@ -47,6 +48,18 @@ add_subdirectory("src/xrPhysics")
 add_subdirectory("src/3rd party/imgui")
 add_subdirectory("src/3rd party/giflib")
 add_subdirectory("sdk/include/theora" "${CMAKE_BINARY_DIR}/theora")
+
+# Layer 2A: Additional Third-Party & Compatibility Libraries
+add_subdirectory("src/3rd party/crypto")
+add_subdirectory("src/3rd party/cximage")
+add_subdirectory("src/3rd party/NVTT")
+add_subdirectory("src/ReShadeCompat")
+
+# Layer 2B: DX11 Renderer (R4)
+add_subdirectory("src/Layers/xrRenderPC_R4")
+
+# Layer 2C: Core Engine Library (xrEngine)
+add_subdirectory("src/xrEngine")
 
 # Tests
 if(XRAY_ENABLE_TESTS)

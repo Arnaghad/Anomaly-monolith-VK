@@ -55,11 +55,18 @@
  #define CXIMAGE_SUPPORT_WINDOWS 0
 #endif
 
+#if defined(__cplusplus) && !defined(_MSC_VER)
+template <typename T1, typename T2>
+constexpr auto min(T1 a, T2 b) { return (a < b) ? a : b; }
+template <typename T1, typename T2>
+constexpr auto max(T1 a, T2 b) { return (a > b) ? a : b; }
+#else
 #ifndef min
 #define min(a,b) (((a)<(b))?(a):(b))
 #endif
 #ifndef max
 #define max(a,b) (((a)>(b))?(a):(b))
+#endif
 #endif
 
 #ifndef PI

@@ -462,7 +462,7 @@ bool CxImageJPG::Encode(CxFile * hFile)
 
 	CImageIterator iter(this);
 
-#ifdef DEBUG
+#if defined(DEBUG) && defined(CXIMAGE_AS_SHARED_LIBRARY)
 	CTimer tmp_dbg_timer;
 	tmp_dbg_timer.Start();
 #endif //#ifdef DEBUG
@@ -479,7 +479,7 @@ bool CxImageJPG::Encode(CxFile * hFile)
 		(void) jpeg_write_scanlines(&cinfo, buffer, 1);
 	}
 
-#ifdef DEBUG
+#if defined(DEBUG) && defined(CXIMAGE_AS_SHARED_LIBRARY)
 	Msg("JPEG compressing cycle time : %u ms", tmp_dbg_timer.GetElapsed_ms());
 #endif
 

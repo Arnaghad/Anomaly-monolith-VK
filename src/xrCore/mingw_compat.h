@@ -93,5 +93,20 @@ constexpr size_t _countof(T (&)[N]) noexcept { return N; }
 #ifndef _In_opt_
 #define _In_opt_
 #endif
+#ifndef __in_range
+#define __in_range(a, b)
+#endif
+#ifndef __out_ecount
+#define __out_ecount(x)
+#endif
+#ifndef __out_ecount_opt
+#define __out_ecount_opt(x)
+#endif
+#ifndef __in_ecount
+#define __in_ecount(x)
+#endif
+#ifndef __in_ecount_opt
+#define __in_ecount_opt(x)
+#endif
 
 #endif // defined(__GNUC__) && !defined(_MSC_VER)
