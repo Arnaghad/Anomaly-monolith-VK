@@ -771,6 +771,10 @@ void CLevel::ProcessGameEvents()
 					u16 obj_id = GetSpawnInfo(P, parent_id, section);
 
 					static auto isValidToPrefetch = [](u16 parent_id, shared_str& section, u16 obj_id, NET_Packet& P) {
+						if (obj_id == 0 || !Actor())
+						{
+							return false;
+						}
 						if (pSettings->line_exist("spawn_antifreeze_ignore", section))
 						{
 							return false;

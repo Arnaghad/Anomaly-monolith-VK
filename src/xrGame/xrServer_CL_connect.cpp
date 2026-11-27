@@ -77,10 +77,19 @@ void xrServer::SendConnectionData(IClient* _CL)
 	conn_spawned_ids.clear();
 	xrClientData* CL = (xrClientData*)_CL;
 	NET_Packet P;
-	// Replicate current entities on to this client
-	xrS_entities::iterator I = entities.begin(), E = entities.end();
-	for (; I != E; ++I) I->second->net_Processed = FALSE;
-	for (I = entities.begin(); I != E; ++I) Perform_connect_spawn(I->second, CL, P);
+	// Replicate current entities on to this client in deterministic ascending ID order
+	// so actor (ID=0) always spawns before NPCs/items regardless of std::unordered_map bucket order
+	xr_vector<CSE_Abstract*> sorted_entities;
+	sorted_entities.reserve(entities.size());
+	for (xrS_entities::iterator I = entities.begin(), E = entities.end(); I != E; ++I)
+	{
+		I->second->net_Processed = FALSE;
+		sorted_entities.push_back(I->second);
+	}
+	std::sort(sorted_entities.begin(), sorted_entities.end(),
+		[](const CSE_Abstract* a, const CSE_Abstract* b) { return a->ID < b->ID; });
+	for (CSE_Abstract* entity : sorted_entities)
+		Perform_connect_spawn(entity, CL, P);
 
 	// Start to send server logo and rules
 	SendServerInfoToClient(CL->ID);
