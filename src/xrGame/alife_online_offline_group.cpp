@@ -157,6 +157,8 @@ void CSE_ALifeOnlineOfflineGroup::unregister_member(ALife::_OBJECT_ID member_id)
 
 	MEMBERS::iterator I = m_members.find(member_id);
 	VERIFY(I != m_members.end());
+	if (I == m_members.end())
+		return;
 	VERIFY((*I).second->m_group_id == ID);
 	(*I).second->m_group_id = 0xffff;
 

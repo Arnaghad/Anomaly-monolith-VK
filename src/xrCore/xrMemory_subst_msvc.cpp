@@ -3,6 +3,7 @@
 
 #include "xrMemory_align.h"
 #include "xrMemory_pure.h"
+#include <malloc.h>
 #ifdef XRAY_USE_MIMALLOC
 # include <mimalloc.h>
 #endif
@@ -43,7 +44,7 @@ const bool g_use_pure_alloc = true;
 #endif // PURE_ALLOC
 
 #define PURE_MEMORY_FILL_ZERO
-#define PURE_MEMORY_ALIGNMENT 1 << 4
+#define PURE_MEMORY_ALIGNMENT (1 << 4)
 
 void* xrMemory::mem_alloc(size_t size
 # ifdef DEBUG_MEMORY_NAME
@@ -149,7 +150,20 @@ void xrMemory::mem_free(void* P)
 	if (g_use_pure_alloc)
 	{
 #ifdef XRAY_USE_MIMALLOC
-		mi_free(P);
+		if (P)
+		{
+			if (mi_is_in_heap_region(P))
+			{
+				mi_free(P);
+			}
+			else
+			{
+				static volatile LONG s_non_mi_free_logged = 0;
+				if (InterlockedExchange(&s_non_mi_free_logged, 1) == 0)
+					OutputDebugStringA("xrMemory::mem_free: pointer outside mimalloc heap region, falling back to CRT free()\n");
+				free(P);
+			}
+		}
 #else
 		//free(P);
 		_aligned_free(P);
@@ -208,10 +222,30 @@ void* xrMemory::mem_realloc(void* P, size_t size
 	if (g_use_pure_alloc)
 	{
 #ifdef XRAY_USE_MIMALLOC
-		size_t old_size = P ? mi_usable_size(P) : 0;
-		void* result = mi_realloc_aligned(P, size ? size : 1, PURE_MEMORY_ALIGNMENT);
-		if (result && size > old_size)
-			memset((u8*)result + old_size, 0, size - old_size);
+		void* result = nullptr;
+		if (P && !mi_is_in_heap_region(P))
+		{
+			static volatile LONG s_non_mi_realloc_logged = 0;
+			if (InterlockedExchange(&s_non_mi_realloc_logged, 1) == 0)
+				OutputDebugStringA("xrMemory::mem_realloc: pointer outside mimalloc heap region, migrating from CRT\n");
+			const size_t alloc_size = size ? size : 1;
+			result = mi_zalloc_aligned(alloc_size, PURE_MEMORY_ALIGNMENT);
+			if (result)
+			{
+				const size_t old_crt_size = _msize(P);
+				const size_t copy_size = old_crt_size < size ? old_crt_size : size;
+				if (copy_size)
+					memcpy(result, P, copy_size);
+				free(P);
+			}
+		}
+		else
+		{
+			size_t old_size = P ? mi_usable_size(P) : 0;
+			result = mi_realloc_aligned(P, size ? size : 1, PURE_MEMORY_ALIGNMENT);
+			if (result && size > old_size)
+				memset((u8*)result + old_size, 0, size - old_size);
+		}
 #else
 #ifdef PURE_MEMORY_FILL_ZERO
 		size_t old_size = P ? _aligned_msize(P, PURE_MEMORY_ALIGNMENT, 0) : 0;

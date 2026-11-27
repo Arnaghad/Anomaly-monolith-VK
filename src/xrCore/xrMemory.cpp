@@ -5,6 +5,9 @@
 #include "xrMemory_pure.h"
 
 #include <malloc.h>
+#ifdef XRAY_USE_MIMALLOC
+#include <mimalloc.h>
+#endif
 
 xrMemory Memory;
 BOOL mem_initialized = FALSE;
@@ -65,6 +68,9 @@ void xrMemory::_initialize(BOOL bDebug)
 
 	stat_calls = 0;
 	stat_counter = 0;
+#ifdef XRAY_USE_MIMALLOC
+	mi_option_enable(mi_option_show_errors);
+#endif
 
 	u32 features = CPU::ID.feature;
 	if (features & _CPU_FEATURE_MMX)
@@ -295,21 +301,25 @@ XRCORE_API BOOL is_stack_ptr(void* _ptr)
 
 #if defined(__GNUC__) && !defined(_MSC_VER) && !defined(NO_XRNEW)
 #include <new>
-#ifdef XRAY_USE_MIMALLOC
-#include <mimalloc.h>
-#endif
 
 static void* xr_cpp_new_impl(std::size_t size, std::size_t align)
 {
-#ifdef XRAY_USE_MIMALLOC
+	const std::size_t alloc_size = size ? size : 1;
 	if (align > 16)
-		return mi_zalloc_aligned(size ? size : 1, align);
-#endif
-	(void)align;
-#ifdef DEBUG_MEMORY_NAME
-	return Memory.mem_alloc(size ? size : 1, "C++ NEW");
+	{
+#ifdef XRAY_USE_MIMALLOC
+		return mi_zalloc_aligned(alloc_size, align);
 #else
-	return Memory.mem_alloc(size ? size : 1);
+		void* ptr = _aligned_malloc(alloc_size, align);
+		if (ptr)
+			memset(ptr, 0, alloc_size);
+		return ptr;
+#endif
+	}
+#ifdef DEBUG_MEMORY_NAME
+	return Memory.mem_alloc(alloc_size, "C++ NEW");
+#else
+	return Memory.mem_alloc(alloc_size);
 #endif
 }
 
