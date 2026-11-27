@@ -19,7 +19,7 @@
         "CMAKE_C_COMPILER": "gcc",
         "CMAKE_CXX_COMPILER": "g++",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
-        "XRAY_USE_MIMALLOC": "ON",
+        "XRAY_USE_MIMALLOC": "OFF",
         "XRAY_ENABLE_TESTS": "ON",
         "XRAY_BUILD_LEGACY_R1_R3": "OFF"
       }

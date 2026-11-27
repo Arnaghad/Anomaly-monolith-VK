@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.28)
 project(AnomalyMonolithVK VERSION 0.1.0 LANGUAGES C CXX)
 
-option(XRAY_USE_MIMALLOC "Use mimalloc instead of legacy pooled allocator / TBB" ON)
+option(XRAY_USE_MIMALLOC "Use mimalloc instead of legacy pooled allocator / TBB" OFF)
 option(XRAY_ENABLE_TESTS "Build H0 CTest smoke tests" ON)
 option(XRAY_BUILD_LEGACY_R1_R3 "Build legacy R1/R2/R3 DX8-10 renderers (disabled in Monolith-VK)" OFF)
 set(XRAY_ANOMALY_DIR "C:/Anomaly" CACHE PATH "Read-only path to local Anomaly 1.5.3 game data for smoke tests")
@@ -135,7 +135,6 @@ foreach(_dll_name
     libgcc_s_seh-1.dll
     libstdc++-6.dll
     libjpeg-8.dll
-    libmimalloc.dll
     libogg-0.dll
     libvorbis-0.dll
     libvorbisfile-3.dll
@@ -144,6 +143,9 @@ foreach(_dll_name
         list(APPEND _XRENGINE_RUNTIME_DLLS "${_MINGW_BIN_DIR}/${_dll_name}")
     endif()
 endforeach()
+if(XRAY_USE_MIMALLOC AND EXISTS "${_MINGW_BIN_DIR}/libmimalloc.dll")
+    list(APPEND _XRENGINE_RUNTIME_DLLS "${_MINGW_BIN_DIR}/libmimalloc.dll")
+endif()
 add_custom_command(TARGET xrEngine POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${_XRENGINE_RUNTIME_DLLS}
