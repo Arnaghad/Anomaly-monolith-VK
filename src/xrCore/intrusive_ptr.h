@@ -187,25 +187,6 @@ public:
     typedef _intrusive_ptr self_type;
 
 private:
-    static constexpr DeletionPolicy deletion_policy = object_type::deletion_policy;
-    static constexpr bool virtual_destructor = object_type::virtual_destructor;
-
-    // Static check instead of the old enum hack
-    static_assert(std::is_base_of_v<intrusive_base_marker, object_type>,
-        "intrusive_ptr<T>: T must be derived from intrusive_base");
-
-    // Safety Enforcement
-    // This asserts that 'object_type' does NOT have a public destructor if policy is Strict (intrusive_base_strict).
-    // If this triggers, it means you forgot to make your destructor protected.
-    // Note: std::is_destructible_v is false if the destructor is protected/private.
-    static_assert(!(deletion_policy == DeletionPolicy::Strict && std::is_destructible_v<object_type>),
-        "intrusive_ptr<T>: T must have a protected destructor, Strict Policy");
-
-
-    // Static check to see if class have virtual destructor if base is virtual
-    static_assert(!virtual_destructor || std::is_polymorphic_v<object_type>,
-        "intrusive_ptr<T>: T must be polymorphic because the base class is virtual");
-
     object_type* m_object;
 
 protected:
@@ -342,6 +323,16 @@ IC _intrusive_ptr::~intrusive_ptr()
 TEMPLATE_SPECIALIZATION
 IC void _intrusive_ptr::dec()
 {
+    static constexpr DeletionPolicy deletion_policy = object_type::deletion_policy;
+    static constexpr bool virtual_destructor = object_type::virtual_destructor;
+
+    static_assert(std::is_base_of_v<intrusive_base_marker, object_type>,
+        "intrusive_ptr<T>: T must be derived from intrusive_base");
+    static_assert(!(deletion_policy == DeletionPolicy::Strict && std::is_destructible_v<object_type>),
+        "intrusive_ptr<T>: T must have a protected destructor, Strict Policy");
+    static_assert(!virtual_destructor || std::is_polymorphic_v<object_type>,
+        "intrusive_ptr<T>: T must be polymorphic because the base class is virtual");
+
     if (m_object)
     {
         object_type* temp = m_object;

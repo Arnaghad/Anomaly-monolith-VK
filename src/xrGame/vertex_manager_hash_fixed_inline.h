@@ -155,15 +155,15 @@ IC typename CHashFixedVertexManager::CGraphVertex&CHashFixedVertexManager::creat
 	vertex.index() = vertex_id;
 
 	u32 index = hash_index(vertex_id);
-	CGraphIndexVertex* _vertex = m_hash[index];
-	if (!_vertex || (_vertex->m_path_id != current_path_id()) || (_vertex->m_hash != index))
-		_vertex = 0;
+	CGraphIndexVertex* index_v = m_hash[index];
+	if (!index_v || (index_v->m_path_id != current_path_id()) || (index_v->m_hash != index))
+		index_v = 0;
 
 	m_hash[index] = index_vertex;
-	index_vertex->m_next = _vertex;
+	index_vertex->m_next = index_v;
 	index_vertex->m_prev = 0;
-	if (_vertex)
-		_vertex->m_prev = index_vertex;
+	if (index_v)
+		index_v->m_prev = index_vertex;
 	index_vertex->m_hash = index;
 	return (vertex);
 }

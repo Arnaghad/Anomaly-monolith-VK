@@ -33,6 +33,7 @@ public:
 private:
 
 	virtual void update_target_angle();
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "controller_state_attack_camp_inline.h"

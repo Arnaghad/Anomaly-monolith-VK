@@ -916,28 +916,10 @@ public:
 		xyz.mul(-1.f);
 	}
 
-	IC SelfRef hud_to_world()
-	{
-		Device.hud_to_world(*this);
-		return *this;
-	}
-
-	IC SelfRef cam_to_world()
-	{
-		Device.cam_to_world(*this);
-		return *this;
-	}
-	IC SelfRef world_to_hud()
-	{
-		Device.world_to_hud(*this);
-		return *this;
-	}
-
-	IC SelfRef custom_to_world(Self& proj)
-	{
-		Device.hud_to_world(*this, proj);
-		return *this;
-	}
+	IC SelfRef hud_to_world();
+	IC SelfRef cam_to_world();
+	IC SelfRef world_to_hud();
+	IC SelfRef custom_to_world(Self& proj);
 };
 
 typedef _matrix<float> Fmatrix;

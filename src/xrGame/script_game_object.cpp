@@ -1401,7 +1401,7 @@ void CScriptGameObject::IterateAttachments(::luabind::functor<bool> functor)
 
 CGameObject& CScriptGameObject::object() const
 {
-#ifdef DEBUG
+#if defined(DEBUG) && defined(_MSC_VER)
     __try {
         if (m_game_object && m_game_object->lua_game_object() == this)
             return	(*m_game_object);

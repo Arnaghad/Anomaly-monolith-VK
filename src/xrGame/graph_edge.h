@@ -8,13 +8,36 @@
 
 #pragma once
 
+template <typename _data_type, typename _vertex_type, typename _graph_type>
+class CVertex;
+
+namespace detail
+{
+	template <typename T>
+	struct edge_vertex_id_type
+	{
+		typedef typename T::_vertex_id_type type;
+	};
+
+	template <typename D, typename Id, typename G>
+	struct edge_vertex_id_type<CVertex<D, Id, G>>
+	{
+		typedef Id type;
+	};
+
+	template <typename W, typename V>
+	struct CEdgeBaseTypes
+	{
+		typedef W _edge_weight_type;
+		typedef V _vertex_type;
+	};
+}
+
 template <typename _edge_weight_type, typename _vertex_type>
-class CEdgeBase
+class CEdgeBase : public detail::CEdgeBaseTypes<_edge_weight_type, _vertex_type>
 {
 public:
-	typedef _edge_weight_type _edge_weight_type;
-	typedef _vertex_type _vertex_type;
-	typedef typename _vertex_type::_vertex_id_type _vertex_id_type;
+	typedef typename detail::edge_vertex_id_type<_vertex_type>::type _vertex_id_type;
 
 private:
 	_edge_weight_type m_weight;
@@ -33,11 +56,14 @@ class CEdge :
 {
 private:
 	typedef CEdgeBase<_edge_weight_type, _vertex_type> inherited;
+	using _vertex_id_type = typename inherited::_vertex_id_type;
 
 private:
 	_edge_data_type m_data;
 
 public:
+	using inherited::weight;
+	using inherited::vertex;
 	IC CEdge(const _edge_weight_type& weight, _vertex_type* vertex);
 	IC bool operator==(const _vertex_id_type& vertex_id) const;
 	IC bool operator==(const CEdge& obj) const;
@@ -50,9 +76,11 @@ class CEdge<_edge_weight_type, _vertex_type, xr_empty> :
 	public CEdgeBase<_edge_weight_type,_vertex_type> {
 private:
 	typedef CEdgeBase<_edge_weight_type, _vertex_type> inherited;
-	using _vertex_id_type = inherited::_vertex_id_type;
+	using _vertex_id_type = typename inherited::_vertex_id_type;
 
 public:
+	using inherited::weight;
+	using inherited::vertex;
 	IC CEdge(const _edge_weight_type& weight, _vertex_type* vertex);
 	IC bool operator==(const _vertex_id_type& vertex_id) const;
 	IC bool operator==(const CEdge& obj) const;

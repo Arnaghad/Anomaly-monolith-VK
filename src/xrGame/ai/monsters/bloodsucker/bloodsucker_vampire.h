@@ -25,6 +25,7 @@ public:
 
 	virtual void setup_substates();
 	virtual void check_force_state();
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "bloodsucker_vampire_inline.h"

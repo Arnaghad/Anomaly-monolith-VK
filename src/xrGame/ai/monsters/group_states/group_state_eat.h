@@ -31,6 +31,7 @@ public:
 private:
 
 	bool hungry();
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "group_state_eat_inline.h"

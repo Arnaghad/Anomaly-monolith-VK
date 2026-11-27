@@ -17,6 +17,15 @@
 
 class CScriptGameObject;
 
+namespace detail
+{
+	template <typename WorldOp>
+	struct CActionPlannerTypes
+	{
+		typedef WorldOp _world_operator;
+	};
+}
+
 template <
 	typename _object_type,
 	bool _reverse_search = false,
@@ -25,6 +34,7 @@ template <
 	typename _world_operator_ptr = _world_operator*,
 	typename _condition_evaluator_ptr = _condition_evaluator*>
 class CActionPlanner :
+	public detail::CActionPlannerTypes<_world_operator>,
 	public CProblemSolver<
 		GraphEngineSpace::CWorldProperty,
 		GraphEngineSpace::CWorldState,
@@ -50,17 +60,30 @@ public:
 	using inherited = CProblemSolver;
 	using _action_id_type = typename inherited::_edge_type;
 	using _condition_type = typename inherited::_condition_type;
+	using COperatorCondition = typename inherited::COperatorCondition;
 	using COperator = typename inherited::COperator;
 	using CConditionEvaluator = typename inherited::CConditionEvaluator;
 	using _value_type = typename inherited::_value_type;
 	using _edge_type = typename inherited::_edge_type;
 	using _operator_ptr = typename inherited::_operator_ptr;
+	using OPERATOR_VECTOR = typename inherited::OPERATOR_VECTOR;
+	using EVALUATORS = typename inherited::EVALUATORS;
+	using inherited::get_operator;
+	using inherited::operators;
+	using inherited::set_target_state;
+	using inherited::current_state;
+	using inherited::target_state;
+	using inherited::evaluators;
+	using inherited::solve;
+	using inherited::solution;
 
 	typedef GraphEngineSpace::CWorldProperty CWorldProperty;
 	typedef GraphEngineSpace::CWorldState CWorldState;
-	typedef _world_operator _world_operator;
 
 protected:
+	using inherited::m_operators;
+	using inherited::m_evaluators;
+	using inherited::m_failed;
 	bool m_initialized;
 	_action_id_type m_current_action_id;
 
@@ -80,6 +103,8 @@ public:
 	bool m_solving;
 
 #ifdef LOG_ACTION
+protected:
+	using inherited::m_solution_changed;
 public:
 	virtual LPCSTR				action2string			(const _action_id_type &action_id);
 	virtual LPCSTR				property2string			(const _condition_type &action_id);

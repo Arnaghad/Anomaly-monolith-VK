@@ -22,6 +22,7 @@ public:
 
 private:
 	Fvector get_target_position();
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "monster_state_hear_int_sound_inline.h"

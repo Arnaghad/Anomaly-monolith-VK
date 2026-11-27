@@ -24,7 +24,7 @@ namespace RestrictionSpace
 		}
 	};
 
-	enum ERestrictorTypes
+	enum ERestrictorTypes : u32
 	{
 		eDefaultRestrictorTypeNone = u8(0),
 		eDefaultRestrictorTypeOut = u8(1),

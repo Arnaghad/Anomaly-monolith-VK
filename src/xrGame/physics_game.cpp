@@ -18,7 +18,7 @@
 
 #include "../Include/xrRender/FactoryPtr.h"
 #include "../Include/xrRender/WallMarkArray.h"
-//#ifdef	DEBUG
+//#if defined(DEBUG) && defined(_MSC_VER)
 //#include "phdebug.h"
 //#endif
 ///////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -176,7 +176,7 @@ static void play_object(dxGeomUserData* data, SGameMtlPair* mtl_pair, const dCon
 	VERIFY(c);
 
 	CPHSoundPlayer* sp = NULL;
-#ifdef	DEBUG
+#if defined(DEBUG) && defined(_MSC_VER)
 						__try{
 							sp=data->ph_ref_object->ObjectPhSoundPlayer();
 						}

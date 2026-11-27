@@ -18,6 +18,7 @@ public:
 	virtual void reselect_state();
 	virtual void setup_substates();
 	virtual void remove_links(CObject* object) { inherited::remove_links(object); }
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "monster_state_squad_rest_inline.h"

@@ -13,6 +13,7 @@ public:
 	virtual void reselect_state();
 	virtual bool check_start_conditions();
 	virtual bool check_completion();
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "chimera_state_hunting_come_out_inline.h"

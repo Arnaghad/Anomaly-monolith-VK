@@ -600,4 +600,32 @@ IC typename _vector3<T>::SelfRef _vector3<T>::ema(typename _vector3<T>::Self& ta
 	z = z + std::min(1.f, smoothing_alpha * (delta / steps)) * (target.z - z);
 	return *this;
 }
+
+template <class T>
+IC typename _matrix<T>::SelfRef _matrix<T>::hud_to_world()
+{
+	Device.hud_to_world(*this);
+	return *this;
+}
+
+template <class T>
+IC typename _matrix<T>::SelfRef _matrix<T>::cam_to_world()
+{
+	Device.cam_to_world(*this);
+	return *this;
+}
+
+template <class T>
+IC typename _matrix<T>::SelfRef _matrix<T>::world_to_hud()
+{
+	Device.world_to_hud(*this);
+	return *this;
+}
+
+template <class T>
+IC typename _matrix<T>::SelfRef _matrix<T>::custom_to_world(Self& proj)
+{
+	Device.hud_to_world(*this, proj);
+	return *this;
+}
 #endif

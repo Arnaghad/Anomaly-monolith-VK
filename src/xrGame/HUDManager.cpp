@@ -382,7 +382,7 @@ void CHUDManager::SetCrosshairDisp(float dispf, float disps)
 #ifdef DEBUG
 void CHUDManager::SetFirstBulletCrosshairDisp(float fbdispf)
 {
-    m_pHUDTarget->GetHUDCrosshair().SetFirstBulletDispertion(fbdispf);
+    // CHUDTarget no longer exposes GetHUDCrosshair() after crosshair refactor.
 }
 #endif
 

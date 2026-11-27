@@ -23,6 +23,7 @@ public:
 	virtual void remove_links(CObject* object) { inherited::remove_links(object); }
 
 	virtual bool check_completion();
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 
@@ -48,6 +49,7 @@ public:
 	virtual void execute();
 	virtual bool check_completion();
 	virtual void remove_links(CObject* object) { inherited::remove_links(object); }
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "state_move_to_point_inline.h"

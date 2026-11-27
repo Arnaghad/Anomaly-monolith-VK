@@ -369,7 +369,7 @@ bool LoadKernelScriptToGlobal(lua_State* L, const char* name)
 			if (l_iErrorCode)
 			{
 #ifdef DEBUG
-				g_pScriptEngine->print_output(L, name, l_iErrorCode);
+				CScriptStorage::print_output(L, name, l_iErrorCode);
 #endif
 				lua_settop(L, start);
 				return false;
@@ -730,6 +730,7 @@ bool CScriptStorage::load_buffer(lua_State* L, LPCSTR caBuffer, size_t tSize, LP
 		LPSTR script = 0;
 		bool dynamic_allocation = false;
 
+#ifdef _MSC_VER
 		__try
 		{
 			if (total_size < 768 * 1024)
@@ -755,6 +756,15 @@ bool CScriptStorage::load_buffer(lua_State* L, LPCSTR caBuffer, size_t tSize, LP
 #endif //#ifdef DEBUG
 			dynamic_allocation = true;
 		};
+#else
+		if (total_size < 768 * 1024)
+			script = (LPSTR)_alloca(total_size);
+		else
+		{
+			script = (LPSTR)xr_malloc(total_size);
+			dynamic_allocation = true;
+		}
+#endif
 
 		xr_strcpy(script, total_size, insert);
 		CopyMemory(script + str_len, caBuffer, u32(tSize));

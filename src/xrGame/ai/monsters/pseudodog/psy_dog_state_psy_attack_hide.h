@@ -31,6 +31,7 @@ public:
 
 private:
 	void select_target_point();
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "psy_dog_state_psy_attack_hide_inline.h"

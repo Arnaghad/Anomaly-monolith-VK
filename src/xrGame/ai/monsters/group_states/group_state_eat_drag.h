@@ -27,6 +27,7 @@ public:
 	virtual void remove_links(CObject* object) { inherited::remove_links(object); }
 
 	virtual bool check_completion();
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 

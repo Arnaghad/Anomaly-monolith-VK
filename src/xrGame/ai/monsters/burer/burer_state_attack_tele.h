@@ -94,6 +94,7 @@ private:
 	TTime m_anim_end_tick;
 	TTime m_end_tick;
 	float m_initial_health;
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "burer_state_attack_tele_inline.h"

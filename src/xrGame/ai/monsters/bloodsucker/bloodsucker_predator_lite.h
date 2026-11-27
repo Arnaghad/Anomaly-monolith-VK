@@ -27,6 +27,7 @@ public:
 private:
 	void select_camp_point();
 	bool enemy_see_me();
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "bloodsucker_predator_lite_inline.h"

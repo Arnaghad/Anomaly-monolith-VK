@@ -28,6 +28,7 @@ public:
 
 private:
 	void select_camp_point();
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "bloodsucker_predator_inline.h"

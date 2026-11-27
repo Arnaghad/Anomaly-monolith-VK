@@ -23,6 +23,7 @@ public:
 	virtual bool check_completion();
 
 	virtual void remove_links(CObject* object) { inherited::remove_links(object); }
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "monster_state_help_sound_inline.h"

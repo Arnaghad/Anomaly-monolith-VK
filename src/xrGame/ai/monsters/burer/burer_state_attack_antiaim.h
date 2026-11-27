@@ -25,6 +25,7 @@ private:
 	float m_shield_start_anim_length_sec;
 	bool m_started;
 	bool m_allow_anti_aim;
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "burer_state_attack_antiaim_inline.h"

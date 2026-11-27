@@ -32,6 +32,7 @@ public:
 	virtual void remove_links(CObject* object) { inherited::remove_links(object); }
 
 	virtual void setup_substates();
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "monster_state_find_enemy_look_inline.h"

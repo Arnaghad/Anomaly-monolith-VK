@@ -80,11 +80,29 @@ private:
 	typedef typename xr_map<u32, CSState*>::iterator STATE_MAP_IT;
 };
 
+#define DECLARE_CSTATE_BASE_MEMBERS(Base) \
+public: \
+	using CSState = typename Base::CSState; \
+	using Base::get_state; \
+	using Base::get_state_if_present; \
+	using Base::get_state_current; \
+	using Base::fill_data_with; \
+protected: \
+	using Base::select_state; \
+	using Base::add_state; \
+	using Base::get_state_type; \
+	using Base::current_substate; \
+	using Base::prev_substate; \
+	using Base::time_state_started; \
+	using Base::object; \
+	using Base::_data;
+
 template <typename _Object>
 class CStateMove : public CState<_Object>
 {
 protected:
 	typedef CState<_Object> inherited;
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 public:
 	CStateMove(_Object* obj, void* data = 0) : inherited(obj, data)
 	{
@@ -97,9 +115,10 @@ public:
 	virtual void initialize()
 	{
 		inherited::initialize();
-		object->path().prepare_builder();
+		this->object->path().prepare_builder();
 	}
 };
 
+class CBaseMonster;
 
 #include "state_inline.h"

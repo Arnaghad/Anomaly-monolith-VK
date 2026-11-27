@@ -82,8 +82,6 @@ namespace debug
 	                    u32 color2);
 
 	void log_text_tree(text_tree& tree);
-
-#include "debug_text_tree_inline.h"
 } // namespace debug
 
 IC xr_string __cdecl make_xrstr(LPCSTR format, ...)
@@ -103,6 +101,10 @@ IC xr_string __cdecl make_xrstr(s32 d) { return make_xrstr("%i", d); }
 IC xr_string __cdecl make_xrstr(u32 d) { return make_xrstr("%u", d); }
 IC xr_string __cdecl make_xrstr(Fvector3 v) { return make_xrstr("[%f][%f][%f]", v.x, v.y, v.z); }
 IC xr_string __cdecl make_xrstr(const xr_string& s) { return s; }
+
+namespace debug {
+#include "debug_text_tree_inline.h"
+} // namespace debug
 
 
 #endif // defined(AI_DEBUG_TEXT_TREE_H_INCLUDED)

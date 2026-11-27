@@ -25,6 +25,7 @@ public:
 private:
 	bool check_hiding();
 	bool check_vampire();
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 template <typename _Object>
@@ -62,6 +63,7 @@ public:
 	virtual bool check_start_conditions();
 	virtual bool check_completion();
 	virtual void remove_links(CObject* object) { inherited::remove_links(object); }
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "bloodsucker_attack_state_inline.h"

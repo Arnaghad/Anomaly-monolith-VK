@@ -33,6 +33,7 @@ protected:
 	bool check_camp_state();
 	bool check_home_point();
 	bool check_behinder();
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "monster_state_attack_inline.h"

@@ -17,6 +17,7 @@ public:
 	virtual void critical_finalize();
 
 	virtual void execute();
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "controller_state_attack_fast_move_inline.h"

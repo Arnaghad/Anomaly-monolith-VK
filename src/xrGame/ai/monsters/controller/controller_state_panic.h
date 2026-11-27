@@ -20,6 +20,7 @@ public:
 	virtual ~CStateControllerPanic();
 
 	virtual void reselect_state();
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "controller_state_panic_inline.h"

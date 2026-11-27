@@ -36,14 +36,8 @@ struct helper {
 	template <bool is_polymrphic>
 	inline static void check		(source_type source)
 	{
-		value<
-			destination_type
-		>::check	(source);
-	}
-
-	template <>
-	inline static void check<false>	(source_type source)
-	{
+		if constexpr (is_polymrphic)
+			value<destination_type>::check(source);
 	}
 };
 
@@ -54,13 +48,13 @@ struct helper {
 template <typename destination_type, typename source_type>
 inline destination_type static_cast_checked	(source_type const & source)
 {
-	typedef object_type_traits::remove_pointer<source_type>::type			pointerless_type;
-	typedef object_type_traits::remove_reference<pointerless_type>::type	pure_source_type;
+	typedef typename object_type_traits::remove_pointer<source_type>::type			pointerless_type;
+	typedef typename object_type_traits::remove_reference<pointerless_type>::type	pure_source_type;
 
 	debug::detail::static_cast_checked::helper<
 		source_type const &,
 		destination_type
-	>::check<
+	>::template check<
 		is_polymorphic<
 			pure_source_type
 		>::result
@@ -72,8 +66,8 @@ inline destination_type static_cast_checked	(source_type const & source)
 template <typename destination_type, typename source_type>
 inline destination_type static_cast_checked	(source_type & source)
 {
-	typedef object_type_traits::remove_pointer<source_type>::type			pointerless_type;
-	typedef object_type_traits::remove_reference<pointerless_type>::type	pure_source_type;
+	typedef typename object_type_traits::remove_pointer<source_type>::type			pointerless_type;
+	typedef typename object_type_traits::remove_reference<pointerless_type>::type	pure_source_type;
 
 	debug::detail::static_cast_checked::helper<
 		source_type &,

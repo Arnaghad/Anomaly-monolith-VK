@@ -18,6 +18,7 @@ public:
 
 private:
 	bool check_conditions();
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "monster_state_steal_inline.h"

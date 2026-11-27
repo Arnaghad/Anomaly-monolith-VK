@@ -16,45 +16,45 @@
 		typename _vertex_allocator,\
 		bool	 euclidian_heuristics,\
 		typename _data_storage_base,\
-		template <typename _T> class _vertex,\
+		template <typename> class _vertex,\
 		template <\
-			typename _1,\
-			typename _2\
+			typename,\
+			typename\
 		>\
 		class	 _builder_allocator_constructor,\
 		template <\
-			typename _1,\
-			typename _2,\
-			typename _3,\
+			typename,\
+			typename,\
+			typename,\
 			template <\
-				typename _1,\
-				typename _2\
+				typename,\
+				typename\
 			>\
-			class	 _4\
+			class\
 		>\
 		class	 _manager_builder_allocator_constructor,\
 		template <\
-			typename _algorithm,\
-			typename _manager,\
-			typename _builder,\
-			typename _allocator,\
-			template <typename _T> class _vertex,\
+			typename,\
+			typename,\
+			typename,\
+			typename,\
+			template <typename> class,\
 			template <\
-				typename _1,\
-				typename _2\
+				typename,\
+				typename\
 			>\
-			class	 _builder_allocator_constructor,\
+			class,\
 			template <\
-				typename _1,\
-				typename _2,\
-				typename _3,\
+				typename,\
+				typename,\
+				typename,\
 				template <\
-					typename _1,\
-					typename _2\
+					typename,\
+					typename\
 				>\
-				class	 _4\
+				class\
 			>\
-			class	 _manager_builder_allocator_constructor\
+			class\
 		>\
 		class _data_storage_constructor,\
 		typename _iteration_type\
@@ -156,8 +156,8 @@ IC bool CSDijkstra::step(_PathManager& path_manager)
 	data_storage().remove_best_opened();
 
 	// iterating on the best node neighbours
-	_PathManager::const_iterator i;
-	_PathManager::const_iterator e;
+	typename _PathManager::const_iterator i;
+	typename _PathManager::const_iterator e;
 	// path_manager.begin() keeps a pointer to the index it is given (CPathManagerGeneric::best_node_index)
 	// and get_value() reads it on every neighbour. With CVertexManagerFixed, index() returns by value, so
 	// passing best.index() straight in left that pointer on a temporary that died at the end of the

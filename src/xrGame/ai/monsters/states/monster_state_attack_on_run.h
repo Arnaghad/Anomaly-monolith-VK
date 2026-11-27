@@ -73,6 +73,7 @@ private:
 	void choose_next_atack_animation();
 	void select_prepare_fallback_target();
 	virtual bool check_control_start_conditions(ControlCom::EControlType type);
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 inline

@@ -24,6 +24,7 @@ private:
 	bool m_allow_anti_aim;
 	float m_last_health;
 	TTime m_next_runaway_allowed_tick;
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "burer_state_attack_inline.h"

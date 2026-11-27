@@ -111,8 +111,10 @@ protected:
 
 public:
 
+#ifdef _MSC_VER
 	struct
 	{
+#endif
 		const CMotionDef* m_current_motion_def;
 		shared_str m_current_motion;
 		u32 m_startedMotionState;
@@ -123,7 +125,9 @@ public:
 		float m_fCurrentMotionLength;
 		float m_fCurrentMotionEnd;
 		float m_fCurrentMotionSpeed;
+#ifdef _MSC_VER
 	};
+#endif
 
 	virtual void Load(LPCSTR section);
 	virtual BOOL net_Spawn(CSE_Abstract* DC) { return TRUE; };

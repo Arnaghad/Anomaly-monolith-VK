@@ -63,6 +63,7 @@ private:
 	bool m_attack_jump;
 
 	float m_min_run_distance;
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 }; // ChimeraAttackState
 
 #include "chimera_attack_state_inline.h"

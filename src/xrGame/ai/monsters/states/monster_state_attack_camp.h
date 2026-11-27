@@ -23,6 +23,7 @@ public:
 	virtual void check_force_state();
 	virtual void reselect_state();
 	virtual void setup_substates();
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "monster_state_attack_camp_inline.h"

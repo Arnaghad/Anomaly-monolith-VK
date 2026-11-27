@@ -12,6 +12,7 @@ public:
 	virtual void reselect_state();
 	virtual void setup_substates();
 	virtual void remove_links(CObject* object) { inherited::remove_links(object); }
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 template <typename _Object>
@@ -29,6 +30,7 @@ public:
 	virtual void reselect_state();
 	virtual void setup_substates();
 	virtual void remove_links(CObject* object) { inherited::remove_links(object); }
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "state_test_state_inline.h"

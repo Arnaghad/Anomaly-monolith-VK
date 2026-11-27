@@ -32,13 +32,13 @@ struct CDataStorageDoubleLinkedList
 		typename _data_storage,
 		template <typename _T> class _vertex = CEmptyClassTemplate
 	>
-	class CDataStorage : public CDataStorageSingleLinkedList<sorted>::CDataStorage<
-			_data_storage, DoubleLinkedList<_vertex>::_vertex>
+	class CDataStorage : public CDataStorageSingleLinkedList<sorted>::template CDataStorage<
+			_data_storage, DoubleLinkedList<_vertex>::template _vertex>
 	{
 	public:
-		typedef typename CDataStorageSingleLinkedList<sorted>::CDataStorage<
+		typedef typename CDataStorageSingleLinkedList<sorted>::template CDataStorage<
 			_data_storage,
-			DoubleLinkedList<_vertex>::_vertex
+			DoubleLinkedList<_vertex>::template _vertex
 		> inherited;
 		typedef typename inherited::inherited inherited_base;
 		typedef typename inherited::CGraphVertex CGraphVertex;
@@ -46,6 +46,8 @@ struct CDataStorageDoubleLinkedList
 		typedef typename CGraphVertex::_index_type _index_type;
 
 	protected:
+		using inherited::m_list_head;
+		using inherited::m_list_tail;
 		_dist_type m_switch_factor;
 
 	public:

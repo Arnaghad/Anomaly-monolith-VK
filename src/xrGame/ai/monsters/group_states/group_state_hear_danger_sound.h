@@ -23,6 +23,7 @@ public:
 	virtual void reselect_state();
 	virtual void setup_substates();
 	virtual void remove_links(CObject* object) { inherited::remove_links(object); }
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "group_state_hear_danger_sound_inline.h"

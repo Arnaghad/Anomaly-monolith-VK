@@ -29,6 +29,7 @@ public:
 	virtual void setup_substates();
 
 	bool enemy_inaccessible();
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "group_state_home_point_attack_inline.h"

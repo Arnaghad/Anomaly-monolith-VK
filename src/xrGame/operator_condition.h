@@ -8,16 +8,22 @@
 
 #pragma once
 
+namespace detail
+{
+	template <typename Cond, typename Val>
+	struct COperatorConditionTypes
+	{
+		typedef Cond _condition_type;
+		typedef Val _value_type;
+	};
+}
+
 template <
 	typename _condition_type,
 	typename _value_type
 >
-class COperatorConditionAbstract
+class COperatorConditionAbstract : public detail::COperatorConditionTypes<_condition_type, _value_type>
 {
-public:
-	typedef _condition_type _condition_type;
-	typedef _value_type _value_type;
-
 protected:
 	typedef COperatorConditionAbstract<_condition_type, _value_type> COperatorCondition;
 

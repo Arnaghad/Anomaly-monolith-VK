@@ -12,13 +12,22 @@
 #include "graph_edge.h"
 #include "object_broker.h"
 
+namespace detail
+{
+	template <typename VId>
+	struct CGraphAbstractTypes
+	{
+		typedef VId _vertex_id_type;
+	};
+}
+
 template <
 	typename _data_type = xr_empty,
 	typename _edge_weight_type = float,
 	typename _vertex_id_type = u32,
 	typename _edge_data_type = xr_empty
 >
-class CGraphAbstract
+class CGraphAbstract : public detail::CGraphAbstractTypes<_vertex_id_type>
 {
 public:
 	typedef CVertex<
@@ -42,7 +51,6 @@ public:
 	typedef typename VERTICES::iterator vertex_iterator;
 	typedef typename EDGES::const_iterator const_iterator;
 	typedef typename EDGES::iterator iterator;
-	typedef _vertex_id_type _vertex_id_type;
 
 private:
 	VERTICES m_vertices;

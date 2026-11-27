@@ -367,10 +367,10 @@ bool CInventory::Slot(u16 slot_id, PIItem pIItem, bool bNotActivate, bool strict
 	{
 #ifdef _DEBUG
 		Msg("there is item %s[%d,%x] in slot %d[%d,%x]", 
-				ItemFromSlot(pIItem->GetSlot())->object().cName().c_str(), 
-				ItemFromSlot(pIItem->GetSlot())->object().ID(), 
-				ItemFromSlot(pIItem->GetSlot()), 
-				pIItem->GetSlot(), 
+				ItemFromSlot(pIItem->BaseSlot())->object().cName().c_str(), 
+				ItemFromSlot(pIItem->BaseSlot())->object().ID(), 
+				ItemFromSlot(pIItem->BaseSlot()), 
+				pIItem->BaseSlot(), 
 				pIItem->object().ID(),
 				pIItem);
 #endif

@@ -24,6 +24,7 @@ private:
 	TTime m_next_particle_allowed;
 	float m_shield_start_anim_length_sec;
 	bool m_started;
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "burer_state_attack_shield_inline.h"

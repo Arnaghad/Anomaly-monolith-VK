@@ -34,6 +34,7 @@ private:
 	void execute_hit_fire();
 	void execute_hit_continue();
 	void execute_hit_prepare();
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "controller_state_control_hit_inline.h"

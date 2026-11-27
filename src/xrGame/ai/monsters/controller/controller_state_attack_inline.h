@@ -6,6 +6,9 @@
 #include "controller_state_attack_camp.h"
 #include "controller_state_attack_fire.h"
 #include "controller_tube.h"
+#include "../states/monster_state_home_point_attack.h"
+#include "../states/monster_state_attack_run.h"
+#include "../states/monster_state_attack_melee.h"
 
 #define CONTROL_FIRE_PERC 80
 #define CONTROL_TUBE_PERC 20
@@ -20,9 +23,9 @@
 TEMPLATE_SPECIALIZATION
 CStateControllerAttackAbstract::CStateControllerAttack(_Object* obj) : inherited(obj)
 {
-	add_state(eStateAttack_MoveToHomePoint, xr_new<CStateMonsterAttackMoveToHomePoint<CController>>(obj));
-	add_state(eStateAttack_Run, xr_new<CStateMonsterAttackRun<CController>>(obj));
-	add_state(eStateAttack_Melee, xr_new<CStateMonsterAttackMelee<CController>>(obj));
+	add_state(eStateAttack_MoveToHomePoint, xr_new<CStateMonsterAttackMoveToHomePoint<_Object>>(obj));
+	add_state(eStateAttack_Run, xr_new<CStateMonsterAttackRun<_Object>>(obj));
+	add_state(eStateAttack_Melee, xr_new<CStateMonsterAttackMelee<_Object>>(obj));
 }
 
 TEMPLATE_SPECIALIZATION

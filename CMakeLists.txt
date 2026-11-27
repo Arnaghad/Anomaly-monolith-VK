@@ -61,6 +61,9 @@ add_subdirectory("src/Layers/xrRenderPC_R4")
 # Layer 2C: Core Engine Library (xrEngine)
 add_subdirectory("src/xrEngine")
 
+# Layer 2D: Game Logic Library (xrGame)
+add_subdirectory("src/xrGame")
+
 # Tests
 if(XRAY_ENABLE_TESTS)
     enable_testing()

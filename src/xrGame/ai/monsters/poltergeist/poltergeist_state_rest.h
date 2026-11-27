@@ -13,6 +13,7 @@ public:
 	}
 
 	virtual void execute();
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 template <typename _Object>

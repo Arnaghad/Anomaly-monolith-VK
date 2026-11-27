@@ -25,6 +25,7 @@ public:
 	virtual void critical_finalize();
 	virtual bool check_completion();
 	virtual bool check_start_conditions();
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "controller_state_attack_fire_inline.h"

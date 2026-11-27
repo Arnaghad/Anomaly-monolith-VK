@@ -65,6 +65,7 @@ public:
 
 private:
 	CMonsterStateInterface* m_impl;
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #endif // GROUP_STATE_ADAPTER_H_INCLUDED

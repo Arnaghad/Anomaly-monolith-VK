@@ -10,6 +10,7 @@
 
 #include "ai_space.h"
 #include "script_engine.h"
+#include <luabind/error.hpp>
 
 IC bool compare_safe(const luabind::object& o1, const luabind::object& o2)
 {
@@ -19,7 +20,7 @@ IC bool compare_safe(const luabind::object& o1, const luabind::object& o2)
     return							(o1 == o2);
 }
 
-#if XRAY_EXCEPTIONS
+#if XRAY_EXCEPTIONS && !defined(LUABIND_NO_EXCEPTIONS)
 #	define process_error \
 		catch(::luabind::error &e) {\
 			if (e.state())\

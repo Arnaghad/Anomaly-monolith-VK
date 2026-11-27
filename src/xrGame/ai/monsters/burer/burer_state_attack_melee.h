@@ -12,6 +12,7 @@ public:
 	CStateBurerAttackMelee(_Object* obj);
 	virtual bool check_start_conditions();
 	virtual bool check_completion();
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "burer_state_attack_melee_inline.h"

@@ -28,6 +28,7 @@ public:
 private:
 	void select_target();
 	void clean();
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "monster_state_home_point_attack_inline.h"

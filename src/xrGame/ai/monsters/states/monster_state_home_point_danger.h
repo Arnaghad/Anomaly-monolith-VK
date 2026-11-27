@@ -26,6 +26,7 @@ public:
 	virtual void setup_substates();
 private:
 	Fvector& get_most_danger_pos();
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "monster_state_home_point_danger_inline.h"

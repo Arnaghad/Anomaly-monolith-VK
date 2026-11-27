@@ -15,7 +15,7 @@
 namespace AStar
 {
 	template <
-		typename _dist_type,
+		typename T_dist_type,
 		template <typename _T> class T1
 	>
 	struct _Vertex
@@ -23,7 +23,7 @@ namespace AStar
 		template <typename T2>
 		struct _vertex : public T1<T2>
 		{
-			typedef _dist_type _dist_type;
+			typedef T_dist_type _dist_type;
 
 			_dist_type _g;
 			_dist_type _h;
@@ -42,63 +42,63 @@ namespace AStar
 }
 
 template <
-	typename _dist_type,
+	typename T_dist_type,
 	typename _priority_queue,
 	typename _vertex_manager,
 	typename _vertex_allocator,
 	bool euclidian_heuristics = true,
 	typename _data_storage_base = CVertexPath<euclidian_heuristics>,
-	template <typename _T> class _vertex = CEmptyClassTemplate,
+	template <typename> class _vertex = CEmptyClassTemplate,
 	template <
-		typename _1,
-		typename _2
+		typename,
+		typename
 	>
 	class _builder_allocator_constructor = CBuilderAllocatorConstructor,
 	template <
-		typename _1,
-		typename _2,
-		typename _3,
+		typename,
+		typename,
+		typename,
 		template <
-			typename _1,
-			typename _2
+			typename,
+			typename
 		>
-		class _4
+		class
 	>
 	class _manager_builder_allocator_constructor = CManagerBuilderAllocatorConstructor,
 	template <
-		typename _algorithm,
-		typename _manager,
-		typename _builder,
-		typename _allocator,
-		template <typename _T> class _vertex,
+		typename,
+		typename,
+		typename,
+		typename,
+		template <typename> class,
 		template <
-			typename _1,
-			typename _2
+			typename,
+			typename
 		>
-		class _builder_allocator_constructor = CBuilderAllocatorConstructor,
+		class,
 		template <
-			typename _1,
-			typename _2,
-			typename _3,
+			typename,
+			typename,
+			typename,
 			template <
-				typename _1,
-				typename _2
+				typename,
+				typename
 			>
-			class _4
+			class
 		>
-		class _manager_builder_allocator_constructor = CManagerBuilderAllocatorConstructor
+		class
 	>
 	class _data_storage_constructor = CDataStorageConstructor,
 	typename _iteration_type = u32
 >
 class CAStar : public CDijkstra<
-		_dist_type,
+		T_dist_type,
 		_priority_queue,
 		_vertex_manager,
 		_vertex_allocator,
 		euclidian_heuristics,
 		_data_storage_base,
-		AStar::_Vertex<_dist_type, _vertex>::_vertex,
+		AStar::_Vertex<T_dist_type, _vertex>::template _vertex,
 		_builder_allocator_constructor,
 		_manager_builder_allocator_constructor,
 		_data_storage_constructor,
@@ -107,13 +107,13 @@ class CAStar : public CDijkstra<
 {
 protected:
 	typedef CDijkstra<
-		_dist_type,
+		T_dist_type,
 		_priority_queue,
 		_vertex_manager,
 		_vertex_allocator,
 		euclidian_heuristics,
 		_data_storage_base,
-		AStar::_Vertex<_dist_type, _vertex>::_vertex,
+		AStar::_Vertex<T_dist_type, _vertex>::template _vertex,
 		_builder_allocator_constructor,
 		_manager_builder_allocator_constructor,
 		_data_storage_constructor,

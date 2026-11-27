@@ -36,6 +36,7 @@ private:
 	u32 m_time_gravi_started;
 	TTime m_next_gravi_allowed_tick;
 	TTime m_anim_end_tick;
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "burer_state_attack_gravi_inline.h"

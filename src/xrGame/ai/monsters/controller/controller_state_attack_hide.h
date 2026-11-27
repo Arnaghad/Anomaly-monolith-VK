@@ -41,6 +41,7 @@ public:
 
 private:
 	void select_target_point();
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 

@@ -58,8 +58,10 @@ BOOL DllMainXrGame(HANDLE hModule, u32 ul_reason_for_call, LPVOID lpReserved)
 			CCC_RegisterInput();
 
 			setup_luabind_allocator();
+#if 0 // deprecated CProfiler
 #ifdef DEBUG
 			g_profiler			= xr_new<CProfiler>();
+#endif
 #endif
 			break;
 		}

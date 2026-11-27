@@ -14,6 +14,7 @@ public:
 	virtual void setup_substates();
 	virtual bool check_completion();
 	virtual void remove_links(CObject* object) { inherited::remove_links(object); }
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "bloodsucker_vampire_hide_inline.h"

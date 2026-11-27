@@ -24,6 +24,7 @@ public:
 	virtual void execute();
 	virtual bool check_completion();
 	virtual void remove_links(CObject* object) { inherited::remove_links(object); }
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 template <typename _Object>
@@ -48,6 +49,7 @@ public:
 	virtual void execute();
 	virtual bool check_completion();
 	virtual void remove_links(CObject* object) { inherited::remove_links(object); }
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 

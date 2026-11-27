@@ -8,9 +8,18 @@
 
 #pragma once
 
+namespace hash_fixed_vertex_manager
+{
+	IC u32 to_u32(shared_str const& string)
+	{
+		const str_value* get = string._get();
+		return (*(u32 const*)&get);
+	}
+} // namespace hash_fixed_vertex_manager
+
 template <
-	typename _path_id_type,
-	typename _index_type,
+	typename T_path_id_type,
+	typename T_index_type,
 	u32 hash_size,
 	u32 fix_size
 >
@@ -22,7 +31,7 @@ struct CVertexManagerHashFixed
 		template <typename T2>
 		struct _vertex : public T1<T2>
 		{
-			typedef _index_type _index_type;
+			typedef T_index_type _index_type;
 			_index_type _index;
 			bool _opened;
 
@@ -51,15 +60,15 @@ struct CVertexManagerHashFixed
 	template <
 		template <typename _T> class _vertex = CEmptyClassTemplate,
 		template <typename _T1, typename _T2> class _index_vertex = CEmptyClassTemplate2,
-		typename _data_storage = CBuilderAllocatorConstructor
+		typename _data_storage = void
 	>
-	class CDataStorage : public _data_storage::template CDataStorage<VertexManager<_vertex>::_vertex>
+	class CDataStorage : public _data_storage::template CDataStorage<VertexManager<_vertex>::template _vertex>
 	{
 	public:
 		typedef typename _data_storage::template CDataStorage<
 			VertexManager<
 				_vertex
-			>::_vertex
+			>::template _vertex
 		> inherited;
 		typedef typename inherited::CGraphVertex CGraphVertex;
 		typedef typename CGraphVertex::_index_type _index_type;
@@ -76,7 +85,7 @@ struct CVertexManagerHashFixed
 		};
 #pragma pack(pop)
 
-		typedef _path_id_type _path_id_type;
+		typedef T_path_id_type _path_id_type;
 		typedef SGraphIndexVertex<_path_id_type> CGraphIndexVertex;
 
 	protected:

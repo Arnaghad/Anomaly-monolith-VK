@@ -22,7 +22,8 @@ public:
 	virtual void force_script_state(EMonsterState state);
 	virtual void execute_script_state();
 	virtual void critical_finalize();
-	virtual void remove_links(CObject* object) = 0 { inherited::remove_links(object); }
+	virtual void remove_links(CObject* object) = 0;
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 
 	virtual EMonsterState get_state_type();
 
@@ -40,5 +41,11 @@ protected:
 	bool can_eat();
 	bool check_state(u32 state_id);
 };
+
+template <typename _Object>
+IC void CMonsterStateManager<_Object>::remove_links(CObject* object)
+{
+	inherited::remove_links(object);
+}
 
 #include "monster_state_manager_inline.h"

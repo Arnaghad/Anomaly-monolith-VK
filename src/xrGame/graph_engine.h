@@ -11,7 +11,6 @@
 #include "a_star.h"
 #include "edge_path.h"
 #include "vertex_manager_fixed.h"
-#include "vertex_manager_hash_fixed.h"
 #include "vertex_allocator_fixed.h"
 #include "data_storage_bucket_list.h"
 #include "data_storage_binary_heap.h"
@@ -32,6 +31,8 @@ namespace hash_fixed_vertex_manager
 		return (other.hash_value());
 	}
 } // namespace hash_fixed_vertex_manager
+
+#include "vertex_manager_hash_fixed.h"
 
 using namespace GraphEngineSpace;
 

@@ -14,6 +14,7 @@ public:
 	virtual void execute();
 	virtual bool check_start_conditions();
 	virtual bool check_completion();
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "chimera_state_hunting_move_to_cover_inline.h"

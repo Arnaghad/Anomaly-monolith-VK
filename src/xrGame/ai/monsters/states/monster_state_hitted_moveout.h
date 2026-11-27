@@ -31,6 +31,7 @@ public:
 
 private:
 	void select_target();
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "monster_state_hitted_moveout_inline.h"

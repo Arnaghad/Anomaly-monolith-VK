@@ -31,6 +31,7 @@ private:
 	bool m_fly_left;
 	Fvector m_target;
 	u32 m_target_vertex;
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "poltergeist_state_attack_hidden_inline.h"

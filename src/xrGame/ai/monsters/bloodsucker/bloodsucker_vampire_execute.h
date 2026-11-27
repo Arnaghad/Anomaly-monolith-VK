@@ -40,6 +40,7 @@ private:
 	void look_head();
 	void show_hud();
 	void cleanup();
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "bloodsucker_vampire_execute_inline.h"

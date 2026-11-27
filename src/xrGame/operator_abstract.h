@@ -10,15 +10,21 @@
 
 #include "condition_state.h"
 
+namespace detail
+{
+	template <typename EdgeVal>
+	struct COperatorAbstractTypes
+	{
+		typedef EdgeVal _edge_value_type;
+	};
+}
+
 template <
 	typename _world_property,
 	typename _edge_value_type
 >
-class COperatorAbstract
+class COperatorAbstract : public detail::COperatorAbstractTypes<_edge_value_type>
 {
-public:
-	typedef _edge_value_type _edge_value_type;
-
 protected:
 	typedef CConditionState<_world_property> inherited;
 	typedef inherited CSConditionState;

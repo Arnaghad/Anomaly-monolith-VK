@@ -23,6 +23,7 @@ public:
 
 private:
 	void choose_action();
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "zombie_state_attack_run_inline.h"

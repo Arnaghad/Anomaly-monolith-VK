@@ -23,6 +23,7 @@ public:
 	virtual void execute();
 
 	virtual bool check_completion();
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "state_move_to_point_inline.h"

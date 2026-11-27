@@ -12,6 +12,7 @@ public:
 
 	virtual void execute();
 	virtual void remove_links(CObject* object) { inherited::remove_links(object); }
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 
@@ -25,6 +26,7 @@ public:
 	}
 
 	virtual void execute();
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 
@@ -38,6 +40,7 @@ public:
 	}
 
 	virtual void execute();
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "state_test_look_actor_inline.h"

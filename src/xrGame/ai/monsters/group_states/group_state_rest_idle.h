@@ -20,6 +20,7 @@ public:
 
 	virtual void reselect_state();
 	virtual void setup_substates();
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "group_state_rest_idle_inline.h"

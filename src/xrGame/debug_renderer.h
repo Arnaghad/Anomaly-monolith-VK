@@ -16,12 +16,12 @@ public:
 	IC		void	render			();
 
 public:
-	IC		void	draw_line		(const Fmatrix &matrix, const Fvector &vertex0, const Fvector &vertex1, const u32 &color, bool bHud);
-	IC		void	draw_aabb		(const Fvector &center, const float &half_radius_x, const float &half_radius_y, const float &half_radius_z, const u32 &color, bool bHud);
-			void	draw_obb		(const Fmatrix &matrix, const u32 &color, bool bHud);
-			void	draw_obb		(const Fmatrix &matrix, const Fvector &half_size, const u32 &color, bool bHud);
-			void	draw_cylinder	(const Fmatrix &matrix, const float &length, const float &radius, const u32 &color, bool bHud);
-			void	draw_ellipse	(const Fmatrix &matrix, const u32 &color, bool bHud);
+	IC		void	draw_line		(const Fmatrix &matrix, const Fvector &vertex0, const Fvector &vertex1, const u32 &color, bool bHud = false);
+	IC		void	draw_aabb		(const Fvector &center, const float &half_radius_x, const float &half_radius_y, const float &half_radius_z, const u32 &color, bool bHud = false);
+			void	draw_obb		(const Fmatrix &matrix, const u32 &color, bool bHud = false);
+			void	draw_obb		(const Fmatrix &matrix, const Fvector &half_size, const u32 &color, bool bHud = false);
+			void	draw_cylinder	(const Fmatrix &matrix, const float &length, const float &radius, const u32 &color, bool bHud = false);
+			void	draw_ellipse	(const Fmatrix &matrix, const u32 &color, bool bHud = false);
 };
 
 #include "debug_renderer_inline.h"

@@ -39,6 +39,7 @@
 #define CS_MAKE_STRING_HELPER(a)			#a
 #define CS_MAKE_STRING(a)					CS_MAKE_STRING_HELPER(a)
 
+#ifdef _MSC_VER
 #define CS_LIBRARY_NAME(library, extension)	\
 	CS_MAKE_STRING(\
 		CS_STRING_CONCAT(\
@@ -58,5 +59,13 @@
 			)\
 		)\
 	)
+#else
+#define CS_LIBRARY_NAME(library, extension)	\
+	CS_MAKE_STRING(CS_LIBRARY_PREFIX) \
+	CS_MAKE_STRING(library) \
+	CS_MAKE_STRING(CS_PLATFORM_ID) \
+	CS_MAKE_STRING(CS_SOLUTION_CONFIGURATION_ID) \
+	"." CS_MAKE_STRING(extension)
+#endif
 
 #endif // #ifndef CS_DEFINES_H_INCLUDED

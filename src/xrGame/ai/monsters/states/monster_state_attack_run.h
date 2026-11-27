@@ -22,6 +22,7 @@ public:
 
 	virtual bool check_completion();
 	virtual bool check_start_conditions();
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "monster_state_attack_run_inline.h"

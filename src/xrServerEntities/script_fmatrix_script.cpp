@@ -19,6 +19,7 @@ Fvector get_matrix_hpb(Fmatrix* self)
 }
 
 #pragma optimize("s",on)
+template<>
 void CScriptFmatrix::script_register(lua_State* L)
 {
 	module(L)

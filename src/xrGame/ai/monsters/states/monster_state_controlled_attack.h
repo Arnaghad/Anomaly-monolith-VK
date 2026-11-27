@@ -17,6 +17,7 @@ public:
 
 private:
 	const CEntityAlive* get_enemy();
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "monster_state_controlled_attack_inline.h"

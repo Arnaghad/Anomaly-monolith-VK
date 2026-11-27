@@ -119,7 +119,9 @@ void clean_game_globals()
 	xr_delete(g_sound_collection_storage);
 
 #ifdef DEBUG
+#if 0 // deprecated CProfiler
 	xr_delete										(g_profiler);
+#endif
 	release_smart_cast_stats						();
 #endif
 

@@ -20,6 +20,7 @@ public:
 
 	virtual bool check_start_conditions();
 	virtual bool check_completion();
+	DECLARE_CSTATE_BASE_MEMBERS(inherited)
 };
 
 #include "monster_state_eat_eat_inline.h"

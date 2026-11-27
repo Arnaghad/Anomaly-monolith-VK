@@ -18,10 +18,12 @@ class associative_vector_compare_predicate : public _compare_predicate_type
 private:
 	typedef _compare_predicate_type inherited;
 
+#ifdef _MSC_VER
 public:
 	typedef _key_type _key_type;
 	typedef _data_type _data_type;
 	typedef _compare_predicate_type _compare_predicate_type;
+#endif
 
 public:
 	typedef std::pair<_key_type, _data_type> value_type;

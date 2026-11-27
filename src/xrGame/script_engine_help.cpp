@@ -8,7 +8,7 @@
 
 #include "pch_script.h"
 
-#ifdef DEBUG
+#if 0 // old luabind reflection helper incompatible with updated luabind fork
 
 #ifndef BOOST_NO_STRINGSTREAM
 //#	include <sstream>
