@@ -9,8 +9,10 @@
 
 #include "dxRenderDeviceRender.h"
 
+#ifdef _MSC_VER
 #include <tbb/blocked_range.h>
 #include <tbb/parallel_for.h>
+#endif
 
 float psOSSR = .001f;
 

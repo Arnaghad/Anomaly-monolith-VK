@@ -102,7 +102,6 @@ add_library(xrEngine_lib STATIC
     xr_ioc_cmd.cpp
     xr_object.cpp
     xr_object_list.cpp
-    x_ray.cpp
     _scripting.cpp
 )
 

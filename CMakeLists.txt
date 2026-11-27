@@ -64,6 +64,93 @@ add_subdirectory("src/xrEngine")
 # Layer 2D: Game Logic Library (xrGame)
 add_subdirectory("src/xrGame")
 
+# Layer 2E: Main Engine Executable (xrEngine.exe)
+add_executable(xrEngine WIN32
+    src/xrEngine/x_ray.cpp
+    src/xrEngine/resource.rc
+)
+target_include_directories(xrEngine PRIVATE
+    "${MONOLITH_SRC_ROOT}/xrEngine"
+    "${MONOLITH_SRC_ROOT}"
+    "${MONOLITH_SRC_ROOT}/Include"
+    "${MONOLITH_SRC_ROOT}/3rd party"
+    "${MONOLITH_SRC_ROOT}/3rd party/imgui"
+    "${MONOLITH_SRC_ROOT}/3rd party/giflib"
+    "${MONOLITH_SDK_ROOT}/include"
+    "${MONOLITH_SDK_ROOT}/include/OpenAutomate"
+)
+target_include_directories(xrEngine SYSTEM AFTER PRIVATE
+    "${MONOLITH_SDK_ROOT}/include/dxsdk"
+)
+target_compile_definitions(xrEngine PRIVATE
+    STATIC_RENDERER_R4
+    ENGINE_BUILD
+    AL_LIBTYPE_STATIC
+)
+target_link_libraries(xrEngine PRIVATE
+    "$<LINK_GROUP:RESCAN,xrEngine_lib,xrGame,xrRender_R4,xrPhysics,xrSound,xrNetServer,xrCDB,xrParticles,xrXMLParser,xrAPI,xrCore,luabind,luajit,lua_extensions,crypto,cximage,NVTT,ReShadeCompat,imgui,giflib,theora,ode,OpenAL-new,xrCPU_Pipe>"
+    d3d11
+    d3dx9_43
+    d3dx10_43
+    dxgi
+    dxguid
+    d3dcompiler
+    d3d10
+    dinput8
+    dsound
+    xinput
+    icuuc
+    cfgmgr32
+    vfw32
+    winmm
+    ws2_32
+    iphlpapi
+    dbghelp
+    psapi
+    imm32
+    ole32
+    oleaut32
+    uuid
+    shlwapi
+    comctl32
+    gdi32
+    user32
+    advapi32
+    shell32
+    version
+    setupapi
+    bcrypt
+    crypt32
+    avrt
+)
+
+get_filename_component(_MINGW_BIN_DIR "${CMAKE_CXX_COMPILER}" DIRECTORY)
+set(_XRENGINE_RUNTIME_DLLS
+    "${MONOLITH_SDK_ROOT}/binaries/discord_game_sdk.dll"
+)
+foreach(_dll_name
+    libicuuc78.dll
+    libicudt78.dll
+    libwinpthread-1.dll
+    libgcc_s_seh-1.dll
+    libstdc++-6.dll
+    libjpeg-8.dll
+    libmimalloc.dll
+    libogg-0.dll
+    libvorbis-0.dll
+    libvorbisfile-3.dll
+)
+    if(EXISTS "${_MINGW_BIN_DIR}/${_dll_name}")
+        list(APPEND _XRENGINE_RUNTIME_DLLS "${_MINGW_BIN_DIR}/${_dll_name}")
+    endif()
+endforeach()
+add_custom_command(TARGET xrEngine POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${_XRENGINE_RUNTIME_DLLS}
+        "$<TARGET_FILE_DIR:xrEngine>"
+    COMMENT "Staging runtime DLLs alongside xrEngine.exe"
+)
+
 # Tests
 if(XRAY_ENABLE_TESTS)
     enable_testing()

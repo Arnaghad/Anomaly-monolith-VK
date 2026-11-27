@@ -116,7 +116,7 @@ protected:
 };
 #endif
 extern void printLuaStack();
-void LogStackTrace(LPCSTR header = nullptr, bool printStack = false)
+void LogStackTrace(LPCSTR header, bool printStack)
 {
 	if (!shared_str_initialized)
 		return;
@@ -137,6 +137,11 @@ void LogStackTrace(LPCSTR header = nullptr, bool printStack = false)
             Msg("  [%u] 0x%p", (unsigned)i, frames[i]);
 #endif
     }
+}
+
+void LogStackTrace(LPCSTR header)
+{
+	LogStackTrace(header, false);
 }
 
 void xrDebug::gather_info(const char* expression, const char* description, const char* argument0, const char* argument1,

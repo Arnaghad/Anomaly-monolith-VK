@@ -331,7 +331,7 @@ BOOL	g_bDebugNode = FALSE;
 u32		g_dwDebugNodeSource = 0;
 u32		g_dwDebugNodeDest = 0;
 extern	BOOL	g_bDrawBulletHit;
-extern	BOOL	g_bDrawFirstBulletCrosshair;
+BOOL	g_bDrawFirstBulletCrosshair = FALSE;
 
 float	debug_on_frame_gather_stats_frequency = 0.f;
 #endif

@@ -1198,6 +1198,8 @@ add_library(xrGame STATIC
     WeaponVal.cpp
     WeaponVintorez.cpp
     WeaponWalther.cpp
+    ui/UIDebugFonts.cpp
+    ../xrServerEntities/smart_cast_stats.cpp
     weapon_ammo_dump_impl.cpp
     weapon_dump_impl.cpp
     Wound.cpp

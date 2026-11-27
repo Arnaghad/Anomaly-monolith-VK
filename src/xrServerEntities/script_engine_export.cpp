@@ -273,9 +273,10 @@ void export_classes	(lua_State *L)
 	ScriptImGui::script_register(L);
 	ScriptLight::script_register(L);
 	CScriptWallmarksManager::script_register(L);
-	CUIActorMenu::script_register(L);
+	// Registered via UIRegistrator::script_register(L) at line 131
+	//CUIActorMenu::script_register(L);
 	//UIHintWindow::script_register(L);
-	CUIListBox::script_register(L);
+	//CUIListBox::script_register(L);
 	//CUIMainIngameWnd::script_register(L);
 	//CUIPdaWnd::script_register(L);
 

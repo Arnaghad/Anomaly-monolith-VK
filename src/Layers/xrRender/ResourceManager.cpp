@@ -13,7 +13,9 @@
 #include "tss.h"
 #include "blenders\blender.h"
 #include "blenders\blender_recorder.h"
+#ifdef _MSC_VER
 #include <tbb\parallel_for_each.h>
+#endif
 
 //	Already defined in Texture.cpp
 void fix_texture_name(LPSTR fn);
@@ -385,7 +387,12 @@ void CResourceManager::DeferredUpload()
 	CTimer timer;
 	timer.Start();
 
+#ifdef _MSC_VER
 	tbb::parallel_for_each(m_textures, [&](auto m_tex) { m_tex.second->Load(); });
+#else
+	for (auto& m_tex : m_textures)
+		m_tex.second->Load();
+#endif
 
 	Msg("texture loading time: %d", timer.GetElapsed_ms());
 }
@@ -395,7 +402,12 @@ void CResourceManager::DeferredUnload()
 	if (!RDEVICE.b_is_Ready)
 		return;
 
+#ifdef _MSC_VER
 	tbb::parallel_for_each(m_textures, [&](auto m_tex) { m_tex.second->Unload(); });
+#else
+	for (auto& m_tex : m_textures)
+		m_tex.second->Unload();
+#endif
 }
 
 #ifdef _EDITOR

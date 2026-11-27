@@ -178,3 +178,18 @@
 //}
 //
 //#endif // DEBUG
+
+#ifndef SMART_CAST_STATS
+#include "StdAfx.h"
+void show_smart_cast_stats()
+{
+	Msg("! SMART_CAST_STATS macros is not defined, stats is disabled");
+}
+void clear_smart_cast_stats()
+{
+	Msg("! SMART_CAST_STATS macros is not defined, stats is disabled");
+}
+void release_smart_cast_stats()
+{
+}
+#endif

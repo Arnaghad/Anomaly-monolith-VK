@@ -2,8 +2,10 @@
 #pragma hdrstop
 
 #include "ParticleEffect.h"
+#ifdef _MSC_VER
 #include <tbb/parallel_for.h>
 #include <tbb/blocked_range.h>
+#endif
 
 #ifndef _EDITOR
 #include <xmmintrin.h>
