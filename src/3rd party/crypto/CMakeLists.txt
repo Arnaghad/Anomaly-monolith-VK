@@ -65,7 +65,6 @@ add_library(crypto STATIC
     openssl/src/obj_lib.c
     openssl/src/rand_eng.c
     openssl/src/rand_lib.c
-    openssl/src/rand_win.c
     openssl/src/rsa_lib.c
     openssl/src/rsa_sign.c
     openssl/src/sha1dgst.c
@@ -103,3 +102,9 @@ target_include_directories(crypto PUBLIC
 target_compile_definitions(crypto PRIVATE CRYPTO_BUILD)
 
 target_link_libraries(crypto PUBLIC xrCore)
+
+if(WIN32)
+    target_sources(crypto PRIVATE openssl/src/rand_win.c)
+else()
+    target_sources(crypto PRIVATE openssl/src/rand_posix.c)
+endif()

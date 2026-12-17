@@ -4,20 +4,20 @@
 
 #include "../xrRender/PSLibrary.h"
 
-#include "../xrRender/hom.h"
-#include "../xrRender/detailmanager.h"
-#include "glowmanager.h"
-#include "../xrRender/wallmarksengine.h"
-#include "fstaticrender_rendertarget.h"
-#include "../xrRender/modelpool.h"
+#include "../xrRender/HOM.h"
+#include "../xrRender/DetailManager.h"
+#include "GlowManager.h"
+#include "../xrRender/WallmarksEngine.h"
+#include "FStaticRender_RenderTarget.h"
+#include "../xrRender/ModelPool.h"
 
-#include "lightShadows.h"
-#include "lightProjector.h"
-#include "lightPPA.h"
-#include "../xrRender/light_DB.h"
-#include "../../xrEngine/fmesh.h"
+#include "LightShadows.h"
+#include "LightProjector.h"
+#include "LightPPA.h"
+#include "../xrRender/Light_DB.h"
+#include "../../xrEngine/Fmesh.h"
 
-class dxRender_Visual;
+class iRender_Visual;
 
 // definition
 class CRender : public R_dsgraph_structure
@@ -65,7 +65,7 @@ public:
 	xr_vector<VertexDeclarator> DCL;
 	xr_vector<IDirect3DVertexBuffer9*> VB;
 	xr_vector<IDirect3DIndexBuffer9*> IB;
-	xr_vector<dxRender_Visual*> Visuals;
+	xr_vector<iRender_Visual*> Visuals;
 	CPSLibrary PSLibrary;
 
 	CLight_DB* L_DB;
@@ -98,14 +98,14 @@ private:
 	void LoadSectors(IReader* fs);
 	void LoadSWIs(CStreamReader* fs);
 
-	BOOL add_Dynamic(dxRender_Visual* pVisual, u32 planes); // normal processing
-	void add_Static(dxRender_Visual* pVisual, u32 planes);
-	void add_leafs_Dynamic(dxRender_Visual* pVisual); // if detected node's full visibility
-	void add_leafs_Static(dxRender_Visual* pVisual); // if detected node's full visibility
+	BOOL add_Dynamic(iRender_Visual* pVisual, u32 planes); // normal processing
+	void add_Static(iRender_Visual* pVisual, u32 planes);
+	void add_leafs_Dynamic(iRender_Visual* pVisual); // if detected node's full visibility
+	void add_leafs_Static(iRender_Visual* pVisual); // if detected node's full visibility
 
 public:
-	ShaderElement* rimp_select_sh_static(dxRender_Visual* pVisual, float cdist_sq);
-	ShaderElement* rimp_select_sh_dynamic(dxRender_Visual* pVisual, float cdist_sq);
+	ShaderElement* rimp_select_sh_static(iRender_Visual* pVisual, float cdist_sq);
+	ShaderElement* rimp_select_sh_dynamic(iRender_Visual* pVisual, float cdist_sq);
 	D3DVERTEXELEMENT9* getVB_Format(int id);
 	IDirect3DVertexBuffer9* getVB(int id);
 	IDirect3DIndexBuffer9* getIB(int id);
@@ -245,7 +245,7 @@ public:
 	};
 
 	//antglobes: Selective DDS Screenshot
-	virtual void TakeScreenshot(LPCSTR path, Fvector2 dimensions, DxEncoding encoding = eDXE_A8R8G8B8);
+	virtual void TakeScreenshot(LPCSTR path, Fvector2 dimensions, iEncoding encoding = eIE_A8R8G8B8);
 
 	// Occlusion culling
 	virtual BOOL occ_visible(vis_data& V);

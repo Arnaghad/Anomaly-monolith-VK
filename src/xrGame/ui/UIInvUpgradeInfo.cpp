@@ -141,8 +141,12 @@ bool UIInvUpgradeInfo::init_upgrade(Upgrade_type* upgr, CInventoryItem* inv_item
 				xr_sprintf(str_res, sizeof(str_res), "%s:\\n%s", CStringTable().translate("st_upgr_disable").c_str(),
 				           m_upgrade->get_prerequisites());
 				if (upg_res == inventory::upgrade::result_e_parents)
-					xr_sprintf(str_res, sizeof(str_res), "%s\\n - %s", str_res,
+				{
+					string512 tmp_res;
+					xr_sprintf(tmp_res, sizeof(tmp_res), "%s\\n - %s", str_res,
 					           CStringTable().translate("st_upgr_parents").c_str());
+					xr_strcpy(str_res, sizeof(str_res), tmp_res);
+				}
 
 				if (upg_res == inventory::upgrade::result_e_precondition_money)
 					xr_sprintf(str_res, sizeof(str_res), "%s:\\n - %s",

@@ -2,6 +2,27 @@
 
 -- UI entrypoint
 function on_xml_read()
+	-- Treat Vulkan (renderer_r5) as DX11-class (renderer_r4) for vanilla UI preconditions
+	-- so all DX11 video options, sun quality tiers, presets, and the Lighting button appear in R5.
+	if ui_options.for_renderer and not ui_options._r5_for_renderer_hooked then
+		ui_options._r5_for_renderer_hooked = true
+		local orig_for_renderer = ui_options.for_renderer
+		ui_options.for_renderer = function(...)
+			if orig_for_renderer(...) then
+				return true
+			end
+			if get_console_cmd(0, "renderer") == "renderer_r5" then
+				local rend = {...}
+				for i = 1, #rend do
+					if rend[i] == "renderer_r4" or rend[i] == "renderer_r5" then
+						return true
+					end
+				end
+			end
+			return false
+		end
+	end
+
 	ui_options_base = ui_options.init_opt_base
 	ui_options.init_opt_base = function()
 		ui_options_base()
@@ -111,6 +132,108 @@ function on_xml_read()
 					type    = "check",
 					val     = 1,
 					def 	= true,
+				})
+				need_init_opt_coder = true
+			end
+		end
+
+		-- Vulkan (R5) Video -> Advanced adjustments:
+		-- 1. Ambient Occlusion: select specific AO technology (Off / SSDO / HBAO / HDAO / GTAO) instead of quality tier.
+		-- 2. Anti-Aliasing: unified switcher for currently available R5 technologies (Off / SMAA / TAA / MSAA 2x/4x/8x).
+		local function is_renderer_r5()
+			return get_console_cmd(0, "renderer") == "renderer_r5"
+		end
+		local function has_r5_aa_cmd()
+			if not is_renderer_r5() then
+				return false
+			end
+			local cur = get_console_cmd(0, "r5_aa_mode")
+			return cur ~= nil and cur ~= ""
+		end
+		local function hide_when(cond_fn, orig_precond)
+			return {
+				function()
+					if cond_fn() then
+						return false
+					end
+					if orig_precond and orig_precond[1] then
+						return orig_precond[1](unpack(orig_precond, 2))
+					end
+					return true
+				end
+			}
+		end
+		local function curr_r5_ssao_mode()
+			if get_console_cmd(0, "r2_ssao") == "st_opt_off" then
+				return "disabled"
+			end
+			return get_console_cmd(0, "r2_ssao_mode")
+		end
+		local function func_r5_ssao_prepare()
+			-- Ensure enabling an AO technology does not stay at low quality (1) after being turned off.
+			-- If "disabled" is selected, r2_ssao_mode runs right after and sets r2_ssao back to st_opt_off.
+			if get_console_cmd(0, "r2_ssao") == "st_opt_off" then
+				exec_console_cmd("r2_ssao st_opt_high")
+			end
+		end
+
+		local adv = nil
+		for _, top in ipairs(ui_options.options) do
+			if top.id == "video" and top.gr then
+				for _, sub in ipairs(top.gr) do
+					if sub.id == "advanced" then adv = sub; break end
+				end
+				break
+			end
+		end
+		if adv and adv.gr then
+			local has_r5_aa_opt = false
+			local ssample_list_idx = nil
+			for i, row in ipairs(adv.gr) do
+				if row.id == "r5_aa_mode" then
+					has_r5_aa_opt = true
+				elseif row.id == "ssample_list" then
+					ssample_list_idx = i
+					row.precondition = hide_when(has_r5_aa_cmd, row.precondition)
+				elseif row.id == "smaa" then
+					row.precondition = hide_when(has_r5_aa_cmd, row.precondition)
+				elseif row.id == "ssao" then
+					row.precondition = hide_when(is_renderer_r5, row.precondition)
+				elseif row.id == "ssao_mode" and is_renderer_r5() then
+					row.type    = "list"
+					row.hint    = "video_advanced_r5_ao"
+					row.content = {
+						{ "disabled", "st_opt_off" },
+						{ "default",  "SSDO" },
+						{ "hbao",     "HBAO" },
+						{ "hdao",     "HDAO" },
+						{ "gtao",     "GTAO" },
+					}
+					row.vid     = false
+					row.restart = false
+					row.curr    = { curr_r5_ssao_mode }
+					row.functor = { func_r5_ssao_prepare }
+				end
+			end
+			if not has_r5_aa_opt and ssample_list_idx then
+				table.insert(adv.gr, ssample_list_idx, {
+					id           = "r5_aa_mode",
+					type         = "list",
+					val          = 0,
+					def          = "smaa",
+					cmd          = "r5_aa_mode",
+					content      = {
+						{ "off",     "st_opt_off" },
+						{ "smaa",    "SMAA" },
+						{ "taa",     "TAA" },
+						{ "msaa_2x", "MSAA 2x" },
+						{ "msaa_4x", "MSAA 4x" },
+						{ "msaa_8x", "MSAA 8x" },
+					},
+					no_str       = true,
+					vid          = false,
+					restart      = false,
+					precondition = { has_r5_aa_cmd },
 				})
 				need_init_opt_coder = true
 			end

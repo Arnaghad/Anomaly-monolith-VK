@@ -8,6 +8,7 @@
 #include <ctime>
 #include <list>
 #include <map>
+#include <cstring>
 #include <string>
 
 //using namespace std;

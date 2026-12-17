@@ -170,9 +170,10 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "eng", "eng", "{97F45CC7-E2B
 		..\gamedata\configs\text\eng\ui_mm_modded_exes.xml = ..\gamedata\configs\text\eng\ui_mm_modded_exes.xml
 	EndProjectSection
 EndProject
-Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "rus", "rus", "{E6E5CF29-669C-4721-B691-A7F73967CA75}"
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "ukr", "ukr", "{E6E5CF29-669C-4721-B691-A7F73967CA75}"
 	ProjectSection(SolutionItems) = preProject
-		..\gamedata\configs\text\rus\ui_mm_modded_exes.xml = ..\gamedata\configs\text\rus\ui_mm_modded_exes.xml
+		..\gamedata\configs\text\ukr\ui_lua_fatal_window.xml = ..\gamedata\configs\text\ukr\ui_lua_fatal_window.xml
+		..\gamedata\configs\text\ukr\ui_mm_modded_exes.xml = ..\gamedata\configs\text\ukr\ui_mm_modded_exes.xml
 	EndProjectSection
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "gamedata", "gamedata", "{8537520E-5391-4DA0-A369-D7B22852C696}"

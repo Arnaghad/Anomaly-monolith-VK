@@ -1,15 +1,15 @@
-#include "stdafx.h"
-#include <dinput.h>
+#include "StdAfx.h"
+#include <xr_input_keys.h>
 #include "UISpawnWnd.h"
 #include "UIXmlInit.h"
-#include "../level.h"
+#include "../Level.h"
 #include "../game_cl_teamdeathmatch.h"
 #include "UIStatix.h"
 #include "UIScrollView.h"
 #include "UI3tButton.h"
 #include "../xr_level_controller.h"
-#include "uicursor.h"
-#include "uigamecustom.h"
+#include "UICursor.h"
+#include "UIGameCustom.h"
 
 CUISpawnWnd::CUISpawnWnd()
 	: m_iCurTeam(0)

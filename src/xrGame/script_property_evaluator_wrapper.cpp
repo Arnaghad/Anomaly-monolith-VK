@@ -11,6 +11,7 @@
 #include "script_game_object.h"
 #include "ai_space.h"
 #include "script_engine.h"
+#include "r5_stk_probe.h"
 
 void CScriptPropertyEvaluatorWrapper::setup(CScriptGameObject* object, CPropertyStorage* storage)
 {
@@ -25,6 +26,7 @@ void CScriptPropertyEvaluatorWrapper::setup_static(CScriptPropertyEvaluator* eva
 
 bool CScriptPropertyEvaluatorWrapper::evaluate()
 {
+	r5_probe::StkPhase _r5p(r5_probe::slot_eval_lua, m_evaluator_name);
 	try
 	{
 		return (::luabind::call_member<bool>(this, "evaluate"));

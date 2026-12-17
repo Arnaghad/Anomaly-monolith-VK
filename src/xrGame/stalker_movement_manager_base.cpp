@@ -6,7 +6,7 @@
 //	Description : stalker movement manager base class
 ////////////////////////////////////////////////////////////////////////////
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "stalker_movement_manager_base.h"
 #include "stalker_movement_manager_space.h"
 #include "script_entity_action.h"
@@ -17,7 +17,7 @@
 #include "level_path_manager.h"
 #include "movement_manager_space.h"
 #include "detail_path_manager_space.h"
-#include "entitycondition.h"
+#include "EntityCondition.h"
 #include "ai_object_location.h"
 #include "stalker_velocity_holder.h"
 #include "stalker_velocity_collection.h"
@@ -462,7 +462,7 @@ void stalker_movement_manager_base::parse_velocity_mask(stalker_movement_params&
 		if (
 			(movement_params.m_mental_state != eMentalStateFree) ||
 			//				(object().sight().current_action().sight_type() != SightManager::eSightTypePathDirection) ||
-			fis_zero(path_direction_angle(), EPS_L) ||
+			fis_zero(path_direction_angle(), PI_DIV_8 * .5f) ||
 			(m_last_turn_index == detail().curr_travel_point_index())
 		)
 		{
@@ -497,7 +497,7 @@ void stalker_movement_manager_base::parse_velocity_mask(stalker_movement_params&
 			{
 				CDetailPathManager::STravelParams const& path_velocity = detail().velocity(
 					path()[detail().curr_travel_point_index()].velocity);
-				if (!fis_zero(path_direction_angle(), path_velocity.real_angular_velocity))
+				if (!fis_zero(path_direction_angle(), _max(path_velocity.real_angular_velocity, PI_DIV_3)))
 				{
 					setup_body_orientation();
 					guard.enable(false);

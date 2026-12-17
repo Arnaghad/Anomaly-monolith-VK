@@ -1,10 +1,10 @@
 #pragma once
 
-#include "shootingobject.h"
-#include "weaponammo.h"
-#include "rocketlauncher.h"
-#include "entity.h"
-#include "phskeleton.h"
+#include "ShootingObject.h"
+#include "WeaponAmmo.h"
+#include "RocketLauncher.h"
+#include "Entity.h"
+#include "PHSkeleton.h"
 #include "hit_immunity.h"
 #include "script_export_space.h"
 #include "memory_manager.h"
@@ -298,7 +298,7 @@ public:
 	virtual void load(IReader& input_packet);
 
 	virtual void SpawnInitPhysics(CSE_Abstract* D);
-	virtual CPhysicsShellHolder* PPhysicsShellHolder() { return PhysicsShellHolder(); }
+	virtual CPhysicsShellHolder* PPhysicsShellHolder();
 	virtual void net_Save(NET_Packet& P);
 
 	virtual BOOL net_SaveRelevant()

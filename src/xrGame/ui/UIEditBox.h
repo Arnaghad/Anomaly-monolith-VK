@@ -8,6 +8,7 @@ class CUIEditBox : public CUIOptionsItem, public CUICustomEdit
 {
 public:
 	CUIEditBox();
+	virtual ~CUIEditBox();
 
 	virtual void InitCustomEdit(Fvector2 pos, Fvector2 size);
 

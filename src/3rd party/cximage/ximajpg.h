@@ -28,14 +28,18 @@
 
 #define CXIMAGEJPG_SUPPORT_EXIF 1
 
+#ifdef _WIN32
 #define XMD_H
 #define HAVE_BOOLEAN
+#endif
 extern "C" {
  #include <jpeg/jpeglib.h>
  #include <jpeg/jerror.h>
 }
+#ifdef _WIN32
 #undef HAVE_BOOLEAN
 #undef XMD_H
+#endif
 
 #pragma comment(lib, "libjpeg.lib")
 

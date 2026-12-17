@@ -6,7 +6,7 @@
 //	Description : ALife Simulator storage manager
 ////////////////////////////////////////////////////////////////////////////
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "alife_storage_manager.h"
 #include "alife_simulator_header.h"
 #include "alife_time_manager.h"
@@ -15,17 +15,18 @@
 #include "alife_graph_registry.h"
 #include "alife_group_registry.h"
 #include "alife_registry_container.h"
-#include "xrserver.h"
-#include "level.h"
+#include "xrServer.h"
+#include "Level.h"
 #include "../xrEngine/x_ray.h"
 #include "saved_game_wrapper.h"
 #include "string_table.h"
-#include "../xrEngine/igame_persistent.h"
+#include "../xrEngine/IGame_Persistent.h"
 #include "autosave_manager.h"
 //Alundaio
 #ifdef ENGINE_LUA_ALIFE_STORAGE_MANAGER_CALLBACKS
 #include "pch_script.h"
 #include "../../xrServerEntities/script_engine.h"
+#include "lua-extensions/lmarshal.h"
 #endif
 //-Alundaio
 
@@ -127,9 +128,14 @@ void CALifeStorageManager::load(void* buffer, const u32& buffer_size, LPCSTR fil
 {
 	//Alundaio: So we can get the fname to make our own custom save states
 #ifdef ENGINE_LUA_ALIFE_STORAGE_MANAGER_CALLBACKS
+	const uint64_t migrated_before = lmarshal_get_migrated_closure_count();
 	::luabind::functor<void> funct;
 	if (ai().script_engine().functor("alife_storage_manager.CALifeStorageManager_load", funct))
 		funct(file_name);
+	const uint64_t migrated_delta = lmarshal_get_migrated_closure_count() - migrated_before;
+	if (migrated_delta > 0)
+		Msg("* [LuaJIT-GC64] Save migration: transparently lifted %llu legacy LuaJIT bytecode closure(s) from '%s'",
+			static_cast<unsigned long long>(migrated_delta), file_name);
 #endif
 	//-Alundaio
 

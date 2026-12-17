@@ -1,8 +1,11 @@
-#include "stdafx.h"
+#include "StdAfx.h"
 #pragma hdrstop
 
 #include "xrCDB.h"
-#include "frustum.h"
+#include "Frustum.h"
+#ifdef XRAY_COLLISION_USE_BULLET_BVH
+#include "../xrPhysics/bullet/bullet_cdb_bvh.h"
+#endif
 
 using namespace CDB;
 using namespace Opcode;
@@ -85,12 +88,42 @@ public:
 void COLLIDER::frustum_query(const MODEL* m_def, const CFrustum& F)
 {
 	m_def->syncronize();
+	r_clear();
+
+#ifdef XRAY_COLLISION_USE_BULLET_BVH
+	if (!m_def->bullet_bvh) return;
+	uint32_t opts = 0;
+	if (frustum_mode & OPT_ONLYFIRST) opts |= xray::physics::bullet::kCdbOptOnlyFirst;
+	if (frustum_mode & OPT_FULL_TEST) opts |= xray::physics::bullet::kCdbOptFullTest;
+
+	xray::physics::bullet::CdbPlane planes[FRUSTUM_MAXPLANES];
+	const int p_count = (F.p_count < FRUSTUM_MAXPLANES) ? F.p_count : FRUSTUM_MAXPLANES;
+	for (int i = 0; i < p_count; ++i)
+	{
+		planes[i].nx = F.planes[i].n.x;
+		planes[i].ny = F.planes[i].n.y;
+		planes[i].nz = F.planes[i].n.z;
+		planes[i].d  = F.planes[i].d;
+	}
+
+	std::vector<xray::physics::bullet::CdbHitResult> hits;
+	m_def->bullet_bvh->frustum_query(planes, static_cast<uint32_t>(p_count), opts, hits);
+	for (const auto& h : hits)
+	{
+		RESULT& R = r_add();
+		R.id = h.id;
+		R.verts[0].set(h.verts[0].x, h.verts[0].y, h.verts[0].z);
+		R.verts[1].set(h.verts[1].x, h.verts[1].y, h.verts[1].z);
+		R.verts[2].set(h.verts[2].x, h.verts[2].y, h.verts[2].z);
+		R.dummy = h.dummy;
+	}
+	return;
+#endif
 
 	// Get nodes
 	const AABBNoLeafTree* T = (const AABBNoLeafTree*)m_def->tree->GetTree();
 	const AABBNoLeafNode* N = T->GetNodes();
 	const DWORD mask = F.getMask();
-	r_clear();
 
 	// Binary dispatcher
 	if (frustum_mode & OPT_FULL_TEST)

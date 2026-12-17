@@ -5,9 +5,9 @@
 #include "PhysicsCommon.h"
 //#include "Level.h"
 #include "ExtendedGeom.h"
-#include "draymotions.h"
+#include "dRayMotions.h"
 #include "PHCollideValidator.h"
-#include "../xrEngine/gamemtllib.h"
+#include "../xrEngine/GameMtlLib.h"
 //#include "PhysicsGamePars.h"
 #include "params.h"
 #ifdef    DEBUG
@@ -15,14 +15,17 @@
 #endif
 //#include "PHCommander.h"
 //#include "PHSimpleCalls.h"
-#include "../xrserverentities/PHSynchronize.h"
-#include "../xrserverentities/phnetstate.h"
-#include "geometrybits.h"
+#include "../xrServerEntities/PHSynchronize.h"
+#include "../xrServerEntities/PHNetState.h"
+#include "GeometryBits.h"
 #include "console_vars.h"
-#include "../xrengine/device.h"
-#include "../xrengine/defines.h"
-#include "../xrcdb/xr_area.h"
-#include "../xrcore/fs_internal.h"
+#include "../xrEngine/device.h"
+#include "../xrEngine/defines.h"
+#include "../xrCDB/xr_area.h"
+#include "../xrCore/FS_internal.h"
+#ifdef XRAY_PHYSICS_USE_BULLET
+#include "PHBulletIslandSolver.h"
+#endif
 #ifdef	DEBUG
 //				void DBG_ObjAfterPhDataUpdate	( CPHObject *obj );
 //				void DBG_ObjBeforePhDataUpdate	( CPHObject *obj );
@@ -240,12 +243,18 @@ void CPHWorld::Create(bool mt, CObjectSpace* os, CObjectList* lo, CRenderDeviceB
 
 	StepNumIterations(phIterations);
 	SetStep(ph_console::ph_step_time);
+#ifdef XRAY_PHYSICS_USE_BULLET
+	xray::physics::bullet::PHBulletIslandSolver::Initialize();
+#endif
 }
 
 /////////////////////////////////////////////////////////////////////////////
 
 void CPHWorld::Destroy()
 {
+#ifdef XRAY_PHYSICS_USE_BULLET
+	xray::physics::bullet::PHBulletIslandSolver::Shutdown();
+#endif
 	r_spatial.clear();
 	//xr_delete(m_commander);
 	Mesh.Destroy();

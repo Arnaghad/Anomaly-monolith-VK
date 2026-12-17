@@ -13,13 +13,13 @@
 #include "ai_space.h"
 #include "ai_debug.h"
 #include "ShootingObject.h"
-#include "GameTaskManager.h"
+#include "GametaskManager.h"
 #include "Level_Bullet_Manager.h"
 #include "script_process.h"
 #include "script_engine.h"
 #include "script_engine_space.h"
 #include "team_base_zone.h"
-#include "infoportion.h"
+#include "InfoPortion.h"
 #include "patrol_path_storage.h"
 #include "date_time.h"
 #include "space_restriction_manager.h"
@@ -30,22 +30,22 @@
 #include "ClimableObject.h"
 #include "level_graph.h"
 #include "mt_config.h"
-#include "phcommander.h"
+#include "PHCommander.h"
 #include "map_manager.h"
 #include "xrEngine/CameraManager.h"
 #include "level_sounds.h"
-#include "car.h"
+#include "Car.h"
 #include "trade_parameters.h"
 #include "game_cl_base_weapon_usage_statistic.h"
 #include "MainMenu.h"
 #include "xrEngine/XR_IOConsole.h"
-#include "actor.h"
+#include "Actor.h"
 #include "player_hud.h"
-#include "UI/UIGameTutorial.h"
+#include "ui/UIGameTutorial.h"
 #include "file_transfer.h"
-#include "message_filter.h"
-#include "demoplay_control.h"
-#include "demoinfo.h"
+#include "Message_Filter.h"
+#include "DemoPlay_Control.h"
+#include "DemoInfo.h"
 #include "CustomDetector.h"
 #include "xrPhysics/IPHWorld.h"
 #include "xrPhysics/console_vars.h"
@@ -112,7 +112,8 @@ struct spawn_and_prefetch_events
     spawn_events_data_map* spawn_events_data = nullptr;
     prefetch_event_queue* prefetch_events = nullptr;
     models_set* prefetched_models = nullptr;
-    bool* closeSignal = nullptr;
+    std::atomic<bool>* closeSignal = nullptr;
+    std::atomic<bool>* exitedSignal = nullptr;
     xrSRWLock* prefetch_lock = nullptr;
 };
 
@@ -272,7 +273,9 @@ CLevel::CLevel() :
     spawn_events_data = xr_new<spawn_events_data_map>();
     prefetch_events = xr_new<prefetch_event_queue>();
     prefetched_models = xr_new<models_set>();
-    auto events = new spawn_and_prefetch_events({ spawn_events, spawn_events_data, prefetch_events, prefetched_models, &closeSignal, &prefetch_lock });
+    closeSignal.store(false, std::memory_order_release);
+    prefetchThreadExited.store(false, std::memory_order_release);
+    auto events = new spawn_and_prefetch_events({ spawn_events, spawn_events_data, prefetch_events, prefetched_models, &closeSignal, &prefetchThreadExited, &prefetch_lock });
     createPrefetchThreadSignal();
     thread_spawn(ProcessPrefetchEvents, "Pre-Spawn Prefetcher Thread", 0, events);
     Msg("CLevel::CLevel() Spawn Antifreeze initialized");
@@ -286,6 +289,11 @@ extern CAI_Space* g_ai_space;
 
 CLevel::~CLevel()
 {
+	// Unbind parallel delegates before destroying game/Lua/map subsystems.
+	Device.LuaGC.clear();
+	Device.LuaGCDebug.clear();
+	if (m_map_manager)
+		Device.remove_from_seq_parallel(fastdelegate::FastDelegate0<>(m_map_manager, &CMapManager::Update));
 	//crash_saving::save_impl = nullptr; // CLevel not available, disable crash save
 	xr_delete(g_player_hud);
 	delete_data(m_script_attachments);
@@ -330,12 +338,15 @@ CLevel::~CLevel()
     xr_delete(game_events);
 
 #ifdef SPAWN_ANTIFREEZE
+    // Signal ProcessPrefetchEvents to exit and wait for completion BEFORE deleting queues/locks.
+    closeSignal.store(true, std::memory_order_release);
+    unpausePrefetchThreadSignal();
+    for (int wait_it = 0; wait_it < 5000 && !prefetchThreadExited.load(std::memory_order_acquire); ++wait_it)
+        Sleep(1);
     xr_delete(spawn_events);
     xr_delete(spawn_events_data);
     xr_delete(prefetch_events);
     xr_delete(prefetched_models);
-    closeSignal = true; // signal ProcessPrefetchEvents thread to exit
-    unpausePrefetchThreadSignal();
 #endif
 
     xr_delete(m_pBulletManager);
@@ -563,17 +574,19 @@ void CLevel::ProcessPrefetchEvents(void* args)
     auto prefetch_events = events->prefetch_events;
     auto prefetched_models = events->prefetched_models;
     auto closeSignal = events->closeSignal;
+    auto exitedSignal = events->exitedSignal;
     auto prefetch_lock = events->prefetch_lock;
 
     while (true)
     {
         WaitForSingleObject(prefetch_thread_signal, INFINITE); // wait for prefetch queue event to be signaled
 
-        if (*closeSignal == true)
+        if (closeSignal->load(std::memory_order_acquire))
         {
             if (spawn_antifreeze_debug) Msg("[ProcessPrefetchEvents] closeSignal received, destroying thread");
             closePrefetchThreadSignal();
             delete events;
+            if (exitedSignal) exitedSignal->store(true, std::memory_order_release);
             return;
         }
 
@@ -598,8 +611,12 @@ void CLevel::ProcessPrefetchEvents(void* args)
 
         for (const auto& E : saved_prefetch_events)
         {
+            if (closeSignal->load(std::memory_order_acquire))
+                break;
             for (const auto& model : E.models)
             {
+                if (closeSignal->load(std::memory_order_acquire))
+                    break;
                 bool not_prefetched = false;
 
                 {
@@ -1226,7 +1243,7 @@ void CLevel::OnFrame()
 }
 
 int psLUA_GCSTEP = 300;
-int psLua_ParallelGCStep = 75;
+int psLua_ParallelGCStep = 15;
 extern BOOL psLua_ParallelGC;
 extern BOOL psLua_ParallelGC_debug;
 
@@ -1239,11 +1256,21 @@ void CLevel::script_gc()
 	}
 }
 
+namespace
+{
+lua_State* s_parallel_gc_L = nullptr;
+bool s_parallel_gc_in_cycle = false;
+int s_parallel_gc_next_kb = 0;
+}
+
 // demonized: bind LuaGC call to be available in device.cpp
 bool CLevel::Load(u32 dwNum)
 {
     inherited::Load(dwNum);
     Msg("Device.LuaGC bind");
+    s_parallel_gc_L = nullptr;
+    s_parallel_gc_in_cycle = false;
+    s_parallel_gc_next_kb = 0;
     Device.LuaGC = fastdelegate::FastDelegate0<int>(&CLevel::LuaGC);
     Device.LuaGCDebug = fastdelegate::FastDelegate0<void>(&CLevel::LuaGCDebug);
     return true;
@@ -1252,13 +1279,46 @@ bool CLevel::Load(u32 dwNum)
 // demonized: called from Device, via Device.LuaGC pointer
 int CLevel::LuaGC()
 {
-    return lua_gc(ai().script_engine().lua(), LUA_GCSTEP, psLua_ParallelGCStep);
+    if (!g_ai_space)
+        return 1;
+    lua_State* L = ai().script_engine().lua();
+    if (!L)
+        return 1;
+    if (L != s_parallel_gc_L)
+    {
+        s_parallel_gc_L = L;
+        s_parallel_gc_in_cycle = false;
+        // Give LuaJIT 300% auto-GC pause headroom so main-thread allocations never trigger
+        // synchronous GC before mt_Thread starts its off-thread incremental cycle at ~150%.
+        lua_gc(L, LUA_GCSETPAUSE, 300);
+        int const cur_kb = lua_gc(L, LUA_GCCOUNT, 0);
+        int const half_kb = cur_kb / 2;
+        s_parallel_gc_next_kb = cur_kb + (half_kb > 32768 ? half_kb : 32768);
+    }
+    if (!s_parallel_gc_in_cycle)
+    {
+        int const cur_kb = lua_gc(L, LUA_GCCOUNT, 0);
+        if (cur_kb < s_parallel_gc_next_kb)
+            return 1;
+        s_parallel_gc_in_cycle = true;
+    }
+    int const done = lua_gc(L, LUA_GCSTEP, psLua_ParallelGCStep);
+    if (done == 1)
+    {
+        s_parallel_gc_in_cycle = false;
+        int const live_kb = lua_gc(L, LUA_GCCOUNT, 0);
+        int const half_kb = live_kb / 2;
+        s_parallel_gc_next_kb = live_kb + (half_kb > 32768 ? half_kb : 32768);
+    }
+    return done;
 }
 void CLevel::LuaGCDebug()
 {
+    if (!g_ai_space || !ai().script_engine().lua())
+        return;
     static int mem_kb = 0;
     mem_kb = lua_gc(ai().script_engine().lua(), LUA_GCCOUNT, 0);
-    Msg("[Lua] CLevel::LuaGCDebug mem_kb %llu, times performed %d", mem_kb, Device.LuaGCCount);
+    Msg("[Lua] CLevel::LuaGCDebug mem_kb %d, times performed %d", mem_kb, Device.LuaGCCount);
 }
 
 #ifdef DEBUG_PRECISE_PATH
@@ -1351,15 +1411,18 @@ void CLevel::OnRender()
 
 	ScriptDebugRender();
 
-	for (u32 I = 0; I < Level().Objects.o_count(); I++)
+	if (psDeviceFlags2.test(rsDBGDrawPHShapes))
 	{
-		CObject* _O = Level().Objects.o_get_by_iterator(I);
-		CGameObject* obj = smart_cast<CGameObject*>(_O);
-		if (obj) obj->DBGDrawPhysicsShell();
-	}
+		for (u32 I = 0; I < Level().Objects.o_count(); I++)
+		{
+			CObject* _O = Level().Objects.o_get_by_iterator(I);
+			CGameObject* obj = smart_cast<CGameObject*>(_O);
+			if (obj) obj->DBGDrawPhysicsShell();
+		}
 
-	for (auto& pair : m_script_attachments)
-		pair.second->DBGDrawPhysicsShell();
+		for (auto& pair : m_script_attachments)
+			pair.second->DBGDrawPhysicsShell();
+	}
 
 #ifdef DEBUG
     draw_wnds_rects();

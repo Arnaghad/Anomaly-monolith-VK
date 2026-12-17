@@ -1,17 +1,17 @@
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "MainMenu.h"
-#include "UI/UIDialogWnd.h"
+#include "ui/UIDialogWnd.h"
 #include "ui/UIMessageBoxEx.h"
 #include "UI3dStatic.h"
-#include "../xrEngine/xr_IOConsole.h"
+#include "../xrEngine/XR_IOConsole.h"
 #include "../xrEngine/IGame_Level.h"
 #include "../xrEngine/CameraManager.h"
 #include "../xrEngine/xr_input.h"
-#include "xr_Level_controller.h"
-#include "ui\UITextureMaster.h"
-#include "ui\UIXmlInit.h"
-#include <dinput.h>
-#include "ui\UIBtnHint.h"
+#include "xr_level_controller.h"
+#include "ui/UITextureMaster.h"
+#include "ui/UIXmlInit.h"
+#include <xr_input_keys.h>
+#include "ui/UIBtnHint.h"
 #include "UICursor.h"
 #include "gamespy/CdkeyDecode/cdkeydecode.h"
 #include "string_table.h"
@@ -22,8 +22,10 @@
 
 #include "ui/UICDkey.h"
 
+#ifdef _WIN32
 #include <shellapi.h>
 #pragma comment(lib, "shell32.lib")
+#endif
 
 #include "object_broker.h"
 
@@ -172,7 +174,7 @@ void CMainMenu::ReadTextureInfo()
 extern ENGINE_API BOOL bShowPauseString;
 extern bool IsGameTypeSingle();
 
-#include "..\..\xrEngine\x_ray.h"
+#include "../../xrEngine/x_ray.h"
 
 void CMainMenu::Activate(bool bActivate)
 {
@@ -433,15 +435,13 @@ void CMainMenu::OnRender()
 	if (m_Flags.test(flGameSaveScreenshot))
 		return;
 
+	const bool render_pp_ui = OnRenderPPUI_query();
 	if (g_pGameLevel)
 		Render->Calculate();
-
 	if (use_reshade)
 		render_reshade_effects();
-
-	const bool render_pp_ui = OnRenderPPUI_query();
 	if (render_pp_ui)
-    CUI3dStatic::PrepareAtlas();
+		CUI3dStatic::PrepareAtlas();
 	Render->Render();
 
 	if (!render_pp_ui)
@@ -553,10 +553,15 @@ extern u32 g_screenmode;
 
 void CMainMenu::OnDeviceCreate()
 {
-	RECT winRect;
-	GetClientRect(Device.m_hWnd, &winRect);
-	MapWindowPoints(Device.m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
-	ClipCursor(&winRect);
+#ifdef _WIN32
+	if (!Device.m_sdl_window)
+	{
+		RECT winRect;
+		GetClientRect(Device.m_hWnd, &winRect);
+		MapWindowPoints(Device.m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
+		ClipCursor(&winRect);
+	}
+#endif
 }
 
 
@@ -935,6 +940,8 @@ demo_info const* CMainMenu::GetDemoInfo(LPCSTR file_name)
 
 void open_originals_link()
 {
+#ifdef _WIN32
 	LPCSTR params = "/C start https://www.stalker-game.com/en/available-on";
 	ShellExecute(0, "open", "cmd.exe", params, NULL, SW_SHOW);
+#endif
 }

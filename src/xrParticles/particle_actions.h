@@ -2,6 +2,8 @@
 #ifndef particle_actionsH
 #define particle_actionsH
 
+#include <atomic>
+
 
 namespace PAPI
 {
@@ -31,18 +33,18 @@ namespace PAPI
 	class ParticleActions
 	{
 		PAVec actions;
-		bool m_bLocked;
+		std::atomic<bool> m_bLocked{false};
 	public:
 		ParticleActions()
 		{
 			actions.reserve(4);
-			m_bLocked = false;
+			m_bLocked.store(false, std::memory_order_relaxed);
 		}
 
 		~ParticleActions() { clear(); }
 		IC void clear()
 		{
-			R_ASSERT(!m_bLocked);
+			R_ASSERT(!m_bLocked.load(std::memory_order_acquire));
 			for (PAVecIt it = actions.begin(); it != actions.end(); it++)
 				xr_delete(*it);
 			actions.clear();
@@ -50,7 +52,7 @@ namespace PAPI
 
 		IC void append(ParticleAction* pa)
 		{
-			R_ASSERT(!m_bLocked);
+			R_ASSERT(!m_bLocked.load(std::memory_order_acquire));
 			actions.push_back(pa);
 		}
 
@@ -60,7 +62,7 @@ namespace PAPI
 		IC int size() { return actions.size(); }
 		IC void resize(int cnt)
 		{
-			R_ASSERT(!m_bLocked);
+			R_ASSERT(!m_bLocked.load(std::memory_order_acquire));
 			actions.resize(cnt);
 		}
 
@@ -68,14 +70,14 @@ namespace PAPI
 
 		void lock()
 		{
-			R_ASSERT(!m_bLocked);
-			m_bLocked = true;
+			bool const was_locked = m_bLocked.exchange(true, std::memory_order_acq_rel);
+			R_ASSERT(!was_locked);
 		}
 
 		void unlock()
 		{
-			R_ASSERT(m_bLocked);
-			m_bLocked = false;
+			bool const was_locked = m_bLocked.exchange(false, std::memory_order_acq_rel);
+			R_ASSERT(was_locked);
 		}
 	};
 };

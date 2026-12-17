@@ -17,6 +17,4 @@ target_compile_definitions(ReShadeCompat PRIVATE
 
 target_link_libraries(ReShadeCompat PUBLIC
     xrCore
-    d3d11
-    dxgi
 )

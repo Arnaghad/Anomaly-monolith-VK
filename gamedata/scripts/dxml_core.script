@@ -963,9 +963,9 @@ end
 -- Allows to manipulate xml content through xml parser
 _G.COnXmlRead = function(xml_file_name, xml_string)
 
-	-- Do not process language strings other than "eng/rus", no support yet
+	-- Process supported language strings: "eng", "ukr"
 	if xml_file_name:find([[^text\]]) 
-	and	not ( xml_file_name:match([[^text\(eng)\]]) or xml_file_name:match([[^text\(rus)\]]) )
+	and	not ( xml_file_name:match([[^text\(eng)\]]) or xml_file_name:match([[^text\(ukr)\]]) )
 	then
 		return xml_string
 	end

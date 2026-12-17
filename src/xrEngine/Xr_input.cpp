@@ -5,8 +5,11 @@
 #include "IInputReceiver.h"
 //#include "../include/editor/ide.hpp"
 
-#ifndef _EDITOR
+#if !defined(_EDITOR) && defined(_WIN32)
 # include "xr_input_xinput.h"
+#endif
+#ifndef _WIN32
+#include <SDL3/SDL_video.h>
 #endif
 CInput* pInput = NULL;
 IInputReceiver dummyController;
@@ -27,6 +30,12 @@ int KEYBOARDBUFFERSIZE = 128;
 static bool g_exclusive = false;
 extern u32 g_screenmode;
 
+#if defined(XRAY_USE_SDL3)
+#include "pal_input_sdl3.h"
+#include "pal_window_sdl3.h"
+#include "XR_IOConsole.h"
+#endif
+
 static void on_error_dialog(bool before)
 {
 #ifdef INGAME_EDITOR
@@ -44,6 +53,397 @@ static void on_error_dialog(bool before)
 
 	pInput->acquire(true);
 }
+
+#if defined(XRAY_USE_SDL3)
+
+#define MOUSE_1 (0xED + 100)
+#define MOUSE_8 (0xED + 107)
+
+BOOL b_altF4 = FALSE;
+
+CInput::CInput(BOOL bExclusive, int /*deviceForInit*/)
+	: m_sdl_backend(std::make_unique<xray::pal::SdlInputBackend>())
+{
+	g_exclusive = !!bExclusive;
+	m_ui_cursor_visible = false;
+	m_app_active = (Device.m_sdl_window && Device.m_sdl_window->valid())
+		? Device.m_sdl_window->has_input_focus()
+		: (Device.b_is_Active != FALSE);
+	m_sdl_relative_mode = false;
+	Log("Starting SDL3 INPUT device...");
+
+	mouse_property.mouse_dt = 25;
+	dwCurTime = 0;
+
+	iCapture(&dummyController);
+	acquire(!!bExclusive);
+
+	Debug.set_on_dialog(&on_error_dialog);
+
+#ifdef ENGINE_BUILD
+	Device.seqAppActivate.Add(this);
+	Device.seqAppDeactivate.Add(this, REG_PRIORITY_HIGH);
+	Device.seqFrame.Add(this, REG_PRIORITY_HIGH);
+#endif
+}
+
+CInput::~CInput(void)
+{
+#ifdef ENGINE_BUILD
+	Device.seqFrame.Remove(this);
+	Device.seqAppDeactivate.Remove(this);
+	Device.seqAppActivate.Remove(this);
+#endif
+	unacquire();
+}
+
+void CInput::feed_sdl_event(const SDL_Event& ev)
+{
+	if (m_sdl_backend)
+		m_sdl_backend->feed_sdl_event(ev);
+}
+
+void CInput::KeyUpdate()
+{
+}
+
+void CInput::MouseUpdate()
+{
+}
+
+void CInput::SetAllAcquire(BOOL bAcquire)
+{
+	SetMouseAcquire(bAcquire);
+	SetKBDAcquire(bAcquire);
+}
+
+void CInput::SetMouseAcquire(BOOL bAcquire)
+{
+	m_app_active = (bAcquire != FALSE);
+	UpdateSdlMouseMode();
+
+	if (!bAcquire && Device.m_sdl_window && Device.m_sdl_window->valid())
+	{
+		Device.m_sdl_window->set_mouse_grab(false);
+		Device.m_sdl_window->set_cursor_visible(true);
+	}
+}
+
+void CInput::set_ui_cursor_visible(bool visible)
+{
+	m_ui_cursor_visible = visible;
+	UpdateSdlMouseMode();
+}
+
+void CInput::reset_mouse_deltas()
+{
+	if (m_sdl_backend)
+		m_sdl_backend->reset_deltas();
+}
+
+void CInput::UpdateSdlMouseMode()
+{
+	if (!Device.m_sdl_window || !Device.m_sdl_window->valid())
+		return;
+
+	const bool window_active = m_app_active && !Device.m_sdl_window->is_minimized();
+	const bool console_open = (Console != nullptr && Console->bVisible);
+	const bool imgui_input = Device.imgui().is_input();
+	const bool has_game_receiver = (!cbStack.empty() && cbStack.back() != &dummyController);
+	const bool want_relative = window_active && !m_ui_cursor_visible && !imgui_input && !console_open && has_game_receiver;
+
+	if (want_relative != m_sdl_relative_mode)
+	{
+		if (!want_relative)
+		{
+			if (window_active && Device.clientWidth > 0 && Device.clientHeight > 0)
+			{
+				Device.m_sdl_window->warp_mouse_pixels(
+					static_cast<int>(Device.clientWidth / 2),
+					static_cast<int>(Device.clientHeight / 2)
+				);
+			}
+			xray::pal::SdlInputBackend::set_relative_mouse_mode(Device.m_sdl_window->sdl_handle(), false);
+			m_sdl_relative_mode = false;
+			if (m_sdl_backend)
+				m_sdl_backend->reset_deltas();
+			Device.m_sdl_window->set_cursor_visible(!window_active);
+			Device.m_sdl_window->set_mouse_grab(window_active);
+		}
+		else
+		{
+			Device.m_sdl_window->set_cursor_visible(false);
+			Device.m_sdl_window->set_mouse_grab(true);
+			const bool ok = xray::pal::SdlInputBackend::set_relative_mouse_mode(Device.m_sdl_window->sdl_handle(), true);
+			m_sdl_relative_mode = ok;
+			if (m_sdl_backend)
+			{
+				m_sdl_backend->reset_deltas();
+				m_sdl_backend->ignore_motion_for_frames(1);
+			}
+		}
+	}
+}
+
+void CInput::SetKBDAcquire(BOOL /*bAcquire*/)
+{
+}
+
+void CInput::resetMouseState()
+{
+	if (m_sdl_backend)
+		m_sdl_backend->reset_mouse_state();
+}
+
+bool CInput::get_dik_name(int dik, LPSTR dest_str, int dest_sz)
+{
+	return m_sdl_backend ? m_sdl_backend->get_dik_name(dik, dest_str, dest_sz) : false;
+}
+
+bool CInput::dik_to_text(int dik, bool shift, bool caps, bool ctrl, bool alt, bool altgr, LPSTR dest, int dest_sz)
+{
+	if (!dest || dest_sz <= 1)
+		return false;
+
+	dest[0] = 0;
+
+#if XRAY_PLATFORM_WINDOWS
+	const UINT scan = static_cast<UINT>(dik);
+	const HKL hkl = GetKeyboardLayout(0);
+	const UINT vk = MapVirtualKeyEx(scan, MAPVK_VSC_TO_VK_EX, hkl);
+	if (vk == 0)
+		return false;
+
+	BYTE ks[256] = {};
+	if (shift) ks[VK_SHIFT] = 0x80;
+	if (ctrl)  ks[VK_CONTROL] = 0x80;
+	if (alt)   ks[VK_MENU] = 0x80;
+	if (caps)  ks[VK_CAPITAL] = 0x01;
+	if (altgr)
+	{
+		ks[VK_CONTROL] = 0x80;
+		ks[VK_MENU] = 0x80;
+	}
+
+	wchar_t wbuf[8] = {};
+	const int rc = ToUnicodeEx(vk, scan, ks, wbuf, (int)std::size(wbuf), 0, hkl);
+	if (rc <= 0)
+	{
+		if (rc == -1)
+		{
+			BYTE ks0[256] = {};
+			wchar_t dummy[8] = {};
+			ToUnicodeEx(vk, scan, ks0, dummy, (int)std::size(dummy), 0, hkl);
+		}
+		return false;
+	}
+	if (wbuf[0] < 0x20)
+		return false;
+
+	BOOL usedDefault = FALSE;
+	const int mb = WideCharToMultiByte(1251, WC_NO_BEST_FIT_CHARS, wbuf, rc, dest, dest_sz - 1, "?", &usedDefault);
+	if (mb <= 0 || usedDefault)
+		return false;
+
+	dest[mb] = 0;
+	return true;
+#else
+	const SDL_Scancode sc = xray::pal::dik_to_sdl_scancode(static_cast<std::uint8_t>(dik));
+	if (sc == SDL_SCANCODE_UNKNOWN)
+		return false;
+
+	SDL_Keymod mod = SDL_KMOD_NONE;
+	if (shift) mod |= SDL_KMOD_SHIFT;
+	if (caps)  mod |= SDL_KMOD_CAPS;
+	if (ctrl)  mod |= SDL_KMOD_CTRL;
+	if (alt)   mod |= SDL_KMOD_ALT;
+
+	const SDL_Keycode keycode = SDL_GetKeyFromScancode(sc, mod, false);
+	if (keycode < 0x20 || keycode > 0x7E)
+		return false;
+
+	dest[0] = static_cast<char>(keycode);
+	dest[1] = '\0';
+	return true;
+#endif
+}
+
+BOOL CInput::iGetAsyncKeyState(int dik)
+{
+	if (!m_sdl_backend)
+		return FALSE;
+
+	if (dik < COUNT_KB_BUTTONS)
+		return m_sdl_backend->is_key_down(dik) ? TRUE : FALSE;
+	if (dik >= MOUSE_1 && dik <= MOUSE_8)
+		return iGetAsyncBtnState(dik - MOUSE_1);
+	return FALSE;
+}
+
+BOOL CInput::iGetAsyncBtnState(int btn)
+{
+	return (m_sdl_backend && m_sdl_backend->is_mouse_btn_down(btn)) ? TRUE : FALSE;
+}
+
+void CInput::iGetLastMouseDelta(Ivector2& p)
+{
+	int dx = 0;
+	int dy = 0;
+	if (m_sdl_backend)
+		m_sdl_backend->get_last_mouse_delta(dx, dy);
+	p.set(dx, dy);
+}
+
+void CInput::iCapture(IInputReceiver* p)
+{
+	VERIFY(p);
+	if (!cbStack.empty())
+		cbStack.back()->IR_OnDeactivate();
+	cbStack.push_back(p);
+	cbStack.back()->IR_OnActivate();
+	if (m_sdl_backend)
+		m_sdl_backend->reset_deltas();
+	UpdateSdlMouseMode();
+}
+
+void CInput::iRelease(IInputReceiver* p)
+{
+	if (p == cbStack.back())
+	{
+		cbStack.back()->IR_OnDeactivate();
+		cbStack.pop_back();
+		IInputReceiver* ir = cbStack.back();
+		ir->IR_OnActivate();
+	}
+	else
+	{
+		u32 cnt = cbStack.size();
+		for (; cnt > 0; --cnt)
+		{
+			if (cbStack[cnt - 1] == p)
+			{
+				auto it = cbStack.begin();
+				std::advance(it, cnt - 1);
+				cbStack.erase(it);
+				break;
+			}
+		}
+	}
+	UpdateSdlMouseMode();
+}
+
+void CInput::OnAppActivate(void)
+{
+	m_app_active = true;
+	if (CurrentIR())
+		CurrentIR()->IR_OnActivate();
+	if (m_sdl_backend)
+		m_sdl_backend->on_focus_gained();
+	SetAllAcquire(TRUE);
+}
+
+void CInput::OnAppDeactivate(void)
+{
+	m_app_active = false;
+	if (CurrentIR())
+		CurrentIR()->IR_OnDeactivate();
+	SetAllAcquire(FALSE);
+	if (m_sdl_backend)
+		m_sdl_backend->on_focus_lost();
+}
+
+void CInput::DeactivateSoft()
+{
+	if (CurrentIR())
+		CurrentIR()->IR_OnDeactivate();
+	if (m_sdl_backend)
+		m_sdl_backend->on_focus_lost();
+}
+
+void CInput::OnFrame(void)
+{
+	RDEVICE.Statistic->Input.Begin();
+	dwCurTime = RDEVICE.TimerAsync_MMT();
+	UpdateSdlMouseMode();
+
+	if (m_sdl_backend && !cbStack.empty())
+	{
+		m_sdl_backend->set_mouse_stop_delay_ms(mouse_property.mouse_dt);
+
+		xray::pal::SdlInputCallbacks cb;
+		cb.on_key_press = [this](int dik) { cbStack.back()->IR_OnKeyboardPress(dik); };
+		cb.on_key_release = [this](int dik) { cbStack.back()->IR_OnKeyboardRelease(dik); };
+		cb.on_key_hold = [this](int dik) { cbStack.back()->IR_OnKeyboardHold(dik); };
+		cb.on_mouse_press = [this](int btn) { cbStack.back()->IR_OnMousePress(btn); };
+		cb.on_mouse_release = [this](int btn) { cbStack.back()->IR_OnMouseRelease(btn); };
+		cb.on_mouse_hold = [this](int btn) { cbStack.back()->IR_OnMouseHold(btn); };
+		cb.on_mouse_move = [this](int dx, int dy) { cbStack.back()->IR_OnMouseMove(dx, dy); };
+		cb.on_mouse_wheel = [this](int dz) { cbStack.back()->IR_OnMouseWheel(dz); };
+		cb.on_mouse_stop = [this](int axis) { cbStack.back()->IR_OnMouseStop(axis, 0); };
+		cb.on_alt_f4 = []()
+		{
+			b_altF4 = TRUE;
+			Engine.Event.Defer("KERNEL:disconnect");
+			Engine.Event.Defer("KERNEL:quit");
+		};
+		cb.on_alt_tab = [](bool)
+		{
+#ifndef _EDITOR
+#ifdef _WIN32
+			if (g_screenmode == 2 && Device.m_hWnd)
+				SendMessage(Device.m_hWnd, WM_SYSCOMMAND, SC_MINIMIZE, 0);
+#else
+			if (g_screenmode == 2 && Device.m_sdl_window && Device.m_sdl_window->valid())
+				SDL_MinimizeWindow(Device.m_sdl_window->sdl_handle());
+#endif
+#endif
+		};
+
+#ifndef _EDITOR
+		const bool allow_dispatch = (Device.dwPrecacheFrame == 0);
+#else
+		const bool allow_dispatch = true;
+#endif
+		m_sdl_backend->dispatch_frame(dwCurTime, allow_dispatch, cb);
+	}
+
+	RDEVICE.Statistic->Input.End();
+}
+
+IInputReceiver* CInput::CurrentIR()
+{
+	return cbStack.size() ? cbStack.back() : nullptr;
+}
+
+void CInput::unacquire()
+{
+	SetAllAcquire(FALSE);
+}
+
+void CInput::acquire(const bool& exclusive)
+{
+	g_exclusive = exclusive;
+	SetAllAcquire(TRUE);
+}
+
+void CInput::exclusive_mode(const bool& exclusive)
+{
+	g_exclusive = exclusive;
+	unacquire();
+	acquire(exclusive);
+}
+
+bool CInput::get_exclusive_mode()
+{
+	return g_exclusive;
+}
+
+void CInput::feedback(u16 s1, u16 s2, float time)
+{
+	stop_vibration_time = RDEVICE.fTimeGlobal + time;
+}
+
+#else // !XRAY_USE_SDL3
 
 CInput::CInput(BOOL bExclusive, int deviceForInit)
 {
@@ -774,6 +1174,19 @@ bool CInput::get_exclusive_mode()
 	return g_exclusive;
 }
 
+void CInput::set_ui_cursor_visible(bool /*visible*/)
+{
+}
+
+void CInput::reset_mouse_deltas()
+{
+}
+
+void CInput::iGetLastMouseDelta(Ivector2& p)
+{
+	p.set(offs[0], offs[1]);
+}
+
 void CInput::feedback(u16 s1, u16 s2, float time)
 {
 	stop_vibration_time = RDEVICE.fTimeGlobal + time;
@@ -781,3 +1194,4 @@ void CInput::feedback(u16 s1, u16 s2, float time)
 	//. set_vibration (s1, s2);
 #endif
 }
+#endif // XRAY_USE_SDL3

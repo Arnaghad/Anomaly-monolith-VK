@@ -1,12 +1,12 @@
 #include "stdafx.h"
-#include "igame_level.h"
+#include "IGame_Level.h"
 #include "xr_collide_form.h"
 #include "xr_object.h"
-#include "../xrcdb/xr_area.h"
+#include "../xrCDB/xr_area.h"
 #include "x_ray.h"
 #include "xrLevel.h"
-#include "fmesh.h"
-#include "../xrCDB/frustum.h"
+#include "Fmesh.h"
+#include "../xrCDB/Frustum.h"
 
 //#include "skeletoncustom.h"
 #include "../Include/xrRender/Kinematics.h"
@@ -19,7 +19,7 @@ IC float DET(const Fmatrix& a)
           a._12 * (a._21 * a._33 - a._23 * a._31) +
           a._13 * (a._21 * a._32 - a._22 * a._31)));
 }
-#include "objectdump.h"
+#include "ObjectDump.h"
 #endif
 using namespace collide;
 //----------------------------------------------------------------------
@@ -133,7 +133,7 @@ CCF_Skeleton::CCF_Skeleton(CObject* O) : ICollisionForm(O, cftObject)
 	VERIFY3(K, "Can't create skeleton without Kinematics.", *O->cNameVisual());
 	bv_box.set(pVisual->getVisData().box);
 	bv_box.getsphere(bv_sphere.P, bv_sphere.R);
-	vis_mask = 0;
+	vis_mask.zero();
 	dwFrame = 0;
 	dwFrameTL = 0;
 }
@@ -148,9 +148,10 @@ void CCF_Skeleton::BuildState()
 	K->CalculateBones();
 	const Fmatrix& L2W = owner->XFORM();
 
-	if (vis_mask != K->LL_GetBonesVisible())
+	auto const visible_bones = K->LL_GetBonesVisible128();
+	if (!(vis_mask == visible_bones))
 	{
-		vis_mask = K->LL_GetBonesVisible();
+		vis_mask = visible_bones;
 		elements.clear_not_free();
 		bv_box.set(pVisual->getVisData().box);
 		bv_box.getsphere(bv_sphere.P, bv_sphere.R);
@@ -260,7 +261,7 @@ BOOL CCF_Skeleton::_RayQuery(const collide::ray_defs& Q, collide::rq_results& R)
 	else
 	{
 		IKinematics* K = PKinematics(owner->Visual());
-		if (K->LL_GetBonesVisible() != vis_mask)
+		if (!(K->LL_GetBonesVisible128() == vis_mask))
 		{
 			// Model changed between ray-picks
 			dwFrame = Device.dwFrame - 1;

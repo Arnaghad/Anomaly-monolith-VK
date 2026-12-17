@@ -6,7 +6,7 @@
 #include "../../xrEngine/xrImage_Resampler.h"
 
 #if defined(USE_DX10) || defined(USE_DX11)
-#include "d3dx10tex.h"
+#include "D3DX10tex.h"
 #endif	//	USE_DX10
 
 #define	GAMESAVE_SIZE	128
@@ -260,14 +260,16 @@ void CRender::ScreenshotImpl(ScreenshotMode mode, LPCSTR name, CMemoryWriter* me
 	if (FAILED(hr)) goto _end_;
 
 	// Image processing (gamma-correct)
-	u32* pPixel = (u32*)D.pBits;
-	u32* pEnd = pPixel + (Device.dwWidth * Device.dwHeight);
-
-	//	Kill alpha
-	for (; pPixel != pEnd; pPixel++)
 	{
-		u32 p = *pPixel;
-		*pPixel = color_xrgb(color_get_R(p), color_get_G(p), color_get_B(p));
+		u32* pPixel = (u32*)D.pBits;
+		u32* pEnd = pPixel + (Device.dwWidth * Device.dwHeight);
+
+		//	Kill alpha
+		for (; pPixel != pEnd; pPixel++)
+		{
+			u32 p = *pPixel;
+			*pPixel = color_xrgb(color_get_R(p), color_get_G(p), color_get_B(p));
+		}
 	}
 
 	hr = pFB->UnlockRect();
@@ -567,7 +569,7 @@ void DoAsyncScreenshot()
 
 // Antglobes: Export Screenshot Func + variable resolution & encoding
 #if defined(USE_DX10) || defined(USE_DX11)
-void CRender::TakeScreenshot(LPCSTR path, Fvector2 dimensions, DxEncoding encoding)
+void CRender::TakeScreenshot(LPCSTR path, Fvector2 dimensions, iEncoding encoding)
 {
 	// demonized: Disable screenshots if HDR is enabled
 	if (ps_r4_hdr10_on) {
@@ -595,25 +597,25 @@ void CRender::TakeScreenshot(LPCSTR path, Fvector2 dimensions, DxEncoding encodi
 
 
 	DXGI_FORMAT dx_encoding;
-	clamp(encoding, eDXE_A8R8G8B8, eDXE_DXT5);
+	clamp(encoding, eIE_A8R8G8B8, eIE_DXT5);
 	switch (encoding)
 	{
-	case IRender_interface::eDXE_A8R8G8B8: 
+	case IRender_interface::eIE_A8R8G8B8: 
 	{
 		dx_encoding = DXGI_FORMAT_R8G8B8A8_UNORM;
 	}
 	break;
-	case IRender_interface::eDXE_DXT1: 
+	case IRender_interface::eIE_DXT1: 
 	{
 		dx_encoding = DXGI_FORMAT_BC1_UNORM;
 	}
 	break;
-	case IRender_interface::eDXE_DXT5: 
+	case IRender_interface::eIE_DXT5: 
 	{
 		dx_encoding = DXGI_FORMAT_BC5_UNORM;
 	}
 	break;
-	case IRender_interface::eDXE_BC7:
+	case IRender_interface::eIE_BC7:
 	{
 		dx_encoding = DXGI_FORMAT_BC7_UNORM;
 	}
@@ -629,7 +631,7 @@ void CRender::TakeScreenshot(LPCSTR path, Fvector2 dimensions, DxEncoding encodi
 	ZeroMemory(&desc, sizeof(desc));
 	desc.Width = u32(width);
 	desc.Height = u32(height);
-	desc.MipLevels = encoding == eDXE_A8R8G8B8 ? 0: 1;
+	desc.MipLevels = encoding == eIE_A8R8G8B8 ? 0: 1;
 	desc.ArraySize = 1;
 	desc.Format = dx_encoding;
 	desc.SampleDesc.Count = 1;
@@ -673,7 +675,7 @@ void CRender::TakeScreenshot(LPCSTR path, Fvector2 dimensions, DxEncoding encodi
 }
 #else //DX
 // Antglobes: Export Screenshot Func + variable resolution & encoding
-void CRender::TakeScreenshot(LPCSTR path, Fvector2 dimensions, DxEncoding encoding)
+void CRender::TakeScreenshot(LPCSTR path, Fvector2 dimensions, iEncoding encoding)
 {
 	if (!Device.b_is_Ready) return;
 	
@@ -694,15 +696,15 @@ void CRender::TakeScreenshot(LPCSTR path, Fvector2 dimensions, DxEncoding encodi
 	D3DFORMAT dx_encoding;
 	switch (encoding)
 	{
-	case IRender_interface::eDXE_A8R8G8B8: {
+	case IRender_interface::eIE_A8R8G8B8: {
 		dx_encoding = D3DFMT_A8R8G8B8;
 	}
 	break;
-	case IRender_interface::eDXE_DXT1: {
+	case IRender_interface::eIE_DXT1: {
 		dx_encoding = D3DFMT_DXT1;
 	}
 	break;
-	case IRender_interface::eDXE_DXT5: {
+	case IRender_interface::eIE_DXT5: {
 		dx_encoding = D3DFMT_DXT5;
 	}
 	break;
@@ -725,47 +727,51 @@ void CRender::TakeScreenshot(LPCSTR path, Fvector2 dimensions, DxEncoding encodi
 	hr = pFB->LockRect(&D, 0, D3DLOCK_NOSYSLOCK);
 	if (FAILED(hr)) goto _end_;
 	// Image processing (gamma-correct)
-	u32* pPixel = (u32*)D.pBits;
-	u32* pEnd = pPixel + (Device.dwWidth * Device.dwHeight);
-	//	Kill alpha
-	for (; pPixel != pEnd; pPixel++)
 	{
-		u32 p = *pPixel;
-		*pPixel = color_xrgb(color_get_R(p), color_get_G(p), color_get_B(p));
+		u32* pPixel = (u32*)D.pBits;
+		u32* pEnd = pPixel + (Device.dwWidth * Device.dwHeight);
+		//	Kill alpha
+		for (; pPixel != pEnd; pPixel++)
+		{
+			u32 p = *pPixel;
+			*pPixel = color_xrgb(color_get_R(p), color_get_G(p), color_get_B(p));
+		}
 	}
 
 	hr = pFB->UnlockRect();
 	if (hr != D3D_OK) goto _end_;
-	// texture width/height = resolution
-	ID3DTexture2D* texture = NULL;
-	hr = D3DXCreateTexture(HW.pDevice, u32(width), u32(height), 1, 0, dx_encoding, D3DPOOL_SCRATCH,
-		&texture);
-	if (hr != D3D_OK) goto _end_;
-	if (NULL == texture) goto _end_;
-	// resize&convert to surface
-	IDirect3DSurface9* surface = 0;
-	hr = texture->GetSurfaceLevel(0, &surface);
-	if (hr != D3D_OK) goto _end_;
-	VERIFY(surface);
-
-	hr = D3DXLoadSurfaceFromSurface(surface, 0, 0, pFB, 0, 0, D3DX_DEFAULT, 0);
-	_RELEASE(surface);
-	if (hr != D3D_OK) goto _end_;
-	// save (logical & physical)
-	ID3DBlob* saved = 0;
-	hr = D3DXSaveTextureToFileInMemory(&saved, D3DXIFF_DDS, texture, 0);
-	if (hr != D3D_OK) goto _end_;
-
-	IWriter* fs = FS.w_open(fname);
-	if (fs)
 	{
-		fs->w(saved->GetBufferPointer(), saved->GetBufferSize());
-		FS.w_close(fs);
-	}
-	_RELEASE(saved);
+		// texture width/height = resolution
+		ID3DTexture2D* texture = NULL;
+		hr = D3DXCreateTexture(HW.pDevice, u32(width), u32(height), 1, 0, dx_encoding, D3DPOOL_SCRATCH,
+			&texture);
+		if (hr != D3D_OK) goto _end_;
+		if (NULL == texture) goto _end_;
+		// resize&convert to surface
+		IDirect3DSurface9* surface = 0;
+		hr = texture->GetSurfaceLevel(0, &surface);
+		if (hr != D3D_OK) { _RELEASE(texture); goto _end_; }
+		VERIFY(surface);
 
-	// cleanup
-	_RELEASE(texture);
+		hr = D3DXLoadSurfaceFromSurface(surface, 0, 0, pFB, 0, 0, D3DX_DEFAULT, 0);
+		_RELEASE(surface);
+		if (hr != D3D_OK) { _RELEASE(texture); goto _end_; }
+		// save (logical & physical)
+		ID3DBlob* saved = 0;
+		hr = D3DXSaveTextureToFileInMemory(&saved, D3DXIFF_DDS, texture, 0);
+		if (hr != D3D_OK) { _RELEASE(texture); goto _end_; }
+
+		IWriter* fs = FS.w_open(fname);
+		if (fs)
+		{
+			fs->w(saved->GetBufferPointer(), saved->GetBufferSize());
+			FS.w_close(fs);
+		}
+		_RELEASE(saved);
+
+		// cleanup
+		_RELEASE(texture);
+	}
 
 _end_:
 	_RELEASE(pFB);

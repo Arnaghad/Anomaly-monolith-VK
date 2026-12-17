@@ -3,7 +3,7 @@
 #define PropertiesListTypesH
 
 
-#include "WaveForm.H"
+#include "WaveForm.h"
 #include "gametype_chooser.h"
 
 #ifdef __BORLANDC__
@@ -52,7 +52,7 @@ class TProperties;
 DEFINE_VECTOR(PropItem*, PropItemVec, PropItemIt);
 
 //------------------------------------------------------------------------------
-#include "../xrcore/ChooseTypes.H"
+#include "../xrCore/ChooseTypes.H"
 //------------------------------------------------------------------------------
 typedef fastdelegate::FastDelegate2<PropValue*, xr_string&> TOnDrawTextEvent;
 typedef fastdelegate::FastDelegate1<PropItem*> TOnClick;
@@ -826,7 +826,7 @@ public:
 	{
 		u32 draw_val = GetValue();
 		for (u32 i = 0; i < cnt; i++) if (items[i].ID == draw_val) return items[i].str;
-		return 0;
+		return xr_string();
 	}
 };
 

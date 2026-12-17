@@ -1,7 +1,7 @@
 #include "stdafx.h"
-#include "../../xrEngine/igame_persistent.h"
+#include "../../xrEngine/IGame_Persistent.h"
 #include "../xrRender/FBasicVisual.h"
-#include "../../xrEngine/customhud.h"
+#include "../../xrEngine/CustomHUD.h"
 #include "../../xrEngine/xr_object.h"
 
 #include "../xrRender/QueryHelper.h"
@@ -90,7 +90,7 @@ void CRender::render_main(Fmatrix& m_ViewProjection, bool _fportals)
 		for (u32 s_it = 0; s_it < PortalTraverser.r_sectors.size(); s_it++)
 		{
 			CSector* sector = (CSector*)PortalTraverser.r_sectors[s_it];
-			dxRender_Visual* root = sector->root();
+			iRender_Visual* root = sector->root();
 			for (u32 v_it = 0; v_it < sector->r_frustums.size(); v_it++)
 			{
 				set_Frustum(&(sector->r_frustums[v_it]));
@@ -134,7 +134,7 @@ void CRender::render_main(Fmatrix& m_ViewProjection, bool _fportals)
 
 					// Occlusion
 					//	casting is faster then using getVis method
-					vis_data& v_orig = ((dxRender_Visual*)renderable->renderable.visual)->vis;
+					vis_data& v_orig = ((iRender_Visual*)renderable->renderable.visual)->vis;
 					vis_data v_copy = v_orig;
 					v_copy.box.xform(renderable->renderable.xform);
 					BOOL bVisible = HOM.visible(v_copy);
@@ -609,14 +609,6 @@ void CRender::Render()
 		// Render emissive geometry, stencil - write 0x0 at pixel pos
 		RCache.set_xform_project(Device.mProject);
 		RCache.set_xform_view(Device.mView);
-		// Stencil - write 0x1 at pixel pos - 
-		if (!RImplementation.o.dx10_msaa)
-			RCache.set_Stencil(TRUE, D3DCMP_ALWAYS, 0x01, 0xff, 0xff, D3DSTENCILOP_KEEP, D3DSTENCILOP_REPLACE,
-			                   D3DSTENCILOP_KEEP);
-		else
-			RCache.set_Stencil(TRUE, D3DCMP_ALWAYS, 0x01, 0xff, 0x7f, D3DSTENCILOP_KEEP, D3DSTENCILOP_REPLACE,
-			                   D3DSTENCILOP_KEEP);
-		//RCache.set_Stencil				(TRUE,D3DCMP_ALWAYS,0x00,0xff,0xff,D3DSTENCILOP_KEEP,D3DSTENCILOP_REPLACE,D3DSTENCILOP_KEEP);
 		RCache.set_CullMode(CULL_CCW);
 		RCache.set_ColorWriteEnable();
 		RImplementation.r_dsgraph_render_emissive(RImplementation.o.ssfx_bloom ? false : true);

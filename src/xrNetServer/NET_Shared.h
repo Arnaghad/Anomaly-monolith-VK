@@ -12,11 +12,29 @@
 #endif
 
 #include "../xrCore/net_utils.h"
-#include <dplay/dplay8.h>
-#include "net_messages.h"
+#ifdef _WIN32
+#include <DPlay/dplay8.h>
+using NetConnectionInfo = DPN_CONNECTION_INFO;
+#else
+#include <atomic>
+
+struct NetConnectionInfo
+{
+	u32 dwRoundTripLatencyMS;
+	u32 dwThroughputBPS;
+	u32 dwPeakThroughputBPS;
+	u32 dwPacketsDropped;
+	u32 dwPacketsRetried;
+	u32 dwMessagesReceived;
+	u32 dwMessagesTransmittedHighPriority;
+	u32 dwMessagesTransmittedNormalPriority;
+	u32 dwMessagesTransmittedLowPriority;
+};
+#endif
+#include "NET_Messages.h"
 
 
-#include "net_compressor.h"
+#include "NET_Compressor.h"
 
 XRNETSERVER_API extern ClientID BroadcastCID;
 
@@ -31,6 +49,7 @@ XRNETSERVER_API extern int psNET_ServerPending;
 
 XRNETSERVER_API extern BOOL psNET_direct_connect;
 
+#ifdef _WIN32
 // work around for GUID symbol conflicts
 #define XR_GUID(x) xrInternalGuid_ ## x
 
@@ -106,6 +125,8 @@ extern const GUID XR_GUID(CLSID_DirectPlay8Address);
 extern const GUID XR_GUID(IID_IDirectPlay8Address);
 
 
+#endif
+
 enum
 {
 	NETFLAG_MINIMIZEUPDATES = (1 << 0),
@@ -119,7 +140,7 @@ IC u32 TimerAsync(CTimer* timer) { return TimeGlobal(timer); }
 
 class XRNETSERVER_API IClientStatistic
 {
-	DPN_CONNECTION_INFO ci_last;
+	NetConnectionInfo ci_last;
 	u32 mps_recive, mps_receive_base;
 	u32 mps_send, mps_send_base;
 	u32 dwBaseTime;
@@ -132,7 +153,7 @@ public:
 		dwBaseTime = TimeGlobal(device_timer);
 	}
 
-	void Update(DPN_CONNECTION_INFO& CI);
+	void Update(NetConnectionInfo& CI);
 
 	IC u32 getPing() { return ci_last.dwRoundTripLatencyMS; }
 	IC u32 getBPS() { return ci_last.dwThroughputBPS; }

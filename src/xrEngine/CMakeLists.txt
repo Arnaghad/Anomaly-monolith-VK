@@ -1,18 +1,56 @@
+set(_XRENGINE_WIN32_SOURCES)
+if(WIN32)
+    list(APPEND _XRENGINE_WIN32_SOURCES
+        "../3rd party/discord/achievement_manager.cpp"
+        "../3rd party/discord/activity_manager.cpp"
+        "../3rd party/discord/application_manager.cpp"
+        "../3rd party/discord/core.cpp"
+        "../3rd party/discord/image_manager.cpp"
+        "../3rd party/discord/lobby_manager.cpp"
+        "../3rd party/discord/network_manager.cpp"
+        "../3rd party/discord/overlay_manager.cpp"
+        "../3rd party/discord/relationship_manager.cpp"
+        "../3rd party/discord/storage_manager.cpp"
+        "../3rd party/discord/store_manager.cpp"
+        "../3rd party/discord/types.cpp"
+        "../3rd party/discord/user_manager.cpp"
+        "../3rd party/discord/voice_manager.cpp"
+        Device_wndproc.cpp
+        Text_Console.cpp
+        Text_Console_WndProc.cpp
+        tntQAVI.cpp
+        xr_input_xinput.cpp
+    )
+else()
+    list(APPEND _XRENGINE_WIN32_SOURCES
+        EngineAPI.cpp
+        GIFResource.cpp
+        xr_ioc_cmd.cpp
+    )
+endif()
+
+set(_XRENGINE_GENERATED_SOURCES)
+if(XRAY_USE_SDL3)
+    set(_STALKER_ICON_HEADER "${CMAKE_CURRENT_BINARY_DIR}/generated/stalker_icon_ico.h")
+    add_custom_command(
+        OUTPUT "${_STALKER_ICON_HEADER}"
+        COMMAND "${CMAKE_COMMAND}"
+            -DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/stalker_cs.ico
+            -DOUTPUT=${_STALKER_ICON_HEADER}
+            -DSYMBOL=kStalkerIconIco
+            -P "${CMAKE_SOURCE_DIR}/cmake/embed_binary.cmake"
+        DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/stalker_cs.ico"
+            "${CMAKE_SOURCE_DIR}/cmake/embed_binary.cmake"
+        COMMENT "Embedding stalker_cs.ico into stalker_icon_ico.h"
+        VERBATIM
+    )
+    list(APPEND _XRENGINE_GENERATED_SOURCES "${_STALKER_ICON_HEADER}")
+endif()
+
 add_library(xrEngine_lib STATIC
-    "../3rd party/discord/achievement_manager.cpp"
-    "../3rd party/discord/activity_manager.cpp"
-    "../3rd party/discord/application_manager.cpp"
-    "../3rd party/discord/core.cpp"
-    "../3rd party/discord/image_manager.cpp"
-    "../3rd party/discord/lobby_manager.cpp"
-    "../3rd party/discord/network_manager.cpp"
-    "../3rd party/discord/overlay_manager.cpp"
-    "../3rd party/discord/relationship_manager.cpp"
-    "../3rd party/discord/storage_manager.cpp"
-    "../3rd party/discord/store_manager.cpp"
-    "../3rd party/discord/types.cpp"
-    "../3rd party/discord/user_manager.cpp"
-    "../3rd party/discord/voice_manager.cpp"
+    ${_XRENGINE_WIN32_SOURCES}
+    ${_XRENGINE_GENERATED_SOURCES}
     ai_script_lua_debug.cpp
     ai_script_lua_extension.cpp
     bone.cpp
@@ -22,19 +60,16 @@ add_library(xrEngine_lib STATIC
     CustomHUD.cpp
     defines.cpp
     device.cpp
-    GIFResource.cpp
     MonitorList.cpp
     Device_create.cpp
     Device_destroy.cpp
     Device_Initialize.cpp
     Device_Misc.cpp
     Device_overdraw.cpp
-    Device_wndproc.cpp
     edit_actions.cpp
     Effector.cpp
     EffectorPP.cpp
     Engine.cpp
-    EngineAPI.cpp
     Envelope.cpp
     Environment.cpp
     Environment_misc.cpp
@@ -74,16 +109,13 @@ add_library(xrEngine_lib STATIC
     pure.cpp
     pure_relcase.cpp
     Rain.cpp
-    Render.cpp
+    IRender.cpp
     shader_bus.cpp
     SkeletonMotions.cpp
     StatGraph.cpp
     Stats.cpp
     stdafx.cpp
-    Text_Console.cpp
-    Text_Console_WndProc.cpp
     thunderbolt.cpp
-    tntQAVI.cpp
     xrHemisphere.cpp
     xrImage_Resampler.cpp
     xrSASH.cpp
@@ -94,12 +126,10 @@ add_library(xrEngine_lib STATIC
     xr_collide_form.cpp
     xr_efflensflare.cpp
     Xr_input.cpp
-    xr_input_xinput.cpp
     XR_IOConsole.cpp
     XR_IOConsole_callback.cpp
     XR_IOConsole_control.cpp
     XR_IOConsole_get.cpp
-    xr_ioc_cmd.cpp
     xr_object.cpp
     xr_object_list.cpp
     _scripting.cpp
@@ -116,14 +146,25 @@ target_include_directories(xrEngine_lib
         "${MONOLITH_SDK_ROOT}/include"
         "${MONOLITH_SDK_ROOT}/include/OpenAutomate"
 )
-target_include_directories(xrEngine_lib SYSTEM AFTER PRIVATE
-    "${MONOLITH_SDK_ROOT}/include/dxsdk"
-)
+if(XRAY_USE_SDL3)
+    target_include_directories(xrEngine_lib PRIVATE
+        "${CMAKE_CURRENT_BINARY_DIR}/generated"
+    )
+endif()
+if(WIN32)
+    target_include_directories(xrEngine_lib SYSTEM AFTER PRIVATE
+        "${MONOLITH_SDK_ROOT}/include/dxsdk"
+    )
+endif()
 
-target_compile_definitions(xrEngine_lib PRIVATE
-    STATIC_RENDERER_R4
-    ENGINE_BUILD
-    AL_LIBTYPE_STATIC
+target_compile_definitions(xrEngine_lib
+    PRIVATE
+        ENGINE_BUILD
+        $<$<BOOL:${WIN32}>:AL_LIBTYPE_STATIC>
+        $<$<NOT:$<BOOL:${WIN32}>>:XRAY_NATIVE_R5>
+        $<$<NOT:$<BOOL:${WIN32}>>:XRAY_ENABLE_R5_BRIDGE>
+    PUBLIC
+        $<$<BOOL:${XRAY_USE_SDL3}>:XRAY_USE_SDL3>
 )
 
 target_link_libraries(xrEngine_lib PUBLIC
@@ -136,7 +177,6 @@ target_link_libraries(xrEngine_lib PUBLIC
     xrNetServer
     xrPhysics
     xrSound
-    OpenAL-new
     ode
     luajit
     luabind
@@ -146,12 +186,24 @@ target_link_libraries(xrEngine_lib PUBLIC
     theora
     crypto
     cximage
-    NVTT
-    ReShadeCompat
-    xrRender_R4
-    vfw32
-    winmm
-    dinput8
-    dsound
-    "${MONOLITH_SDK_ROOT}/libraries/x64/discord_game_sdk.lib"
+    $<$<BOOL:${XRAY_USE_SDL3}>:SDL3::SDL3>
 )
+
+if(WIN32)
+    target_link_libraries(xrEngine_lib PUBLIC
+        OpenAL-new
+        NVTT
+        ReShadeCompat
+        vfw32
+        winmm
+        $<$<NOT:$<BOOL:${XRAY_USE_SDL3}>>:dinput8>
+        dsound
+        "${MONOLITH_SDK_ROOT}/libraries/x64/discord_game_sdk.lib"
+    )
+else()
+    target_link_libraries(xrEngine_lib PRIVATE
+        xrRender_R5
+        xrRender_VK_factories
+        monolith_pal
+    )
+endif()

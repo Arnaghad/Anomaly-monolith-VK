@@ -1,4 +1,4 @@
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "UIDragDropListEx.h"
 #include "UIScrollBar.h"
 #include "object_broker.h"
@@ -7,7 +7,7 @@
 #include "../Level.h"
 //Alundaio
 #include "../Inventory.h"
-#include <dinput.h>
+#include <xr_input_keys.h>
 //-Alundaio
 
 CUIDragItem* CUIDragDropListEx::m_drag_item = NULL;

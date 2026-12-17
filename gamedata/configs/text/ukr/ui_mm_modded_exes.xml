@@ -1,0 +1,1071 @@
+<?xml version="1.0" encoding="windows-1251"?>
+
+<string_table>
+<string id="ui_mm_title_modded_exes">
+    <text>Модифіковані Exes</text>
+</string>
+<string id="ui_mm_menu_modded_exes">
+    <text>Модифіковані\nExes</text>
+</string>
+
+<string id="ui_mm_lst_renderer_r5">
+    <text>Vulkan (R5)</text>
+</string>
+
+<string id="ui_mm_video_basic_monitor">
+    <text>Монітор</text>
+</string>
+
+<string id="ui_mm_video_advanced_r5_ao">
+    <text>Ambient Occlusion</text>
+</string>
+<string id="ui_mm_video_advanced_ssao_mode_desc">
+    <text>\n Вибір технології Ambient Occlusion (Вимк., SSDO, HBAO, HDAO, GTAO)</text>
+</string>
+<string id="ui_mm_video_advanced_r5_aa_mode">
+    <text>Згладжування (Anti-Aliasing)</text>
+</string>
+<string id="ui_mm_video_advanced_r5_aa_mode_desc">
+    <text>\n Вибір технології згладжування (Вимк., SMAA, TAA, MSAA 2x/4x/8x)</text>
+</string>
+
+<string id="ui_mm_video_weather_persistent_weather">
+    <text>Стійка Погода</text>
+</string>
+<string id="ui_mm_video_weather_persistent_weather_desc">
+    <text>\n Зберігає поточні погодні умови, щоб вони були точно відтворені при завантаженні</text>
+</string>
+
+<string id="ui_mm_lst_ON">
+    <text>УВІМК</text>
+</string>
+<string id="ui_mm_lst_OFF">
+    <text>ВИМК</text>
+</string>
+
+<string id="ui_mm_modded_exes_color_a">
+    <text>Непрозорість</text>
+</string>
+<string id="ui_mm_modded_exes_color_r">
+    <text>Червоний</text>
+</string>
+<string id="ui_mm_modded_exes_color_g">
+    <text>Зелений</text>
+</string>
+<string id="ui_mm_modded_exes_color_b">
+    <text>Синій</text>
+</string>
+
+<string id="ui_mm_menu_visual">
+    <text>Візуал</text>
+</string>
+
+<string id="ui_mm_menu_graphics">
+    <text>Графіка</text>
+</string>
+<string id="ui_mm_graphics_modded_exes">
+    <text>Графіка</text>
+</string>
+<string id="ui_mm_ssfx_grass_shadows_x">
+    <text>Тіні трави Каскади</text>
+</string>
+<string id="ui_mm_ssfx_grass_shadows_y">
+    <text>Тіні трави Дистанція згасання</text>
+</string>
+<string id="ui_mm_ssfx_grass_shadows_z">
+    <text>Тіні трави Дистанція рендерингу</text>
+</string>
+<string id="ui_mm_ssfx_grass_shadows_w">
+    <text>Не використовується</text>
+</string>
+
+<string id="ui_mm_modded_exes_visual_graphics_g_wallmark_range_static">
+    <text>Діапазон статичних слідів</text>
+</string>
+<string id="ui_mm_modded_exes_visual_graphics_g_wallmark_range_skeleton">
+    <text>Діапазон скелетних слідів</text>
+</string>
+<string id="ui_mm_modded_exes_visual_graphics_r_wallmarks_ssa_k">
+    <text>Ліміт площі екрану для слідів</text>
+</string>
+<string id="ui_mm_modded_exes_visual_graphics_r_wallmarks_ssa_k_desc">
+    <text>\n БІЛЬШЕ значення означає МЕНШУ дистанцію відображення</text>
+</string>
+<string id="ui_mm_modded_exes_visual_graphics_r_wallmarks_static">
+    <text>Декалі на статичних об’єктах </text>
+</string>
+<string id="ui_mm_modded_exes_visual_graphics_r_wallmarks_dynamic">
+    <text>Декалі на динамічних об’єктах </text>
+</string>
+<string id="ui_mm_modded_exes_visual_graphics_r__blood_decals_on_objects">
+    <text>Додаткові криваві декалі на живих об’єктах </text>
+</string>
+
+<string id="ui_mm_modded_exes_visual_graphics_r__rain_exp">
+    <text>Накопичення дощу </text>
+</string>
+<string id="ui_mm_modded_exes_visual_graphics_r__rain_exp_desc">
+    <text>\n Швидкість збільшення щільності крапель залежно від інтенсивності дощу. БІЛЬШЕ значення означає МЕНШЕ накопичення</text>
+</string>
+<string id="ui_mm_modded_exes_visual_graphics_r__rain_k">
+    <text>Модифікатор щільності дощу </text>
+</string>
+
+<string id="ui_mm_modded_exes_visual_graphics_r__ssa_discard">
+    <text>Ліміт площі екрану для об’єктів </text>
+</string>
+<string id="ui_mm_modded_exes_visual_graphics_r__ssa_discard_desc">
+    <text>\n БІЛЬШЕ значення означає МЕНШУ дистанцію відображення об’єктів</text>
+</string>
+<string id="ui_mm_modded_exes_visual_graphics_r__ssa_discard_exp">
+    <text>Показник ліміту площі екрану для об’єктів </text>
+</string>
+<string id="ui_mm_modded_exes_visual_graphics_r__ssa_discard_exp_desc">
+    <text>\n Тонке налаштування відсікання дистанції відображення: менше значення збільшує щільність ближніх об’єктів, більше значення зменшує її. НЕ впливає на загальну дистанцію відображення</text>
+</string>
+<string id="ui_mm_modded_exes_visual_graphics_r__ssa_discard_fade_k">
+    <text>Коефіцієнт згасання ліміту площі екрану для об’єктів </text>
+</string>
+<string id="ui_mm_modded_exes_visual_graphics_r__ssa_discard_fade_k_desc">
+    <text>\n Тонке налаштування відсікання дистанції відображення: більше значення збільшує «згасання» об’єктів, змушуючи великі об’єкти припиняти рендеринг раніше. ВПЛИВАЄ на загальну дистанцію відображення</text>
+</string>
+
+<string id="ui_mm_modded_exes_visual_graphics_r2_shadow_lod_min">
+    <text>Поріг відсікання джерел світла</text>
+</string>
+
+<string id="ui_mm_modded_exes_visual_graphics_r2_shadow_lod_min_desc">
+    <text>Вищі значення призводять до того, що джерела світла припиняють промальовуватися на меншій відстані.</text>
+</string>
+
+<string id="ui_mm_modded_exes_visual_graphics_r__actor_shadow_in_demo_record">
+    <text>Увімкнути тінь актора в демо-записі </text>
+</string>
+
+<string id="ui_mm_modded_exes_visual_graphics_g_use_non_linear_inertia">
+    <text>Нелінійна інерція анімації при русі </text>
+</string>
+
+<string id="ui_mm_modded_exes_visual_graphics_pfx_volumetric_mode">
+    <text>.PEAK об’ємні джерела світла </text>
+</string>
+<string id="ui_mm_modded_exes_visual_graphics_pfx_volumetric_mode_desc">
+    <text>\n Потребує мод шейдерів .peak, посилання: https://www.moddb.com/mods/stalker-anomaly/addons/peak-volumetrics-1-1</text>
+</string>
+
+<string id="ui_mm_menu_ui_hud">
+    <text>Інтерфейс/HUD</text>
+</string>
+
+<string id="ui_mm_ui_hud_modded_exes">
+    <text>Інтерфейс/HUD</text>
+</string>
+
+<string id="ui_mm_modded_exes_visual_ui_hud_g_draw_pickup_item_names">
+    <text>Показувати назви підібраних предметів </text>
+</string>
+<string id="ui_mm_modded_exes_visual_ui_hud_use_english_text_for_missing_translations">
+    <text>Використовувати англійський текст для відсутніх перекладів </text>
+</string>
+
+<string id="ui_mm_crosshair_modded_exes">
+    <text>Приціл</text>
+</string>
+<string id="ui_mm_menu_crosshair">
+    <text>Приціл</text>
+</string>
+
+<string id="ui_mm_camera_modded_exes">
+    <text>Камера</text>
+</string>
+
+<string id="ui_mm_weapon_modded_exes">
+    <text>Зброя</text>
+</string>
+
+<string id="ui_mm_device_modded_exes">
+    <text>Пристрій</text>
+</string>
+
+<string id="ui_mm_near_modded_exes">
+    <text>Близько</text>
+</string>
+
+<string id="ui_mm_far_modded_exes">
+    <text>Далеко</text>
+</string>
+
+<string id="ui_mm_modded_exes_visual_crosshair_g_crosshair_show_always">
+    <text>Завжди показувати приціл </text>
+</string>
+<string id="ui_mm_modded_exes_visual_crosshair_g_crosshair_independent">
+    <text>Малювати окремі приціли </text>
+</string>
+<string id="ui_mm_modded_exes_visual_crosshair_g_crosshair_show">
+    <text>Показувати приціл </text>
+</string>
+<string id="ui_mm_modded_exes_visual_crosshair_g_crosshair_recon">
+    <text>Показувати розвідку </text>
+</string>
+<string id="ui_mm_modded_exes_visual_crosshair_g_crosshair_recon_max_opacity">
+    <text>Максимальна непрозорість розвідки </text>
+</string>
+<string id="ui_mm_modded_exes_visual_crosshair_g_crosshair_line">
+    <text>Показувати лінію прицілювання </text>
+</string>
+<string id="ui_mm_modded_exes_visual_crosshair_g_crosshair_use_shader">
+    <text>Використовувати шейдерний приціл </text>
+</string>
+<string id="ui_mm_modded_exes_visual_crosshair_g_crosshair_shader">
+    <text>Шейдер прицілу </text>
+</string>
+<string id="ui_mm_modded_exes_visual_crosshair_g_crosshair_texture">
+    <text>Текстура прицілу </text>
+</string>
+<string id="ui_mm_modded_exes_visual_crosshair_g_crosshair_size">
+    <text>Розмір прицілу </text>
+</string>
+<string id="ui_mm_modded_exes_visual_crosshair_g_crosshair_depth">
+    <text>Ліміт дистанції для масштабування </text>
+</string>
+<string id="ui_mm_modded_exes_visual_crosshair_g_crosshair_distance_lerp">
+    <text>Анімація позиції прицілу </text>
+</string>
+<string id="ui_mm_modded_exes_visual_crosshair_g_crosshair_distance_lerp_rate">
+    <text>Швидкість анімації позиції прицілу </text>
+</string>
+<string id="ui_mm_modded_exes_visual_crosshair_g_crosshair_occluded_opacity">
+    <text>Непрозорість прицілу, коли він перекритий об’єктом </text>
+</string>
+<string id="ui_mm_modded_exes_visual_crosshair_g_crosshair_occlusion_fade_rate">
+    <text>Швидкість анімації непрозорості прицілу </text>
+</string>
+
+<string id="ui_mm_menu_3d_scopes">
+    <text>Шейдерні Приціли 3D</text>
+</string>
+<string id="ui_mm_3d_scopes_modded_exes">
+    <text>Шейдерні Приціли 3D</text>
+</string>
+<string id="ui_mm_modded_exes_visual_3d_scopes_r__3Dfakescope">
+    <text>Увімкнути 3D шейдерні приціли </text>
+</string>
+<string id="ui_mm_2d_scopes_modded_exes">
+    <text>Шейдерні Приціли 2D</text>
+</string>
+<string id="ui_mm_modded_exes_visual_3d_scopes_sds_enable">
+    <text>Увімкнути 2D шейдерні приціли </text>
+</string>
+<string id="ui_mm_modded_exes_visual_3d_scopes_sds_speed_enable">
+    <text>Зміна чутливості миші при наближенні </text>
+</string>
+<string id="ui_mm_modded_exes_visual_3d_scopes_sds_zoom_enable">
+    <text>Корекція коефіцієнта наближення </text>
+</string>
+<string id="ui_mm_modded_exes_visual_3d_scopes_new_zoom_enable">
+    <text>Плавна зміна масштабу </text>
+</string>
+<string id="ui_mm_modded_exes_visual_3d_scopes_new_zoom_delta_algorithm">
+    <text>Новий алгоритм зміни масштабу </text>
+</string>
+<string id="ui_mm_modded_exes_visual_3d_scopes_new_zoom_delta_algorithm_desc">
+    <text>\n Змінює рівні масштабу прицілу так, щоб візуальна зміна була однаковою між рівнями</text>
+</string>
+<string id="ui_mm_modded_exes_visual_3d_scopes_zoom_step_count">
+    <text>Кількість кроків плавного масштабу </text>
+</string>
+<string id="ui_mm_modded_exes_visual_3d_scopes_scope_blur_inner">
+    <text>Розмиття всередині прицілу </text>
+</string>
+<string id="ui_mm_modded_exes_visual_3d_scopes_scope_blur_outer">
+    <text>Розмиття поза прицілом </text>
+</string>
+<string id="ui_mm_modded_exes_visual_3d_scopes_scope_brightness">
+    <text>Яскравість поза прицілом </text>
+</string>
+<string id="ui_mm_modded_exes_visual_3d_scopes_scope_ca">
+    <text>Хроматична аберація </text>
+</string>
+<string id="ui_mm_modded_exes_visual_3d_scopes_scope_fog_radius">
+    <text>Радіус туману </text>
+</string>
+<string id="ui_mm_modded_exes_visual_3d_scopes_scope_fog_interp">
+    <text>Швидкість руху туману </text>
+</string>
+<string id="ui_mm_modded_exes_visual_3d_scopes_scope_fog_sharp">
+    <text>Різкість туману </text>
+</string>
+<string id="ui_mm_modded_exes_visual_3d_scopes_scope_fog_swayAim">
+    <text>Коливання туману з мишею </text>
+</string>
+<string id="ui_mm_modded_exes_visual_3d_scopes_scope_fog_swayMove">
+    <text>Коливання туману при русі </text>
+</string>
+<string id="ui_mm_modded_exes_visual_3d_scopes_scope_fog_travel">
+    <text>Максимальна дистанція руху туману </text>
+</string>
+
+<string id="ui_mm_particles_modded_exes">
+    <text>Частинки</text>
+</string>
+<string id="ui_mm_menu_particles">
+    <text>Частинки</text>
+</string>
+<string id="ui_mm_modded_exes_visual_particles_particle_update_mod">
+    <text>Частота оновлення частинок  </text>
+</string>
+<string id="ui_mm_modded_exes_visual_particles_render_short_tracers">
+    <text>Завжди відображати короткі трасери </text>
+</string>
+<string id="ui_mm_modded_exes_visual_particles_allow_silencer_hide_tracer">
+    <text>Дозволити глушникам приховувати трасери </text>
+</string>
+
+<string id="ui_mm_menu_hdr10">
+    <text>HDR 10</text>
+</string>
+<string id="ui_mm_hdr10_modded_exes">
+    <text>HDR 10</text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_enabled">
+    <text>Увімкнути HDR10  </text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_enabled_desc">
+    <text>\n HDR10 несумісний з MSAA, увімкнення HDR вимикає MSAA</text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_whitepoint_nits">
+    <text>Біла точка (ніти) </text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_whitepoint_nits_desc">
+    <text>\n Максимальна яскравість вашого монітора. DisplayHDR 400 = 400 ніт, HDR Peak 1000 = 1000 ніт</text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_ui_nits">
+    <text>Яскравість UI (ніти) </text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_ui_nits_desc">
+    <text>\n Максимальна яскравість інтерфейсу. Використовуйте значення на рівні або нижче піку монітора, яке є комфортним.</text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_pda_intensity">
+    <text>Інтенсивність PDA </text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_pda_intensity_desc">
+    <text>\n Інтенсивність (1 = 100%, 0 = 0%) дисплея PDA. Налаштуйте, якщо дисплей PDA занадто яскравий.</text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_colorspace">
+    <text>Колірний простір </text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_colorspace_desc">
+    <text>\n Цільовий колірний простір для рендерингу. Якщо ваш монітор добре покриває більший простір (DCI-P3 або Rec.2020), використовуйте їх замість sRGB.</text>
+</string>
+<string id="ui_mm_lst_hdr10_colorspace_rec709">
+    <text>Rec.709 (sRGB)</text>
+</string>
+<string id="ui_mm_lst_hdr10_colorspace_p3d65">
+    <text>P3-D65 (DCI-P3)</text>
+</string>
+<string id="ui_mm_lst_hdr10_colorspace_rec2020">
+    <text>Rec.2020</text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_tonemapper">
+    <text>Тонемаппер </text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_tonemapper_desc">
+    <text>\n Оператор тонемапінгу, який використовується. Тонемаппер визначає вигляд та контраст зображення.</text>
+</string>
+<string id="ui_mm_lst_hdr10_tonemapper_aces_narkowicz">
+    <text>ACES (Narkowicz)</text>
+</string>
+<string id="ui_mm_lst_hdr10_tonemapper_aces_hill">
+    <text>ACES (Hill)</text>
+</string>
+<string id="ui_mm_lst_hdr10_tonemapper_agx_normal">
+    <text>AgX (Normal)</text>
+</string>
+<string id="ui_mm_lst_hdr10_tonemapper_agx_punchy">
+    <text>AgX (Punchy)</text>
+</string>
+<string id="ui_mm_lst_hdr10_tonemapper_uchimura">
+    <text>Uchimura</text>
+</string>
+<string id="ui_mm_lst_hdr10_tonemapper_stevem">
+    <text>SteveM</text>
+</string>
+<string id="ui_mm_lst_hdr10_tonemapper_uncharted2">
+    <text>Uncharted 2</text>
+</string>
+<string id="ui_mm_lst_hdr10_tonemapper_reinhard1">
+    <text>Reinhard (Lw = 2.0)</text>
+</string>
+<string id="ui_mm_lst_hdr10_tonemapper_reinhard2">
+    <text>Reinhard (Lw = 3.0)</text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_tonemap_mode">
+    <text>Режим тонемапінгу </text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_tonemap_mode_desc">
+    <text>\n Чи працює тонемаппер з кольором чи з яскравістю. Режим яскравості запобігає змінам відтінків, але може виглядати більш плоско порівняно з режимом кольору.</text>
+</string>
+<string id="ui_mm_lst_hdr10_tonemap_mode_luminance">
+    <text>Яскравість</text>
+</string>
+<string id="ui_mm_lst_hdr10_tonemap_mode_color">
+    <text>Колір</text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_brightness">
+    <text>Яскравість </text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_brightness_desc">
+    <text>\n Регулює підйом зображення. В основному впливає на тіні. Налаштуйте, якщо зображення занадто яскраве або темне.</text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_gamma">
+    <text>Гама </text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_gamma_desc">
+    <text>\n Регулює гаму зображення. В основному впливає на середні тони. Налаштуйте, якщо зображення занадто яскраве або темне.</text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_exposure">
+    <text>Експозиція </text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_exposure_desc">
+    <text>\n Регулює підсилення зображення. В основному впливає на світлі ділянки. Налаштуйте, якщо зображення занадто яскраве або темне.</text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_contrast">
+    <text>Контраст </text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_contrast_desc">
+    <text>\n Регулює контраст зображення.</text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_contrast_middle_gray">
+    <text>Контраст середньо-сірого </text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_contrast_middle_gray_desc">
+    <text>\n Фіксована точка для налаштувань контрасту. Нижчі значення зменшують вплив на темні області та збільшують на світлі, вищі значення роблять навпаки.</text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_saturation">
+    <text>Насиченість </text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_saturation_desc">
+    <text>\n Регулює насиченість зображення.</text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_ui_saturation">
+    <text>Насиченість UI </text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_ui_saturation_desc">
+    <text>\n Регулює насиченість UI з урахуванням прозорості. Це коригуючий фактор, пропорційний прозорості елемента.</text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_bloom_on">
+    <text>Світіння (Bloom) </text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_bloom_on_desc">
+    <text>\n Вмикає або вимикає HDR-світіння. Вимкніть старе світіння командою 'r2_ls_bloom_threshold 1'. Може впливати на продуктивність.</text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_bloom_blur_passes">
+    <text>Кількість проходів розмиття світіння </text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_bloom_blur_passes_desc">
+    <text>\n Визначає розмір ефекту світіння. Більші значення збільшують масштаб ефекту. Може впливати на продуктивність.</text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_bloom_blur_scale">
+    <text>Масштаб розмиття світіння </text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_bloom_blur_scale_desc">
+    <text>\n Тонке налаштування радіуса світіння.</text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_bloom_intensity">
+    <text>Інтенсивність світіння </text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_bloom_intensity_desc">
+    <text>\n Регулює силу ефекту світіння. Більші значення роблять зображення більш туманним.</text>
+</string>
+
+<string id="ui_mm_modded_exes_visual_hdr10_flare_on">
+    <text>Лінзові відблиски </text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_flare_on_desc">
+    <text>\n Вмикає або вимикає HDR-ефект лінзових відблисків. Може впливати на продуктивність.</text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_flare_threshold">
+    <text>Поріг лінзових відблисків </text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_flare_threshold_desc">
+    <text>\n Встановлює мінімальну яскравість, необхідну для створення лінзового відблиску.</text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_flare_power">
+    <text>Сила лінзових відблисків </text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_flare_power_desc">
+    <text>\n Регулює загальну силу ефекту лінзових відблисків.</text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_flare_ghosts">
+    <text>Привиди лінзових відблисків </text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_flare_ghosts_desc">
+    <text>\n Регулює кількість «привидів» лінзових відблисків. Може впливати на продуктивність.</text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_flare_ghost_dispersal">
+    <text>Розсіювання привидів лінзових відблисків </text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_flare_ghost_dispersal_desc">
+    <text>\n Регулює масштаб і відстань між «привидами» лінзових відблисків.</text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_flare_center_falloff">
+    <text>Згасання від центру для лінзових відблисків </text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_flare_center_falloff_desc">
+    <text>\n Регулює радіус згасання (від центру екрана) впливу зображення на лінзові відблиски. Менші значення спричиняють інтенсивніші відблиски від більшої частини зображення.</text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_flare_halo_scale">
+    <text>Масштаб ореолу лінзових відблисків </text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_flare_halo_scale_desc">
+    <text>\n Регулює масштаб відблисків ореолу. Великі значення можуть розташувати ореол поза межами екрана.</text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_flare_halo_ca">
+    <text>Хроматична аберація ореолу відблисків </text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_flare_halo_ca_desc">
+    <text>\n Регулює рівень хроматичної аберації ореолів відблисків.</text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_flare_ghost_ca">
+    <text>Хроматична аберація «привидів» відблисків </text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_flare_ghost_ca_desc">
+    <text>\n Регулює рівень хроматичної аберації «привидів» відблисків.</text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_flare_blur_passes">
+    <text>Кількість проходів розмиття відблисків </text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_flare_blur_passes_desc">
+    <text>\n Регулює кількість розмиття, застосованого до відблисків. Може впливати на продуктивність.</text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_flare_blur_scale">
+    <text>Масштаб розмиття відблисків </text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_flare_blur_scale_desc">
+    <text>\n Тонке налаштування радіуса розмиття відблисків.</text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_flare_ghost_intensity">
+    <text>Інтенсивність «привидів» відблисків </text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_flare_ghost_intensity_desc">
+    <text>\n Регулює силу «привидів» відблисків.</text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_flare_halo_intensity">
+    <text>Інтенсивність ореолу відблисків </text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_flare_halo_intensity_desc">
+    <text>\n Регулює силу ореолів відблисків.</text>
+</string>
+
+<string id="ui_mm_modded_exes_visual_hdr10_sun_on">
+    <text>Сонце </text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_sun_on_desc">
+    <text>\n Вмикає або вимикає HDR-відображення сонця, яке краще використовує ефекти світіння та відблисків.</text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_sun_intensity">
+    <text>Інтенсивність сонця </text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_sun_intensity_desc">
+    <text>\n Регулює яскравість HDR-сонця.</text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_sun_inner_radius">
+    <text>Внутрішній радіус сонця </text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_sun_inner_radius_desc">
+    <text>\n Регулює внутрішній радіус HDR-сонця. Внутрішній радіус — це зона повної інтенсивності.</text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_sun_outer_radius">
+    <text>Зовнішній радіус сонця </text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_sun_outer_radius_desc">
+    <text>\n Регулює зовнішній радіус HDR-сонця. Зовнішній радіус поступово згасає від повної інтенсивності до 0.</text>
+</string>
+<string id="ui_mm_modded_exes_visual_hdr10_live_editing">
+    <text>Налаштування</text>
+</string>
+
+<string id="ui_mm_menu_sound">
+    <text>Звук</text>
+</string>
+<string id="ui_mm_sound_modded_exes">
+    <text>Звук</text>
+</string>
+
+<string id="ui_mm_menu_doppler">
+    <text>Ефект Доплера</text>
+</string>
+<string id="ui_mm_doppler_modded_exes">
+    <text>Ефект Доплера</text>
+</string>
+<string id="ui_mm_modded_exes_sound_doppler_snd_doppler_power">
+    <text>Сила ефекту Доплера </text>
+</string>
+<string id="ui_mm_modded_exes_sound_doppler_snd_doppler_smoothing">
+    <text>Згладжування ефекту Доплера </text>
+</string>
+
+<string id="ui_mm_menu_sound_delay">
+    <text>Затримка за відстанню</text>
+</string>
+<string id="ui_mm_sound_delay_modded_exes">
+    <text>Затримка за відстанню</text>
+</string>
+<string id="ui_mm_modded_exes_sound_sound_delay_snd_distance_based_delay_power">
+    <text>Сила затримки на основі відстані </text>
+</string>
+<string id="ui_mm_modded_exes_sound_sound_delay_snd_distance_based_delay_min_distance">
+    <text>Мінімальна відстань для активації затримки </text>
+</string>
+<string id="ui_mm_modded_exes_sound_sound_delay_snd_pitch_variation_power">
+    <text>Сила варіації висоти звуку </text>
+</string>
+<string id="ui_mm_modded_exes_sound_sound_delay_snd_efx_environment_change_time">
+    <text>Час зміни між звуковими середовищами </text>
+</string>
+
+<string id="ui_mm_menu_control">
+    <text>Керування</text>
+</string>
+
+<string id="ui_mm_menu_keyboard">
+    <text>Клавіатура</text>
+</string>
+<string id="ui_mm_keyboard_modded_exes">
+    <text>Клавіатура</text>
+</string>
+<string id="ui_mm_modded_exes_control_keyboard_use_separate_ubgl_keybind">
+    <text>Окрема клавіша для UBGL </text>
+</string>
+
+<string id="ui_mm_menu_mouse">
+    <text>Миша</text>
+</string>
+<string id="ui_mm_mouse_modded_exes">
+    <text>Миша</text>
+</string>
+<string id="ui_mm_modded_exes_control_mouse_mouse_sens_vertical">
+    <text>Коефіцієнт вертикальної чутливості миші </text>
+</string>
+<string id="ui_mm_modded_exes_control_mouse_mouse_wheel_change_weapon">
+    <text>Зміна зброї колесом миші </text>
+</string>
+<string id="ui_mm_modded_exes_control_mouse_mouse_wheel_invert_zoom">
+    <text>Інверсія масштабу колесом миші </text>
+</string>
+<string id="ui_mm_modded_exes_control_mouse_mouse_wheel_invert_change_weapon">
+    <text>Інверсія зміни зброї колесом миші </text>
+</string>
+
+	<!-- Camera -->
+<string id="ui_mm_menu_camera">
+    <text>Камера</text>
+</string>
+<string id="ui_mm_camera_modded_exes">
+    <text>Камера</text>
+</string>
+
+<string id="ui_mm_modded_exes_control_camera_freelook_cam_limit">
+    <text>Ліміт кута огляду </text>
+</string>
+<string id="ui_mm_modded_exes_control_camera_freelook_while_reloading">
+    <text>Дозволити огляд під час перезарядки </text>
+</string>
+
+<string id="ui_mm_menu_pda">
+    <text>PDA</text>
+</string>
+<string id="ui_mm_pda_modded_exes">
+    <text>PDA</text>
+</string>
+
+<string id="ui_mm_modded_exes_control_pda_pda_map_zoom_in_to_mouse">
+    <text>Збільшення карти відносно миші </text>
+</string>
+<string id="ui_mm_modded_exes_control_pda_pda_map_zoom_out_to_mouse">
+    <text>Зменшення карти відносно миші </text>
+</string>
+
+<string id="ui_mm_menu_gameplay">
+    <text>Ігровий процес</text>
+</string>
+<string id="ui_mm_gameplay_modded_exes">
+    <text>Ігровий процес</text>
+</string>
+
+<string id="ui_mm_menu_gameplay_general">
+    <text>Загальне</text>
+</string>
+<string id="ui_mm_gameplay_general_modded_exes">
+    <text>Загальне</text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_gameplay_general_g_progressive_stamina_cost">
+    <text>Прогресивна витрата витривалості </text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_gameplay_general_g_progressive_stamina_cost_desc">
+    <text>\n Витривалість зменшується лінійно залежно від ваги, а не за порогом.</text>
+</string>
+
+<string id="ui_mm_modded_exes_gameplay_gameplay_general_first_person_death">
+    <text>Камера смерті від першої особи </text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_gameplay_general_first_person_death_position_smoothing">
+    <text>Згладжування зміни позиції камери FPD </text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_gameplay_general_first_person_death_direction_smoothing">
+    <text>Згладжування зміни напрямку камери FPD </text>
+</string>
+
+<string id="ui_mm_modded_exes_gameplay_gameplay_general_g_legs">
+    <text>Ноги тіла від першої особи </text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_gameplay_general_g_legs_in_demo_record">
+    <text>Показувати при ввімкненому demo_record </text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_gameplay_general_g_legs_in_low_crouch">
+    <text>Показувати при низькому присіданні </text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_gameplay_general_g_legs_render_attachments_shadow">
+    <text>Рендерити тіні прикріплених предметів </text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_gameplay_general_g_legs_fwd_offset">
+    <text>Корекція позиції вперед </text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_gameplay_general_g_legs_spine_offset_y">
+    <text>Корекція вертикальної позиції хребта </text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_gameplay_general_disable_actor_body_rotation_delay">
+    <text>Вимкнути затримку обертання тіла актора </text>
+</string>
+
+<string id="ui_mm_menu_aim">
+    <text>Прицілювання</text>
+</string>
+<string id="ui_mm_aim_modded_exes">
+    <text>Прицілювання</text>
+</string>
+
+<string id="ui_mm_modded_exes_gameplay_aim_aimmode_remember">
+    <text>Запам’ятовувати режим прицілювання </text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_aim_allow_outfit_control_inertion_factor">
+    <text>Дозволити спорядженню впливати на чутливість миші </text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_aim_allow_weapon_control_inertion_factor">
+    <text>Дозволити зброї впливати на чутливість миші </text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_aim_fix_avelocity_spread">
+    <text>Виправити вплив руху камери на точність </text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_aim_apply_pdm_to_ads">
+    <text>Застосовувати значення PDM (керування) при ADS </text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_aim_smooth_ads_transition">
+    <text>Плавно застосовувати бонус точності ADS </text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_aim_binoculars_dynamic_zoom_check">
+    <text>Зум бінокля можна вимкнути в конфігах </text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_aim_binoculars_dynamic_zoom_check_desc">
+    <text>\n Гра перевірятиме параметр "scope_dynamic_zoom" у LTX для бінокля</text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_aim_g_interrupt_fire_on_aim_toggle">
+    <text>Переривати стрільбу при початку прицілювання </text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_aim_binoculars_dynamic_zoom_check_desc">
+    <text>\n Зброя припинятиме стрільбу при активації прицілювання, потрібно натиснути вогонь знову. Не впливає на зброю з анімаціями переходу прицілювання — вони завжди скасовують стрільбу.</text>
+</string>
+
+<string id="ui_mm_menu_3d_ballistics">
+    <text>3D Балістика</text>
+</string>
+<string id="ui_mm_3d_ballistics_modded_exes">
+    <text>3D Балістика</text>
+</string>
+
+<string id="ui_mm_modded_exes_gameplay_3d_ballistics_g_firepos">
+    <text>Стріляти з дула без прицілювання </text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_3d_ballistics_g_firepos_zoom">
+    <text>Стріляти з дула під час прицілювання </text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_3d_ballistics_g_aimpos">
+    <text>Спрямовувати кулі вздовж дула без прицілювання </text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_3d_ballistics_g_aimpos_zoom">
+    <text>Спрямовувати кулі вздовж дула під час прицілювання </text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_3d_ballistics_g_firedir_third_person">
+    <text>Використ. напрямок стр-би від перш. особи у режимі третьої </text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_3d_ballistics_g_nearwall">
+    <text>Поведінка зброї біля стін </text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_3d_ballistics_g_nearwall_trace">
+    <text>Походження трасування біля стін </text>
+</string>
+
+<string id="ui_mm_lst_nearwall_hud_fov">
+    <text>HUD FOV</text>
+</string>
+<string id="ui_mm_lst_nearwall_position">
+    <text>Позиція</text>
+</string>
+<string id="ui_mm_lst_nearwall_camera">
+    <text>Камера</text>
+</string>
+<string id="ui_mm_lst_nearwall_item">
+    <text>Предмет</text>
+</string>
+
+<string id="ui_mm_menu_weapons">
+    <text>Зброя</text>
+</string>
+<string id="ui_mm_weapons_modded_exes">
+    <text>Зброя</text>
+</string>
+
+<string id="ui_mm_modded_exes_gameplay_weapons_g_auto_reload">
+    <text>Автоматично перезаряджати зброю при закінченні набоїв </text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_weapons_g_decouple_horz_recoil">
+    <text>Горизонтальна віддача незалежна від вертикальної </text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_weapons_g_fire_reloads_ubgl">
+    <text>Перезаряджати підствольні гранатомети кнопкою вогню </text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_weapons_g_launcher_dynamic_range">
+    <text>Застосовувати допомогу гранатомета без прицілювання </text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_weapons_g_launcher_dynamic_range_zoom">
+    <text>Застосовувати допомогу гранатомета під час прицілювання </text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_weapons_g_launcher_dynamic_range_mode">
+    <text>Наводити гранатомет на динамічні об’єкти </text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_weapons_g_launcher_dynamic_range_max">
+    <text>Максимальна дистанція допомоги гранатомета </text>
+</string>
+
+<string id="ui_mm_menu_stalkers">
+    <text>Сталкери</text>
+</string>
+<string id="ui_mm_stalkers_modded_exes">
+    <text>Сталкери</text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_stalkers_g_npcs_look_at_actor">
+    <text>Сталкери дивляться на гравця зблизька </text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_stalkers_g_npcs_look_at_actor_min_distance">
+    <text>Мінімальна дистанція для початку погляду </text>
+</string>
+
+<string id="ui_mm_menu_monsters">
+    <text>Монстри</text>
+</string>
+<string id="ui_mm_monsters_modded_exes">
+    <text>Монстри</text>
+</string>
+	
+<string id="ui_mm_modded_exes_gameplay_monsters_heat_vision_zombie_cold">
+    <text>Холодні зомбі у тепловізорі </text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_monsters_pseudogiant_can_damage_objects_on_stomp">
+    <text>Псевдогігант пошкоджує об’єкти при ударі </text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_monsters_telekinetic_objects_include_corpses">
+    <text>Полтергейсти та Бюрери кидають трупи </text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_monsters_monster_stuck_fix">
+    <text>Фікс застрягання монстрів (ПОГАНО ДЛЯ FPS) </text>
+</string>
+
+<string id="ui_mm_saves_modded_exes">
+    <text>Збереження</text>
+</string>
+<string id="ui_mm_menu_saves">
+    <text>Збереження</text>
+</string>
+
+<string id="ui_mm_crash_saves_modded_exes">
+    <text>Збереження при краху</text>
+</string>
+<string id="ui_mm_menu_crash_saves">
+    <text>Збереження при краху</text>
+</string>
+<string id="ui_mm_modded_exes_saves_crash_saves_crash_save">
+    <text>Увімкнути збереження при краху </text>
+</string>
+<string id="ui_mm_modded_exes_saves_crash_saves_crash_save_count">
+    <text>Кількість збережень при краху </text>
+</string>
+
+<string id="ui_mm_menu_debug">
+    <text>Відлагодження</text>
+</string>
+<string id="ui_mm_debug_modded_exes">
+    <text>Відлагодження</text>
+</string>
+
+<string id="ui_mm_menu_logging">
+    <text>Логування</text>
+</string>
+<string id="ui_mm_logging_modded_exes">
+    <text>Логування</text>
+</string>
+<string id="ui_mm_modded_exes_debug_logging_string_table_error_msg">
+    <text>Логувати відсутні рядки перекладу </text>
+</string>
+<string id="ui_mm_modded_exes_debug_logging_log_timestamps">
+    <text>Мітки часу у логах </text>
+</string>
+<string id="ui_mm_modded_exes_debug_logging_print_bone_warnings">
+    <text>Виводити попередження про некоректні кістки </text>
+</string>
+<string id="ui_mm_modded_exes_debug_logging_print_dltx_warnings">
+    <text>Виводити попередження про невдале перевизначення DLTX </text>
+</string>
+
+<string id="ui_mm_menu_errors">
+    <text>Помилки</text>
+</string>
+<string id="ui_mm_errors_modded_exes">
+    <text>Помилки</text>
+</string>
+<string id="ui_mm_modded_exes_debug_errors_hanging_lamp_ignore_match_configuration">
+    <text>Не крашити при «no renderer type set for hanging-lamp» </text>
+</string>
+<string id="ui_mm_modded_exes_debug_errors_lua_busy_hands_debug">
+    <text>Lua-відлагодження «Busy Hands»</text>
+</string>
+<string id="ui_mm_modded_exes_debug_errors_duplicate_story_id_crash">
+    <text>Краш при: «Specified story object is already in the Story registry!» </text>
+</string>
+
+	<!-- Optimizations -->
+<string id="ui_mm_menu_optimizations">
+    <text>Оптимізації</text>
+</string>
+<string id="ui_mm_optimizations_modded_exes">
+    <text>Оптимізації</text>
+</string>
+
+<string id="ui_mm_modded_exes_optimizations_g_enemy_manager_useful_cache_time">
+    <text>CEnemyManager::useful час кешу </text>
+</string>
+<string id="ui_mm_modded_exes_optimizations_g_enemy_manager_useful_cache_time_desc">
+    <text>\n Зберігає результат виклику CEnemyManager::useful на короткий час у мс, щоб уникнути повільних викликів Lua кожен кадр та суттєво збільшити FPS під час перестрілок. Встановіть -1, щоб вимкнути.</text>
+</string>
+
+<string id="ui_mm_modded_exes_optimizations_r2_mt">
+    <text>Мультитредові тести видимості та рендеринг трави </text>
+</string>
+<string id="ui_mm_modded_exes_optimizations_mt_bullets">
+    <text>Мультитредові обчислення куль </text>
+</string>
+<string id="ui_mm_modded_exes_optimizations_mt_particles">
+    <text>Мультитредові частинки </text>
+</string>
+<string id="ui_mm_modded_exes_optimizations_mt_scheduler">
+    <text>Мультитредовий планувальник </text>
+</string>
+<string id="ui_mm_modded_exes_optimizations_scheduler_batch_size">
+    <text>Розмір пакету планувальника </text>
+</string>
+<string id="ui_mm_modded_exes_optimizations_mt_calc_bones">
+    <text>Мультитредові обчислення кісток </text>
+</string>
+<string id="ui_mm_modded_exes_optimizations_mt_task_manager">
+    <text>Мультитредовий менеджер задач </text>
+</string>
+<string id="ui_mm_modded_exes_optimizations_mt_ui">
+    <text>Мультитредове оновлення UI </text>
+</string>
+<string id="ui_mm_modded_exes_optimizations_mt_update_weapon_sounds">
+    <text>Мультитредове оновлення звуків зброї </text>
+</string>
+<string id="ui_mm_modded_exes_optimizations_r__optimize_torch">
+    <text>Оптимізація оновлення ліхтарів </text>
+</string>
+<string id="ui_mm_modded_exes_optimizations_r__optimize_torch_desc">
+    <text>\n Віддалені сталкери матимуть зменшену частоту оновлень.</text>
+</string>
+
+<string id="ui_mm_modded_exes_optimizations_spawn_antifreeze">
+    <text>Антифриз спавну </text>
+</string>
+<string id="ui_mm_modded_exes_optimizations_spawn_antifreeze_desc">
+    <text>\n Переносить процедуру спавну сутностей у окремий потік, не повністю усуває підвисання, але намагається їх мінімізувати.</text>
+</string>
+<string id="ui_mm_modded_exes_optimizations_spawn_antifreeze_batch">
+    <text>Розмір пакету антифризу спавну </text>
+</string>
+<string id="ui_mm_modded_exes_optimizations_spawn_antifreeze_batch_desc">
+    <text>\n Кількість подій спавну для обробки кожен кадр.</text>
+</string>
+
+<string id="ui_mm_modded_exes_optimizations_r__optimize_calculate_bones">
+    <text>Оптимізація обчислень кісток </text>
+</string>
+<string id="ui_mm_modded_exes_optimizations_r__optimize_calculate_bones_desc">
+    <text>\n Скелетні моделі, які не знаходяться у полі зору гравця або далеко від нього, не отримуватимуть оновлення анімацій, щоб зберегти ресурси CPU.</text>
+</string>
+<string id="ui_mm_modded_exes_optimizations_ik_calc_ssa">
+    <text>Максимальна площа екрану </text>
+</string>
+<string id="ui_mm_modded_exes_optimizations_ik_calc_ssa_desc">
+    <text>\n Об’єкти з площею нижче цього значення будуть оптимізовані. Більше значення призведе до агресивнішої оптимізації та може викликати візуальні баги.</text>
+</string>
+<string id="ui_mm_modded_exes_optimizations_ik_always_calc_dist">
+    <text>Дистанція для обов’язкових обчислень кісток </text>
+</string>
+
+<string id="ui_mm_modded_exes_optimizations_mt_level_call">
+    <text>Lua паралельне виконання CreateTimeEvent та AddUniqueCall </text>
+</string>
+<string id="ui_mm_modded_exes_optimizations_lua_use_functor_cache">
+    <text>Кешування функціональних об’єктів Lua на стороні рушія </text>
+</string>
+<string id="ui_mm_modded_exes_optimizations_lua_gcstep">
+    <text>Крок збору сміття Lua </text>
+</string>
+
+<string id="ui_mm_modded_exes_optimizations_lua_parallel_gc">
+    <text>Паралельний GC Lua </text>
+</string>
+<string id="ui_mm_modded_exes_optimizations_lua_parallel_gc_desc">
+    <text>\n Викликає GC Lua повторно в окремому потоці з наведеними параметрами для збору сміття під час рендерингу кадру рушієм.</text>
+</string>
+
+<string id="ui_mm_modded_exes_optimizations_lua_parallel_gcstep">
+    <text>Крок паралельного GC Lua </text>
+</string>
+<string id="ui_mm_modded_exes_optimizations_lua_parallel_gcstep_desc">
+    <text>\n Обсяг даних для збору за один виклик. РЕКОМЕНДАЦІЯ: щоб досягти оптимального балансу, коли час кадру стабільний і паралельний GC не перевантажує CPU, введіть "lua_parallel_gc_debug 1" у консолі та перевірте використання пам’яті. Воно має залишатися стабільним на певному рівні, зазвичай близько 45–50MB. Для ЗБІЛЬШЕННЯ ефективності спершу збільшуйте GC Step, потім кількість викликів. Для ЗМЕНШЕННЯ — спершу зменшуйте кількість викликів, потім GC Step. Пріоритет — більший GC Step, ніж кількість викликів, щоб зменшити накладні витрати на доступ до Lua. Значення за замовчуванням добре підходять для ванілі (можна навіть нижчі) та для Gamma.</text>
+</string>
+
+<string id="ui_mm_modded_exes_optimizations_lua_parallel_gc_call_amount">
+    <text>Кількість викликів паралельного GC Lua </text>
+</string>
+<string id="ui_mm_modded_exes_optimizations_lua_parallel_gc_call_amount_desc">
+    <text>\n Кількість викликів для збору сміття. Це число НЕ гарантується, якщо кадри рендеряться занадто швидко. РЕКОМЕНДАЦІЯ: щоб досягти оптимального балансу, коли час кадру стабільний і паралельний GC не перевантажує CPU, введіть "lua_parallel_gc_debug 1" у консолі та перевірте використання пам’яті. Воно має залишатися стабільним на певному рівні, зазвичай близько 45–50MB. Для ЗБІЛЬШЕННЯ ефективності спершу збільшуйте GC Step, потім кількість викликів. Для ЗМЕНШЕННЯ — спершу зменшуйте кількість викликів, потім GC Step. Пріоритет — більший GC Step, ніж кількість викликів, щоб зменшити накладні витрати на доступ до Lua. Значення за замовчуванням добре підходять для ванілі (можна навіть нижчі) та для Gamma.</text>
+</string>
+
+<string id="ui_mm_modded_exes_optimizations_lua_parallel_gc_debug">
+    <text>Lua Паралельний GC Debug </text>
+</string>
+
+<string id="ui_mm_modded_exes_optimizations_dltx_use_cache">
+    <text>Кеш DLTX </text>
+</string>
+<string id="ui_mm_modded_exes_optimizations_dltx_use_cache_desc">
+    <text>\n Кешує файли та секції для швидкого завантаження оброблених даних без читання з диска та парсингу DLTX при наступному завантаженні файлу. Споживає близько 50MB в Anomaly та 150MB у Gamma.</text>
+</string>
+
+<string id="ui_mm_modded_exes_optimizations_mouse_buffer_size">
+    <text>Розмір буфера вводу миші </text>
+</string>
+<string id="ui_mm_modded_exes_optimizations_keyboard_buffer_size">
+    <text>Розмір буфера вводу клавіатури </text>
+</string>
+</string_table>

@@ -1,9 +1,9 @@
 #include "stdafx.h"
 
-#include "../../xrEngine/render.h"
-#include "../../xrEngine/irenderable.h"
-#include "../../xrEngine/igame_persistent.h"
-#include "../../xrEngine/environment.h"
+#include "../../xrEngine/IRender.h"
+#include "../../xrEngine/IRenderable.h"
+#include "../../xrEngine/IGame_Persistent.h"
+#include "../../xrEngine/Environment.h"
 #include "../../xrEngine/CustomHUD.h"
 
 #include "FBasicVisual.h"
@@ -94,18 +94,23 @@ void __fastcall mapMatrix_Render(mapMatrixItems& N)
 }
 
 // ALPHA
-void __fastcall sorted_L1(mapSorted_Node* N)
+static void render_sorted_L1(mapSorted_Node* N
+#if RENDER == R_R4
+	, u32 hud_layer = 0, bool emissive = false
+#endif
+)
 {
 	VERIFY(N);
-	dxRender_Visual* V = N->val.pVisual;
+	iRender_Visual* V = N->val.pVisual;
 	VERIFY(V && V->shader._get());
 	RCache.set_Element(N->val.se);
 	RCache.set_xform_world(N->val.Matrix);
 
+	Fmatrix saved_transform, saved_projection;
 	if (N->val.fov != 0.f)
 	{
-		FTold = Device.mFullTransform;
-		FPold = Device.mProject;
+		saved_transform = Device.mFullTransform;
+		saved_projection = RCache.xforms.m_p;
 
 		Fmatrix proj;
 		proj.build_projection(deg2rad(N->val.fov), Device.fASPECT, R_VIEWPORT_NEAR, g_pGamePersistent->Environment().CurrentEnv->far_plane);
@@ -115,19 +120,49 @@ void __fastcall sorted_L1(mapSorted_Node* N)
     
 	RImplementation.apply_object(N->val.pObject);
 	RImplementation.apply_lmaterial();
+#if RENDER == R_R4
+	if (emissive)
+		RCache.set_Stencil(TRUE, D3DCMP_ALWAYS, 0x01, 0xff, CRenderTarget::StencilLightMask,
+		                   D3DSTENCILOP_KEEP, D3DSTENCILOP_REPLACE, D3DSTENCILOP_KEEP);
+	else if (hud_layer && !N->val.fov)
+		RCache.set_Stencil(TRUE, D3DCMP_ALWAYS, 0x01 | hud_layer, 0xff, 0x7f,
+		                   D3DSTENCILOP_KEEP, D3DSTENCILOP_REPLACE, D3DSTENCILOP_KEEP);
+#endif
 	V->Render(calcLOD(N->key, V->vis.sphere.R));
 
 	if (N->val.fov != 0.f)
 	{
-		Device.mFullTransform.set(FTold);
-		RCache.set_xform_project(FPold);
+		Device.mFullTransform.set(saved_transform);
+		RCache.set_xform_project(saved_projection);
 	}
 }
+
+void __fastcall sorted_L1(mapSorted_Node* N)
+{
+	render_sorted_L1(N);
+}
+
+#if RENDER == R_R4
+static void __fastcall sorted_hud(mapSorted_Node* N)
+{
+	render_sorted_L1(N, CRenderTarget::StencilHud);
+}
+
+static void __fastcall sorted_cam_attached(mapSorted_Node* N)
+{
+	render_sorted_L1(N, CRenderTarget::StencilCamAttached);
+}
+
+static void __fastcall sorted_emissive(mapSorted_Node* N)
+{
+	render_sorted_L1(N, 0, true);
+}
+#endif
 
 void __fastcall sorted_UI3D(mapSorted_Node* N)
 {
 	VERIFY(N);
-	dxRender_Visual* V = N->val.pVisual;
+	iRender_Visual* V = N->val.pVisual;
 	VERIFY(V && V->shader._get());
 	// The icon material must use the same vertex layout and bone weights as the mesh.
 	R_ASSERT(V->skinning >= -1 && V->skinning <= 4);
@@ -146,7 +181,7 @@ void __fastcall water_node_ssr(mapSorted_Node* N)
 {
 #ifdef USE_DX11
 	VERIFY(N);
-	dxRender_Visual* V = N->val.pVisual;
+	iRender_Visual* V = N->val.pVisual;
 	VERIFY(V);
 
 	RCache.set_Shader(RImplementation.Target->s_ssfx_water_ssr);
@@ -168,7 +203,7 @@ void __fastcall water_node_ssr(mapSorted_Node* N)
 void __fastcall water_node(mapSorted_Node* N)
 {
 	VERIFY(N);
-	dxRender_Visual* V = N->val.pVisual;
+	iRender_Visual* V = N->val.pVisual;
 	VERIFY(V);
 
 #ifdef USE_DX11
@@ -193,7 +228,7 @@ void __fastcall water_node(mapSorted_Node* N)
 /*void __fastcall hud_node(mapSorted_Node* N)
 {
 	VERIFY(N);
-	dxRender_Visual* V = N->val.pVisual;
+	iRender_Visual* V = N->val.pVisual;
 	VERIFY(V && V->shader._get());
 	RCache.set_xform_world(N->val.Matrix);
 
@@ -653,7 +688,13 @@ void R_dsgraph_structure::r_dsgraph_render_hud(bool NoPS)
 	rmNear();
 	if (!NoPS)
 	{
+#if RENDER == R_R4
+		if (mapHUD.size())
+			RImplementation.Target->hud_light_layers |= CRenderTarget::StencilHud;
+		mapHUD.traverseLR(sorted_hud);
+#else
 		mapHUD.traverseLR(sorted_L1);
+#endif
 		mapHUD.clear();
 
 		mapCustomFOV.traverseLR(sorted_L1);
@@ -664,7 +705,12 @@ void R_dsgraph_structure::r_dsgraph_render_hud(bool NoPS)
             Device.mFullTransform = Device.mFullTransformCamAttached;
             RCache.set_xform_project(Device.mProjectCamAttached);
 
+#if RENDER == R_R4
+            RImplementation.Target->hud_light_layers |= CRenderTarget::StencilCamAttached;
+            mapCamAttached.traverseLR(sorted_cam_attached);
+#else
             mapCamAttached.traverseLR(sorted_L1);
+#endif
             mapCamAttached.clear();
         }
 
@@ -859,12 +905,17 @@ void R_dsgraph_structure::r_dsgraph_render_ScopeSorted()  //  Redotix99: for 3D 
 void R_dsgraph_structure::r_dsgraph_render_emissive(bool clear, bool renderHUD)
 {
 #if	RENDER!=R_R1
+#if RENDER == R_R4
+	const auto render_emissive = sorted_emissive;
+#else
+	const auto render_emissive = sorted_L1;
+#endif
 	// Sorted (back to front)
-	mapEmissive.traverseLR(sorted_L1);
+	mapEmissive.traverseLR(render_emissive);
 	if (clear)
 		mapEmissive.clear();
 
-	mapCustomFOVEmissive.traverseLR(sorted_L1);
+	mapCustomFOVEmissive.traverseLR(render_emissive);
 	if (clear)
 		mapCustomFOVEmissive.clear();
 
@@ -877,13 +928,13 @@ void R_dsgraph_structure::r_dsgraph_render_emissive(bool clear, bool renderHUD)
 	// Rendering
 	rmNear();
 	// Sorted (back to front)
-	mapHUDEmissive.traverseLR(sorted_L1);
+	mapHUDEmissive.traverseLR(render_emissive);
 	
 	if (clear)
 		mapHUDEmissive.clear();
 
 	if (renderHUD)
-		mapHUDSorted.traverseRL(sorted_L1);
+		mapHUDSorted.traverseRL(render_emissive);
 
 	rmNormal();
 
@@ -963,6 +1014,7 @@ void R_dsgraph_structure::r_dsgraph_render_subspace(IRender_Sector* _sector, CFr
 	ViewBase = *_frustum;
 	View = &ViewBase;
 
+	xr_vector<std::pair<CPortal*, BOOL>> saved_dual_portals;
 	if (_precise_portals && RImplementation.rmPortals)
 	{
 		// Check if camera is too near to some portal - if so force DualRender
@@ -970,12 +1022,14 @@ void R_dsgraph_structure::r_dsgraph_render_subspace(IRender_Sector* _sector, CFr
 		box_radius.set(EPS_L * 20, EPS_L * 20, EPS_L * 20);
 		RImplementation.Sectors_xrc.box_options(CDB::OPT_FULL_TEST);
 		RImplementation.Sectors_xrc.box_query(RImplementation.rmPortals, _cop, box_radius);
+		saved_dual_portals.reserve(RImplementation.Sectors_xrc.r_count());
 		for (int K = 0; K < RImplementation.Sectors_xrc.r_count(); K++)
 		{
 			CPortal* pPortal = (CPortal*)RImplementation.Portals[RImplementation.rmPortals->get_tris()[RImplementation
 			                                                                                           .Sectors_xrc.
 			                                                                                           r_begin()[K].id].
 				dummy];
+			saved_dual_portals.emplace_back(pPortal, pPortal->bDualRender);
 			pPortal->bDualRender = TRUE;
 		}
 	}
@@ -983,11 +1037,15 @@ void R_dsgraph_structure::r_dsgraph_render_subspace(IRender_Sector* _sector, CFr
 	// Traverse sector/portal structure
 	PortalTraverser.traverse(_sector, ViewBase, _cop, mCombined, 0);
 
+	// Restore dual-render flags modified only for this subspace query
+	for (auto const& [pPortal, prev] : saved_dual_portals)
+		pPortal->bDualRender = prev;
+
 	// Determine visibility for static geometry hierrarhy
 	for (u32 s_it = 0; s_it < PortalTraverser.r_sectors.size(); s_it++)
 	{
 		CSector* sector = (CSector*)PortalTraverser.r_sectors[s_it];
-		dxRender_Visual* root = sector->root();
+		iRender_Visual* root = sector->root();
 		for (u32 v_it = 0; v_it < sector->r_frustums.size(); v_it++)
 		{
 			set_Frustum(&(sector->r_frustums[v_it]));
@@ -1022,7 +1080,7 @@ void R_dsgraph_structure::r_dsgraph_render_subspace(IRender_Sector* _sector, CFr
 
 				// renderable
 				IRenderable* renderable = spatial->dcast_Renderable();
-				if (0 == renderable) continue; // unknown, but renderable object (r1_glow???)
+				if (0 == renderable || renderable == val_pShadowIgnore) continue; // unknown, or self-shadowing light owner
 
 				renderable->renderable_Render();
 			}
@@ -1034,10 +1092,10 @@ void R_dsgraph_structure::r_dsgraph_render_subspace(IRender_Sector* _sector, CFr
 	View = 0;
 }
 
-#include "fhierrarhyvisual.h"
+#include "FHierrarhyVisual.h"
 #include "SkeletonCustom.h"
-#include "../../xrEngine/fmesh.h"
-#include "flod.h"
+#include "../../xrEngine/Fmesh.h"
+#include "FLOD.h"
 
 void R_dsgraph_structure::r_dsgraph_render_R1_box(IRender_Sector* _S, Fbox& BB, int sh)
 {
@@ -1047,7 +1105,7 @@ void R_dsgraph_structure::r_dsgraph_render_R1_box(IRender_Sector* _S, Fbox& BB, 
 
 	for (u32 test = 0; test < lstVisuals.size(); test++)
 	{
-		dxRender_Visual* V = lstVisuals[test];
+		iRender_Visual* V = lstVisuals[test];
 
 		// Visual is 100% visible - simply add it
 		xr_vector<IRenderVisual*>::iterator I, E; // it may be usefull for 'hierrarhy' visuals
@@ -1062,7 +1120,7 @@ void R_dsgraph_structure::r_dsgraph_render_R1_box(IRender_Sector* _S, Fbox& BB, 
 				E = pV->children.end();
 				for (; I != E; ++I)
 				{
-					dxRender_Visual* T = (dxRender_Visual*)*I;
+					iRender_Visual* T = (iRender_Visual*)*I;
 					if (BB.intersect(T->vis.box)) lstVisuals.push_back(T);
 				}
 			}
@@ -1077,7 +1135,7 @@ void R_dsgraph_structure::r_dsgraph_render_R1_box(IRender_Sector* _S, Fbox& BB, 
 				E = pV->children.end();
 				for (; I != E; ++I)
 				{
-					dxRender_Visual* T = (dxRender_Visual*)*I;
+					iRender_Visual* T = (iRender_Visual*)*I;
 					if (BB.intersect(T->vis.box)) lstVisuals.push_back(T);
 				}
 			}
@@ -1089,7 +1147,7 @@ void R_dsgraph_structure::r_dsgraph_render_R1_box(IRender_Sector* _S, Fbox& BB, 
 				E = pV->children.end();
 				for (; I != E; ++I)
 				{
-					dxRender_Visual* T = (dxRender_Visual*)*I;
+					iRender_Visual* T = (iRender_Visual*)*I;
 					if (BB.intersect(T->vis.box)) lstVisuals.push_back(T);
 				}
 			}
@@ -1115,7 +1173,7 @@ void R_dsgraph_structure::r_dsgraph_render_R1_box(IRender_Sector* _S, Fbox& BB, 
 void __fastcall pLandscape_0(mapLandscape_Node *N)
 {
 	VERIFY(N);
-	dxRender_Visual *V = N->val.pVisual;
+	iRender_Visual *V = N->val.pVisual;
 	VERIFY(V && V->shader._get());
 	RCache.set_Element(N->val.se, 0);
 	float LOD = calcLOD(N->val.ssa, V->vis.sphere.R);
@@ -1128,7 +1186,7 @@ void __fastcall pLandscape_0(mapLandscape_Node *N)
 void __fastcall pLandscape_1(mapLandscape_Node *N)
 {
 	VERIFY(N);
-	dxRender_Visual *V = N->val.pVisual;
+	iRender_Visual *V = N->val.pVisual;
 	VERIFY(V && V->shader._get());
 	RCache.set_Element(N->val.se, 1);
 	RImplementation.apply_lmaterial();

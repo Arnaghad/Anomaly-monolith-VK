@@ -49,3 +49,8 @@ target_include_directories(xrCDB PUBLIC
 target_compile_definitions(xrCDB PRIVATE XRCDB_EXPORTS)
 
 target_link_libraries(xrCDB PUBLIC xrCore)
+
+if(XRAY_COLLISION_USE_BULLET_BVH)
+    target_compile_definitions(xrCDB PRIVATE XRAY_COLLISION_USE_BULLET_BVH)
+    target_link_libraries(xrCDB PRIVATE xrPhysics_bullet)
+endif()

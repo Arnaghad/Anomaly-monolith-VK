@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../../xrCore/fixedmap.h"
+#include "../../xrCore/FixedMap.h"
 
 //#ifndef USE_MEMORY_MONITOR
 //#	define USE_DOUG_LEA_ALLOCATOR_FOR_RENDER
@@ -61,7 +61,7 @@
 typedef xr_allocator render_allocator;
 #endif // USE_DOUG_LEA_ALLOCATOR_FOR_RENDER
 
-class dxRender_Visual;
+class iRender_Visual;
 
 // #define	USE_RESOURCE_DEBUGGER
 
@@ -71,14 +71,14 @@ namespace R_dsgraph
 	struct _NormalItem
 	{
 		float ssa;
-		dxRender_Visual* pVisual;
+		iRender_Visual* pVisual;
 	};
 
 	struct _MatrixItem
 	{
 		float ssa;
 		IRenderable* pObject;
-		dxRender_Visual* pVisual;
+		iRender_Visual* pVisual;
 		Fmatrix Matrix; // matrix (copy)
 		Fmatrix PrevMatrix;
 		float fov;
@@ -92,7 +92,7 @@ namespace R_dsgraph
 	struct _LodItem
 	{
 		float ssa;
-		dxRender_Visual* pVisual;
+		iRender_Visual* pVisual;
 	};
 
 #ifdef USE_RESOURCE_DEBUGGER

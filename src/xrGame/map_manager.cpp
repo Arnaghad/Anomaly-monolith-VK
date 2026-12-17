@@ -1,18 +1,20 @@
 #include "pch_script.h"
 #include "map_manager.h"
 #include "alife_registry_wrappers.h"
-#include "inventoryowner.h"
-#include "level.h"
-#include "actor.h"
+#include "InventoryOwner.h"
+#include "Level.h"
+#include "Actor.h"
 #include "relation_registry.h"
 #include "GameObject.h"
 #include "map_location.h"
-#include "GameTaskManager.h"
+#include "GametaskManager.h"
 #include "xrServer.h"
 #include "game_object_space.h"
 #include "script_callback_ex.h"
 #include "ai_space.h"
 #include "script_engine.h"
+
+SLocationKey::~SLocationKey() = default;
 
 struct FindLocationBySpotID
 {

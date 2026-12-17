@@ -1,11 +1,14 @@
 // xrCDB.cpp : Defines the entry point for the DLL application.
 //
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #pragma hdrstop
 
 #include "xrCDB.h"
 #include "profiler.h"
+#ifdef XRAY_COLLISION_USE_BULLET_BVH
+#include "../xrPhysics/bullet/bullet_cdb_bvh.h"
+#endif
 
 #ifdef USE_ARENA_ALLOCATOR
 static const u32	s_arena_size = (128+16)*1024*1024;
@@ -45,17 +48,22 @@ MODEL::MODEL()
 #endif // PROFILE_CRITICAL_SECTIONS
 {
 	tree = 0;
+	bullet_bvh = nullptr;
 	tris = 0;
 	tris_count = 0;
 	verts = 0;
 	verts_count = 0;
-	status = S_INIT;
+	status.store(S_INIT, std::memory_order_release);
 }
 
 MODEL::~MODEL()
 {
 	syncronize(); // maybe model still in building
-	status = S_INIT;
+	status.store(S_INIT, std::memory_order_release);
+#ifdef XRAY_COLLISION_USE_BULLET_BVH
+	delete bullet_bvh;
+	bullet_bvh = nullptr;
+#endif
 	CDELETE(tree);
 	CFREE(tris);
 	tris_count = 0;
@@ -83,14 +91,14 @@ void MODEL::build_thread(void* params)
 	BTHREAD_params P = *((BTHREAD_params*)params);
 	P.M->cs.Enter();
 	P.M->build_internal(P.V, P.Vcnt, P.T, P.Tcnt, P.BC, P.BCP);
-	P.M->status = S_READY;
+	P.M->status.store(S_READY, std::memory_order_release);
 	P.M->cs.Leave();
 	//Msg						("* xrCDB: cform build completed, memory usage: %d K",P.M->memory()/1024);
 }
 
 void MODEL::build(Fvector* V, int Vcnt, TRI* T, int Tcnt, build_callback* bc, void* bcp)
 {
-	R_ASSERT(S_INIT == status);
+	R_ASSERT(S_INIT == status.load(std::memory_order_acquire));
 	R_ASSERT((Vcnt>=4)&&(Tcnt>=2));
 
 	_initialize_cpu_thread();
@@ -100,16 +108,14 @@ void MODEL::build(Fvector* V, int Vcnt, TRI* T, int Tcnt, build_callback* bc, vo
 	if (!strstr(Core.Params, "-mt_cdb"))
 	{
 		build_internal(V, Vcnt, T, Tcnt, bc, bcp);
-		status = S_READY;
+		status.store(S_READY, std::memory_order_release);
 	}
 	else
 	{
 		BTHREAD_params P = {this, V, Vcnt, T, Tcnt, bc, bcp};
 		thread_spawn(build_thread, "CDB-construction", 0, &P);
-		while (S_INIT == status)
+		while (S_INIT == status.load(std::memory_order_acquire))
 		{
-			if (status != S_INIT)
-				break;
 			Sleep(5);
 		}
 	}
@@ -134,14 +140,40 @@ void MODEL::build_internal(Fvector* V, int Vcnt, TRI* T, int Tcnt, build_callbac
 	if (bc) bc(verts, Vcnt, tris, Tcnt, bcp);
 
 	// Release data pointers
-	status = S_BUILD;
+	status.store(S_BUILD, std::memory_order_release);
 
+#ifdef XRAY_COLLISION_USE_BULLET_BVH
+	static_assert(sizeof(Fvector) == sizeof(xray::physics::bullet::Vec3), "Fvector/Vec3 layout mismatch");
+	static_assert(sizeof(TRI) == sizeof(xray::physics::bullet::CdbTri), "CDB::TRI/CdbTri layout mismatch");
+
+	bullet_bvh = new xray::physics::bullet::BulletCdbBvh();
+	if (!bullet_bvh->build_non_owning(
+			reinterpret_cast<const xray::physics::bullet::Vec3*>(verts),
+			static_cast<uint32_t>(verts_count),
+			reinterpret_cast<const xray::physics::bullet::CdbTri*>(tris),
+			static_cast<uint32_t>(tris_count)))
+	{
+		delete bullet_bvh;
+		bullet_bvh = nullptr;
+		CFREE(verts);
+		verts = nullptr;
+		verts_count = 0;
+		CFREE(tris);
+		tris = nullptr;
+		tris_count = 0;
+	}
+	return;
+#else
 	// Allocate temporary "OPCODE" tris + convert tris to 'pointer' form
 	u32* temp_tris = CALLOC(u32, tris_count*3);
 	if (0 == temp_tris)
 	{
 		CFREE(verts);
+		verts = nullptr;
+		verts_count = 0;
 		CFREE(tris);
+		tris = nullptr;
+		tris_count = 0;
 		return;
 	}
 	u32* temp_ptr = temp_tris;
@@ -167,7 +199,11 @@ void MODEL::build_internal(Fvector* V, int Vcnt, TRI* T, int Tcnt, build_callbac
 	if (!tree->Build(OPCC))
 	{
 		CFREE(verts);
+		verts = nullptr;
+		verts_count = 0;
 		CFREE(tris);
+		tris = nullptr;
+		tris_count = 0;
 		CFREE(temp_tris);
 		return;
 	};
@@ -175,18 +211,24 @@ void MODEL::build_internal(Fvector* V, int Vcnt, TRI* T, int Tcnt, build_callbac
 	// Free temporary tris
 	CFREE(temp_tris);
 	return;
+#endif
 }
 
 u32 MODEL::memory()
 {
-	if (S_BUILD == status)
+	if (S_BUILD == status.load(std::memory_order_acquire))
 	{
 		Msg("! xrCDB: model still isn't ready");
 		return 0;
 	}
 	u32 V = verts_count * sizeof(Fvector);
 	u32 T = tris_count * sizeof(TRI);
+#ifdef XRAY_COLLISION_USE_BULLET_BVH
+	const u32 bvh_bytes = bullet_bvh ? static_cast<u32>(bullet_bvh->memory_bytes()) : 0u;
+	return bvh_bytes + V + T + sizeof(*this);
+#else
 	return tree->GetUsedBytes() + V + T + sizeof(*this) + sizeof(*tree);
+#endif
 }
 
 // This is the constructor of a class that has been exported.

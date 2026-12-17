@@ -1,8 +1,14 @@
 #include "stdafx.h"
 #pragma hdrstop
 
+#include <chrono>
+#ifdef _WIN32
 #include <process.h>
+#endif
+#include "pal/clock.h"
+#include "pal/sync.h"
 
+#ifdef _WIN32
 // mmsystem.h
 #define MMNOSOUND
 #define MMNOMIDI
@@ -10,6 +16,7 @@
 #define MMNOMIXER
 #define MMNOJOY
 #include <mmsystem.h>
+#endif
 
 #include "profiler.h"
 
@@ -146,6 +153,9 @@ void initialize()
 
 namespace CPU
 {
+	using MonotonicClock = std::chrono::steady_clock;
+	using MonotonicTicks = std::chrono::nanoseconds;
+
 	XRCORE_API u64 clk_per_second;
 	XRCORE_API u64 clk_per_milisec;
 	XRCORE_API u64 clk_per_microsec;
@@ -161,10 +171,8 @@ namespace CPU
 
 	XRCORE_API u64 QPC()
 	{
-		u64 _dest;
-		QueryPerformanceCounter((PLARGE_INTEGER)&_dest);
 		qpc_counter++;
-		return _dest;
+		return xray::pal::monotonic_now_ns();
 	}
 
 #ifdef M_BORLAND
@@ -183,9 +191,8 @@ void Detect()
 		abort();
 	}
 
-	// 2. Use QueryPerformanceFrequency as the stable frequency reference
-	// QPC is constant even if the CPU frequency boosts or throttles.
-	QueryPerformanceFrequency((PLARGE_INTEGER)&qpc_freq);
+	// 2. CPU::QPC returns monotonic nanoseconds regardless of the native clock frequency.
+	qpc_freq = xray::pal::monotonic_frequency_hz();
 
 	// 3. Detect clk_per_second (RDTSC Frequency)
 	// We time this for 100ms instead of 1000ms to avoid long startup hangs
@@ -352,6 +359,9 @@ struct THREAD_NAME
 
 void thread_name(const char* name)
 {
+#ifndef _WIN32
+	xray::pal::set_current_thread_name(name);
+#else
 	THREAD_NAME tn;
 	tn.dwType = 0x1000;
 	tn.szName = name;
@@ -372,6 +382,7 @@ void thread_name(const char* name)
 		// (unhandled without SEH on MinGW otherwise).
 		(void)tn;
 	}
+#endif
 #endif
 }
 #pragma pack(pop)

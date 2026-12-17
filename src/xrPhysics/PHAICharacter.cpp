@@ -5,10 +5,10 @@
 #include "Physics.h"
 #include "ExtendedGeom.h"
 #include "../xrEngine/cl_intersect.h"
-#include "tri-colliderKNoOPC\__aabb_tri.h"
+#include "tri-colliderknoopc/__aabb_tri.h"
 
-#include "phaicharacter.h"
-#include "../xrengine/device.h"
+#include "PHAICharacter.h"
+#include "../xrEngine/device.h"
 
 #ifdef DEBUG
 //#	include "../xrEngine/StatGraph.h"
@@ -198,6 +198,25 @@ void CPHAICharacter::InitContact(dContact* c, bool& do_collide, u16 material_idx
 	{
 		b_on_object = true;
 		b_valide_wall_contact = false;
+		// Add a gentle horizontal right-hand slide bias on character-vs-character contacts
+		// so head-on encounters in narrow corridors slip past smoothly instead of deadlocking.
+		if (do_collide)
+		{
+			c->surface.mu = 0.00f;
+			const dReal nx = c->geom.normal[0];
+			const dReal nz = c->geom.normal[2];
+			const dReal horiz_len2 = nx * nx + nz * nz;
+			if (horiz_len2 > dReal(0.25))
+			{
+				constexpr dReal kSlideBias = dReal(0.30);
+				const dReal bx = nx - nz * kSlideBias;
+				const dReal bz = nz + nx * kSlideBias;
+				const dReal inv_len = dReal(1.0) / _sqrt(bx * bx + c->geom.normal[1] * c->geom.normal[1] + bz * bz);
+				c->geom.normal[0] = bx * inv_len;
+				c->geom.normal[1] *= inv_len;
+				c->geom.normal[2] = bz * inv_len;
+			}
+		}
 	}
 #ifdef DEBUG
 	if(debug_output().ph_dbg_draw_mask().test(phDbgNeverUseAiPhMove))do_collide=false;

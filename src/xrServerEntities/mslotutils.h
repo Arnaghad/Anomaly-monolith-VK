@@ -103,6 +103,7 @@ public:
 	};
 };
 
+#ifdef _WIN32
 inline HANDLE CreateMailSlotByName(LPSTR slotName)
 {
 	HANDLE hSlot = CreateMailslot(slotName,
@@ -208,3 +209,9 @@ inline BOOL CheckMailslotMessage(HANDLE hSlot, CMailSlotMsg& msg)
 	CloseHandle(hEvent);
 	return fResult;
 }
+#else
+inline HANDLE CreateMailSlotByName(LPSTR) { return INVALID_HANDLE_VALUE; }
+inline BOOL CheckExisting(LPSTR) { return FALSE; }
+inline BOOL SendMailslotMessage(LPSTR, CMailSlotMsg&) { return FALSE; }
+inline BOOL CheckMailslotMessage(HANDLE, CMailSlotMsg&) { return FALSE; }
+#endif

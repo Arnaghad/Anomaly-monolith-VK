@@ -2,6 +2,9 @@
 #define RenderDeviceRender_included
 #pragma once
 
+#include "../../xrCore/pal/platform.h"
+#include "../../xrCore/pal/platform_surface.h"
+
 class IRenderDeviceRender
 {
 public:
@@ -26,11 +29,11 @@ public:
 	virtual void OnDeviceDestroy(BOOL bKeepTextures) = 0;
 	virtual void ValidateHW() = 0;
 	virtual void DestroyHW() = 0;
-	virtual void Reset(HWND hWnd, u32& dwWidth, u32& dwHeight, float& fWidth_2, float& fHeight_2) = 0;
+	virtual void Reset(const xray::pal::native_surface_handle& surface, u32& dwWidth, u32& dwHeight, float& fWidth_2, float& fHeight_2) = 0;
 	//	Init
 	virtual void SetupStates() = 0;
 	virtual void OnDeviceCreate(LPCSTR shName) = 0;
-	virtual void Create(HWND hWnd, u32& dwWidth, u32& dwHeight, float& fWidth_2, float& fHeight_2, bool) = 0;
+	virtual void Create(const xray::pal::native_surface_handle& surface, u32& dwWidth, u32& dwHeight, float& fWidth_2, float& fHeight_2, bool) = 0;
 	virtual void SetupGPU(BOOL bForceGPU_SW, BOOL bForceGPU_NonPure, BOOL bForceGPU_REF) = 0;
 	//	Overdraw
 	virtual void overdrawBegin() = 0;
@@ -61,7 +64,30 @@ public:
 	virtual void SetCacheXform_prev(Fmatrix& mView, Fmatrix& mProject) = 0;
 	virtual void OnAssetsChanged() = 0;
 
-	virtual bool SwitchOutputMonitor(HMONITOR hTargetMon, HWND hWnd, u32 g_screenmode, u32& vidModeW, u32& vidModeH) { return false; }
+	virtual bool SwitchOutputMonitor(u64 targetMonitorHandle, const xray::pal::native_surface_handle& surface, u32 g_screenmode, u32& vidModeW, u32& vidModeH) { return false; }
+
+#if XRAY_PLATFORM_WINDOWS
+	inline void Reset(HWND hWnd, u32& dwWidth, u32& dwHeight, float& fWidth_2, float& fHeight_2)
+	{
+		Reset(xray::pal::native_surface_handle::from_win32_hwnd(hWnd), dwWidth, dwHeight, fWidth_2, fHeight_2);
+	}
+
+	inline void Create(HWND hWnd, u32& dwWidth, u32& dwHeight, float& fWidth_2, float& fHeight_2, bool move_window)
+	{
+		Create(xray::pal::native_surface_handle::from_win32_hwnd(hWnd), dwWidth, dwHeight, fWidth_2, fHeight_2, move_window);
+	}
+
+	inline bool SwitchOutputMonitor(HMONITOR hTargetMon, HWND hWnd, u32 g_screenmode, u32& vidModeW, u32& vidModeH)
+	{
+		return SwitchOutputMonitor(
+			static_cast<u64>(reinterpret_cast<std::uintptr_t>(hTargetMon)),
+			xray::pal::native_surface_handle::from_win32_hwnd(hWnd),
+			g_screenmode,
+			vidModeW,
+			vidModeH
+		);
+	}
+#endif
 };
 
 #endif	//	RenderDeviceRender_included

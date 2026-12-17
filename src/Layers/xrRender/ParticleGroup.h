@@ -2,7 +2,7 @@
 #ifndef ParticleGroupH
 #define ParticleGroupH
 
-#include "../xrRender/dxParticleCustom.h"
+#include "../xrRender/iParticleCustom.h"
 
 namespace PS
 {
@@ -75,24 +75,24 @@ namespace PS
 #endif
 	};
 
-	class ECORE_API CParticleGroup : public dxParticleCustom
+	class ECORE_API CParticleGroup : public iParticleCustom
 	{
 		const CPGDef* m_Def;
 		float m_CurrentTime;
 		Fvector m_InitialPosition;
 	public:
-		DEFINE_VECTOR(dxRender_Visual*, VisualVec, VisualVecIt);
+		DEFINE_VECTOR(iRender_Visual*, VisualVec, VisualVecIt);
 
 		struct SItem
 		{
-			dxRender_Visual* _effect;
+			iRender_Visual* _effect;
 			VisualVec _children_related;
 			VisualVec _children_free;
 		public:
-			void Set(dxRender_Visual* e);
+			void Set(iRender_Visual* e);
 			void Clear();
 
-			IC u32 GetVisuals(xr_vector<dxRender_Visual*>& visuals)
+			IC u32 GetVisuals(xr_vector<iRender_Visual*>& visuals)
 			{
 				visuals.reserve(_children_related.size() + _children_free.size() + 1);
 				if (_effect) visuals.push_back(_effect);
@@ -132,7 +132,7 @@ namespace PS
 		virtual ~CParticleGroup();
 		virtual void OnFrame(u32 dt);
 
-		virtual void Copy(dxRender_Visual* pFrom)
+		virtual void Copy(iRender_Visual* pFrom)
 		{
 			FATAL("Can't duplicate particle system - NOT IMPLEMENTED");
 		}

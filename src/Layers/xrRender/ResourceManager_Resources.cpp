@@ -5,14 +5,14 @@
 #include <d3dx9.h>
 #ifndef _EDITOR
 #pragma comment( lib, "d3dx9.lib"		)
-#include "../../xrEngine/render.h"
+#include "../../xrEngine/IRender.h"
 #endif
 #pragma warning(default:4995)
 
 #include "ResourceManager.h"
 #include "tss.h"
-#include "blenders\blender.h"
-#include "blenders\blender_recorder.h"
+#include "blenders/Blender.h"
+#include "blenders/Blender_Recorder.h"
 
 void fix_texture_name(LPSTR fn);
 
@@ -35,8 +35,8 @@ void simplify_texture(string_path& fn)
 template <class T>
 BOOL reclaim(xr_vector<T*>& vec, const T* ptr)
 {
-	xr_vector<T*>::iterator it = vec.begin();
-	xr_vector<T*>::iterator end = vec.end();
+	typename xr_vector<T*>::iterator it = vec.begin();
+	typename xr_vector<T*>::iterator end = vec.end();
 	for (; it != end; it++)
 		if (*it == ptr)
 		{

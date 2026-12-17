@@ -1,7 +1,10 @@
-#include "stdafx.h"
+#include "StdAfx.h"
 #pragma hdrstop
 
 #include "xrCDB.h"
+#ifdef XRAY_COLLISION_USE_BULLET_BVH
+#include "../xrPhysics/bullet/bullet_cdb_bvh.h"
+#endif
 
 using namespace CDB;
 using namespace Opcode;
@@ -241,11 +244,35 @@ public:
 void COLLIDER::box_query(const MODEL* m_def, const Fvector& b_center, const Fvector& b_dim)
 {
 	m_def->syncronize();
+	r_clear();
+
+#ifdef XRAY_COLLISION_USE_BULLET_BVH
+	if (!m_def->bullet_bvh) return;
+	uint32_t opts = 0;
+	if (box_mode & OPT_ONLYFIRST) opts |= xray::physics::bullet::kCdbOptOnlyFirst;
+	if (box_mode & OPT_FULL_TEST) opts |= xray::physics::bullet::kCdbOptFullTest;
+
+	std::vector<xray::physics::bullet::CdbHitResult> hits;
+	m_def->bullet_bvh->box_query(
+		{b_center.x, b_center.y, b_center.z},
+		{b_dim.x, b_dim.y, b_dim.z},
+		opts,
+		hits);
+	for (const auto& h : hits)
+	{
+		RESULT& R = r_add();
+		R.id = h.id;
+		R.verts[0].set(h.verts[0].x, h.verts[0].y, h.verts[0].z);
+		R.verts[1].set(h.verts[1].x, h.verts[1].y, h.verts[1].z);
+		R.verts[2].set(h.verts[2].x, h.verts[2].y, h.verts[2].z);
+		R.dummy = h.dummy;
+	}
+	return;
+#endif
 
 	// Get nodes
 	const AABBNoLeafTree* T = (const AABBNoLeafTree*)m_def->tree->GetTree();
 	const AABBNoLeafNode* N = T->GetNodes();
-	r_clear();
 
 	// Binary dispatcher
 	if (box_mode & OPT_FULL_TEST)

@@ -7,11 +7,11 @@
 #pragma warning(pop)
 
 #include "ResourceManager.h"
-#include "blenders\Blender_Recorder.h"
-#include "blenders\Blender.h"
+#include "blenders/Blender_Recorder.h"
+#include "blenders/Blender.h"
 
-#include "../../xrEngine/igame_persistent.h"
-#include "../../xrEngine/environment.h"
+#include "../../xrEngine/IGame_Persistent.h"
+#include "../../xrEngine/Environment.h"
 #include "../../xrEngine/shader_bus.h"
 
 #include "dxRenderDeviceRender.h"
@@ -752,7 +752,11 @@ static class cl_near_far_plane : public R_constant_setup
 
 	virtual void setup(R_constant* C)
 	{
-		float nearPlane = float(VIEWPORT_NEAR);
+		float nearPlane = (std::abs(Device.mProject._33) > 1e-4f)
+			? (-Device.mProject._43 / Device.mProject._33)
+			: float(VIEWPORT_NEAR);
+		if (!_valid(nearPlane) || nearPlane <= 1e-3f)
+			nearPlane = float(VIEWPORT_NEAR);
 		float farPlane = g_pGamePersistent->Environment().CurrentEnv->far_plane;
 		result.set(nearPlane, farPlane, 0, 0);
 		RCache.set_c(C, result);

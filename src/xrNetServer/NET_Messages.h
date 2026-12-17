@@ -1,6 +1,13 @@
 #pragma once
 #pragma pack(push,1)
 
+#ifndef _WIN32
+inline constexpr u32 DPNSEND_NOCOMPLETE = 0x0002;
+inline constexpr u32 DPNSEND_GUARANTEED = 0x0008;
+inline constexpr u32 DPNSEND_NONSEQUENTIAL = 0x0010;
+inline constexpr u32 DPNSEND_PRIORITY_HIGH = 0x0080;
+#endif
+
 #define	DPNSEND_IMMEDIATELLY				0x0100
 
 IC u32 net_flags(BOOL bReliable = FALSE, BOOL bSequental = TRUE, BOOL bHighPriority = FALSE,

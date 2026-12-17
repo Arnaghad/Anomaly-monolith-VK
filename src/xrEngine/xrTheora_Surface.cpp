@@ -1,6 +1,6 @@
 #include "stdafx.h"
-#include "xrtheora_surface.h"
-#include "xrtheora_stream.h"
+#include "xrTheora_Surface.h"
+#include "xrTheora_Stream.h"
 
 CTheoraSurface::CTheoraSurface()
 {
@@ -179,7 +179,32 @@ u32 CTheoraSurface::Height(bool bRealSize)
 		return btwPow2_Ceil((u32)m_rgb->t_info.frame_height);;
 }
 
-void CTheoraSurface::DecompressFrame(u32* data, u32 _width, int& _pos)
+void CTheoraSurface::DecompressFrame(u32* data, u32 row_padding, int& count)
+{
+	DecompressFrameImpl(data, row_padding, count, bShaderYUV2RGB);
+}
+
+void CTheoraSurface::DecompressFrameRGBA(u32* data, u32 row_pitch_pixels)
+{
+	const u32 width = Width(true);
+	VERIFY(row_pitch_pixels >= width);
+	if (row_pitch_pixels < width)
+		return;
+	int count = 0;
+	DecompressFrameImpl(data, row_pitch_pixels - width, count, false);
+	const u32 height = Height(true);
+	for (u32 row = 0; row < height; ++row)
+	{
+		auto* pixels = data + size_t(row) * row_pitch_pixels;
+		for (u32 col = 0; col < width; ++col)
+		{
+			const u32 argb = pixels[col];
+			pixels[col] = color_rgba(color_get_B(argb), color_get_G(argb), color_get_R(argb), color_get_A(argb));
+		}
+	}
+}
+
+void CTheoraSurface::DecompressFrameImpl(u32* data, u32 _width, int& _pos, bool shader_yuv)
 {
 	VERIFY(m_rgb);
 	yuv_buffer* yuv_rgb = m_rgb->CurrentFrame();
@@ -200,7 +225,7 @@ void CTheoraSurface::DecompressFrame(u32* data, u32 _width, int& _pos)
 
 		u32 pos = 0;
 
-		if (!bShaderYUV2RGB)
+		if (!shader_yuv)
 		{
 			for (u32 h = 0; h < height; ++h)
 			{
@@ -276,15 +301,14 @@ void CTheoraSurface::DecompressFrame(u32* data, u32 _width, int& _pos)
 	if (yuv_alpha)
 	{
 		yuv_buffer& yuv = *yuv_alpha;
-		u32 pos = 0;
 		for (u32 h = 0; h < height; ++h)
 		{
-			u8* Y = yuv.y + yuv.y_stride * h;
+			const u8* Y = yuv.y + yuv.y_stride * h;
+			auto* pixels = data + size_t(h) * (width + _width);
 			for (u32 w = 0; w < width; ++w)
 			{
-				u8 y = Y[w];
-				u32& clr = data[++pos];
-				clr = subst_alpha(clr, iFloor(float((y - 16)) / K));
+				const int alpha = clampr(iFloor(float(Y[w] - 16) / K), 0, 255);
+				pixels[w] = subst_alpha(pixels[w], u32(alpha));
 			}
 		}
 	}

@@ -1,11 +1,16 @@
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "xr_area.h"
-#include "ispatial.h"
+#include "ISpatial.h"
 #include "../xrEngine/ICollidable.h"
-#include "../xrengine/xr_collide_form.h"
-#include "../xrengine/xr_object.h"
-#include "../xrengine/cl_intersect.h"
+#include "../xrEngine/xr_collide_form.h"
+#include "../xrEngine/xr_object.h"
+#include "../xrEngine/cl_intersect.h"
+#ifdef _WIN32
 #include "d3d9types.h"
+#endif
+#ifndef D3DCOLOR_XRGB
+#define D3DCOLOR_XRGB(r, g, b) ((u32)((0xffu << 24) | (((u32)(r) & 0xffu) << 16) | (((u32)(g) & 0xffu) << 8) | ((u32)(b) & 0xffu)))
+#endif
 //#include "igame_level.h"
 //#include "x_ray.h"
 //#include "GameFont.h"

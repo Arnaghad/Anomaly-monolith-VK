@@ -1,6 +1,6 @@
 #include "stdafx.h"
 #include "ip_filter.h"
-#include "..\xrCore\xr_ini.h"
+#include "../xrCore/xr_ini.h"
 
 ip_filter::ip_filter()
 {
@@ -80,7 +80,7 @@ u32 ip_filter::load()
 			(parse_data[1] > 255) ||
 			(parse_data[2] > 255) ||
 			(parse_data[3] > 255) ||
-			(parse_data[4] == 0))
+			(parse_data[4] == 0 || parse_data[4] > 32))
 		{
 			VERIFY2(0, make_string("! ERROR: bad subnet: %s", address).c_str());
 			xr_delete(tmp_item);

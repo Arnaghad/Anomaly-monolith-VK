@@ -2,13 +2,13 @@
 #define dxRenderFactory_included
 #pragma once
 
-#include "..\..\Include\xrRender\RenderFactory.h"
+#include "../../Include/xrRender/RenderFactory.h"
 
 #define RENDER_FACTORY_DECLARE(Class) \
-	/*virtual*/ I##Class* Create##Class(); \
-	/*virtual*/ void Destroy##Class(I##Class *pObject);
+	virtual I##Class* Create##Class() override; \
+	virtual void Destroy##Class(I##Class *pObject) override;
 
-class dxRenderFactory /* : public IRenderFactory */
+class dxRenderFactory : public IRenderFactory
 {
 public:
 #ifndef _EDITOR

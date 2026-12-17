@@ -1,21 +1,21 @@
-#include "stdafx.h"
-#include "../xrEngine/xr_ioconsole.h"
-#include "customzone.h"
-#include "hit.h"
+#include "StdAfx.h"
+#include "../xrEngine/XR_IOConsole.h"
+#include "CustomZone.h"
+#include "Hit.h"
 #include "PHDestroyable.h"
-#include "actor.h"
+#include "Actor.h"
 #include "ParticlesObject.h"
-#include "xrserver_objects_alife_monsters.h"
+#include "xrServer_Objects_ALife_Monsters.h"
 #include "../xrEngine/LightAnimLibrary.h"
-#include "level.h"
+#include "Level.h"
 #include "game_cl_base.h"
-#include "../xrEngine/igame_persistent.h"
-#include "../xrengine/xr_collide_form.h"
-#include "artefact.h"
+#include "../xrEngine/IGame_Persistent.h"
+#include "../xrEngine/xr_collide_form.h"
+#include "Artefact.h"
 #include "ai_object_location.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "zone_effector.h"
-#include "breakableobject.h"
+#include "BreakableObject.h"
 #include "GamePersistent.h"
 #include "script_game_object.h"
 
@@ -36,6 +36,9 @@ CCustomZone::CCustomZone(void)
 	m_pIdleParticles = NULL;
 	m_pLight = NULL;
 	m_pIdleLight = NULL;
+	m_IdleLightColor.set(0.f, 0.f, 0.f, 1.f);
+	m_bIdleLightColorValid = false;
+	m_dwIdleLightLastFrame = u32(-1);
 	m_pIdleLAnim = NULL;
 	m_pBlowLAnim = NULL;
 
@@ -534,7 +537,8 @@ void CCustomZone::UpdateWorkload(u32 dt)
 		return;
 	};
 
-	UpdateIdleLight();
+	if (!HasExternalIdleLightScale())
+		UpdateIdleLight(dt);
 
 	switch (m_eZoneState)
 	{
@@ -829,12 +833,39 @@ void CCustomZone::StopIdleParticles(bool bIdleLight)
 }
 
 
+Fcolor CCustomZone::SampleIdleLightColor() const
+{
+	Fcolor fclr;
+	if (!m_pIdleLAnim)
+	{
+		fclr.set(1.f, 1.f, 1.f, 1.f);
+		return fclr;
+	}
+	int frame = 0;
+	float const phase = float(ID() % 97) * 0.137f;
+	u32 const clr = m_pIdleLAnim->CalculateBGR(Device.fTimeGlobal + phase, frame); // возвращает в формате BGR
+	fclr.set((float)color_get_B(clr) / 255.f, (float)color_get_G(clr) / 255.f, (float)color_get_R(clr) / 255.f, 1.f);
+	return fclr;
+}
+
 void CCustomZone::StartIdleLight()
 {
 	if (!m_zone_flags.test(eFastMode)) return;
 	if (m_pIdleLight)
 	{
-		m_pIdleLight->set_range(m_fIdleLightRange);
+		bool const was_active = m_pIdleLight->get_active();
+		if (!was_active)
+		{
+			m_pIdleLight->set_range(m_fIdleLightRange);
+			m_bIdleLightColorValid = false;
+			m_dwIdleLightLastFrame = u32(-1);
+			if (m_pIdleLAnim)
+			{
+				m_IdleLightColor = SampleIdleLightColor();
+				m_bIdleLightColorValid = true;
+				m_pIdleLight->set_color(m_IdleLightColor);
+			}
+		}
 		Fvector pos = Position();
 		pos.y += m_fIdleLightHeight;
 		m_pIdleLight->set_position(pos);
@@ -844,26 +875,48 @@ void CCustomZone::StartIdleLight()
 
 void CCustomZone::StopIdleLight()
 {
+	m_bIdleLightColorValid = false;
+	m_dwIdleLightLastFrame = u32(-1);
 	if (m_pIdleLight)
 		m_pIdleLight->set_active(false);
 }
 
-void CCustomZone::UpdateIdleLight()
+void CCustomZone::UpdateIdleLight(u32 dt, float scale)
 {
 	if (!m_zone_flags.test(eFastMode)) return;
 	if (!m_pIdleLight || !m_pIdleLight->get_active())
 		return;
 
-
 	VERIFY(m_pIdleLAnim);
 
-	int frame = 0;
-	u32 clr = m_pIdleLAnim->CalculateBGR(Device.fTimeGlobal, frame); // возвращает в формате BGR
-	Fcolor fclr;
-	fclr.set((float)color_get_B(clr) / 255.f, (float)color_get_G(clr) / 255.f, (float)color_get_R(clr) / 255.f, 1.f);
+	if (m_dwIdleLightLastFrame != Device.dwFrame)
+	{
+		Fcolor const target = SampleIdleLightColor();
+		if (!m_bIdleLightColorValid)
+		{
+			m_IdleLightColor = target;
+			m_bIdleLightColorValid = true;
+		}
+		else
+		{
+			float const dt_sec = _min(float(dt) * 0.001f, 0.25f);
+			if (dt_sec > 0.f)
+			{
+				float const alpha = 1.f - expf(-dt_sec * GetIdleLightSmoothRate());
+				m_IdleLightColor.lerp(m_IdleLightColor, target, alpha);
+			}
+		}
+		m_dwIdleLightLastFrame = Device.dwFrame;
+	}
 
-	float range = m_fIdleLightRange + 0.25f * ::Random.randF(-1.f, 1.f);
-	m_pIdleLight->set_range(range);
+	float const clamped_scale = _max(scale, 0.f);
+	Fcolor fclr;
+	fclr.set(m_IdleLightColor.r * clamped_scale,
+	         m_IdleLightColor.g * clamped_scale,
+	         m_IdleLightColor.b * clamped_scale,
+	         1.f);
+
+	m_pIdleLight->set_range(m_fIdleLightRange * clamped_scale);
 	m_pIdleLight->set_color(fclr);
 
 	Fvector pos = Position();
@@ -915,7 +968,7 @@ void CCustomZone::PlayHitParticles(CGameObject* pObject)
 	}
 }
 
-#include "bolt.h"
+#include "Bolt.h"
 
 void CCustomZone::PlayEntranceParticles(CGameObject* pObject)
 {

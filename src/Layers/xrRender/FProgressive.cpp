@@ -5,7 +5,7 @@
 #include "stdafx.h"
 #pragma hdrstop
 
-#include "../../xrEngine/fmesh.h"
+#include "../../xrEngine/Fmesh.h"
 #include "FProgressive.h"
 
 //////////////////////////////////////////////////////////////////////
@@ -70,6 +70,7 @@ void FProgressive::Load(const char* N, IReader* data, u32 dwFlags)
 
 void FProgressive::Render(float LOD)
 {
+#ifndef XRAY_NATIVE_R5
 #if RENDER!=R_R1
 	if (m_fast && RImplementation.phase == CRender::PHASE_SMAP)
 	{
@@ -109,11 +110,12 @@ void FProgressive::Render(float LOD)
 	RCache.Render(D3DPT_TRIANGLELIST, vBase, 0, SW.num_verts, iBase + SW.offset, SW.num_tris);
 	RCache.stat.r.s_static.add(SW.num_verts);
 #endif
+#endif
 }
 
 #define PCOPY(a)	a = pFrom->a
 
-void FProgressive::Copy(dxRender_Visual* pSrc)
+void FProgressive::Copy(iRender_Visual* pSrc)
 {
 	Fvisual::Copy(pSrc);
 	FProgressive* pFrom = (FProgressive *)pSrc;

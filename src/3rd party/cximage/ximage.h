@@ -641,7 +641,9 @@ public:
 	bool SelectionIsInside(long x, long y);
 	bool SelectionIsValid();
 	void SelectionGetBox(RECT& r);
+#if CXIMAGE_SUPPORT_WINDOWS
 	bool SelectionToHRGN(HRGN& region);
+#endif
 	bool SelectionSplit(CxImage *dest);
 	BYTE SelectionGet(const long x,const long y);
 	bool SelectionSet(CxImage &from);
@@ -703,8 +705,10 @@ public:
 	CxImage* GetLayer(long position);
 	CxImage* GetParent() const;
 	long GetNumLayers() const;
+#if CXIMAGE_SUPPORT_WINDOWS
 	long LayerDrawAll(HDC hdc, long x=0, long y=0, long cx = -1, long cy = -1, RECT* pClipRect = 0, bool bSmooth = false);
 	long LayerDrawAll(HDC hdc, const RECT& rect, RECT* pClipRect=NULL, bool bSmooth = false);
+#endif
 //@}
 #endif //CXIMAGE_SUPPORT_LAYERS
 

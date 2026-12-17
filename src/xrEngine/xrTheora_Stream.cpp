@@ -1,5 +1,5 @@
 #include "stdafx.h"
-#include "xrtheora_stream.h"
+#include "xrTheora_Stream.h"
 
 #ifdef _EDITOR
 //# pragma comment(lib, "x:\\oggB.lib")
@@ -180,7 +180,8 @@ BOOL CTheoraStream::Decode(u32 in_tm_play)
 	VERIFY(in_tm_play < tm_total);
 	ogg_int64_t t_frame;
 	t_frame = iFloor(in_tm_play * fpms);
-	ogg_int64_t k_frame = t_frame - t_frame % key_rate;
+	// Short streams can have only the initial keyframe.
+	ogg_int64_t k_frame = key_rate ? t_frame - t_frame % key_rate : 0;
 
 	if (d_frame < t_frame)
 	{

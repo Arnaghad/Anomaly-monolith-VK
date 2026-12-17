@@ -2,9 +2,9 @@
 // 
 //////////////////////////////////////////////////////////////////////
 
-#include "stdafx.h"
-#include <dinput.h>
-#include "uieditbox.h"
+#include "StdAfx.h"
+#include <xr_input_keys.h>
+#include "UIEditBox.h"
 #include "UIFrameLineWnd.h"
 
 
@@ -12,6 +12,8 @@ CUIEditBox::CUIEditBox()
 	: m_frameLine(NULL)
 {
 }
+
+CUIEditBox::~CUIEditBox() = default;
 
 void CUIEditBox::InitCustomEdit(Fvector2 pos, Fvector2 size)
 {

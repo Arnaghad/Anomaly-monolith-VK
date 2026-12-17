@@ -1,4 +1,4 @@
-// dxRender_Visual.cpp: implementation of the dxRender_Visual class.
+// iRender_Visual.cpp: implementation of the iRender_Visual class.
 //
 //////////////////////////////////////////////////////////////////////
 
@@ -6,12 +6,15 @@
 #pragma hdrstop
 
 #ifndef _EDITOR
-#	include "../../xrEngine/render.h"
+#	include "../../xrEngine/IRender.h"
 #endif // #ifndef _EDITOR
 
-#include "fbasicvisual.h"
-#include "../../xrEngine/fmesh.h"
+#include "FBasicVisual.h"
+#include "../../xrEngine/Fmesh.h"
+#ifndef XRAY_NATIVE_R5
 #include "dxRenderDeviceRender.h"
+
+#endif
 
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction
@@ -19,28 +22,32 @@
 
 IRender_Mesh::~IRender_Mesh()
 {
+#ifndef XRAY_NATIVE_R5
 	_RELEASE(p_rm_Vertices);
 	_RELEASE(p_rm_Indices);
+#endif
 }
 
-dxRender_Visual::dxRender_Visual()
+iRender_Visual::iRender_Visual()
 {
 	Type = 0;
+#ifndef XRAY_NATIVE_R5
 	shader = 0;
+#endif
 	vis.clear();
     dbg_id = 1;
     skinning = 1;
 }
 
-dxRender_Visual::~dxRender_Visual() {}
+iRender_Visual::~iRender_Visual() {}
 
-void dxRender_Visual::Release()
+void iRender_Visual::Release()
 {
 }
 
 //CStatTimer						tscreate;
 
-void dxRender_Visual::Load(const char* N, IReader* data, u32)
+void iRender_Visual::Load(const char* N, IReader* data, u32)
 {
 	dbg_name = N;
 	dbg_id = 1;
@@ -55,7 +62,9 @@ void dxRender_Visual::Load(const char* N, IReader* data, u32)
 		R_ASSERT2(hdr.format_version==xrOGF_FormatVersion, "Invalid visual version");
 		Type = hdr.type;
 		//if (hdr.shader_id)	shader	= ::Render->getShader	(hdr.shader_id);
-		if (hdr.shader_id) shader = ::RImplementation.getShader(hdr.shader_id);
+#ifndef XRAY_NATIVE_R5
+		if (hdr.shader_id && HW.pDevice) shader = ::RImplementation.getShader(hdr.shader_id);
+#endif
 		vis.box.set(hdr.bb.min, hdr.bb.max);
 		vis.sphere.set(hdr.bs.c, hdr.bs.r);
 	}
@@ -82,8 +91,9 @@ void dxRender_Visual::Load(const char* N, IReader* data, u32)
 #endif
 }
 
+#ifndef XRAY_NATIVE_R5
 //--DSR-- HeatVision_start
-CTexture* dxRender_Visual::GetTexture()
+CTexture* iRender_Visual::GetTexture()
 {
 	Shader* pSh = shader._get();
 	if (pSh == 0) 
@@ -104,7 +114,7 @@ CTexture* dxRender_Visual::GetTexture()
 	return pTexList->at(0).second._get();
 }
 
-void dxRender_Visual::MarkAsHot(bool is_hot) 
+void iRender_Visual::MarkAsHot(bool is_hot) 
 {
 	auto texture = GetTexture();
 	if (texture)
@@ -113,7 +123,7 @@ void dxRender_Visual::MarkAsHot(bool is_hot)
 //--DSR-- HeatVision_end
 
 //--DSR-- SilencerOverheat_start
-void dxRender_Visual::MarkAsGlowing(bool is_glowing)
+void iRender_Visual::MarkAsGlowing(bool is_glowing)
 {
 	auto texture = GetTexture();
 	if (texture)
@@ -121,7 +131,9 @@ void dxRender_Visual::MarkAsGlowing(bool is_glowing)
 }
 //--DSR-- SilencerOverheat_end
 
-void dxRender_Visual::SetShaderTexture(LPCSTR s_shader, LPCSTR s_texture)
+#endif
+
+void iRender_Visual::SetShaderTexture(LPCSTR s_shader, LPCSTR s_texture)
 {
 	if (s_shader && strlen(s_shader))
 	{
@@ -145,14 +157,18 @@ void dxRender_Visual::SetShaderTexture(LPCSTR s_shader, LPCSTR s_texture)
 		dbg_texture = s_texture;
 	}
 
+#ifndef XRAY_NATIVE_R5
 	::Render->m_skinning = skinning;
     bool prev_hud = ::Render->hud_loading;
     ::Render->hud_loading = hud;
-    shader.create(*dbg_shader, *dbg_texture);
+    if (HW.pDevice)
+        shader.create(*dbg_shader, *dbg_texture);
     ::Render->hud_loading = prev_hud;
+#endif
+
 }
 
-void dxRender_Visual::ResetShaderTexture()
+void iRender_Visual::ResetShaderTexture()
 {
 	if (!dbg_shader.equal(dbg_shader_def) || !dbg_texture.equal(dbg_texture_def))
 		SetShaderTexture(*dbg_shader_def, *dbg_texture_def);
@@ -160,10 +176,12 @@ void dxRender_Visual::ResetShaderTexture()
 
 #define PCOPY(a)	a = pFrom->a
 
-void dxRender_Visual::Copy(dxRender_Visual* pFrom)
+void iRender_Visual::Copy(iRender_Visual* pFrom)
 {
 	PCOPY(Type);
+#ifndef XRAY_NATIVE_R5
 	PCOPY(shader);
+#endif
 	PCOPY(vis);
 #ifdef _EDITOR
 	PCOPY(desc);

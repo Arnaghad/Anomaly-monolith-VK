@@ -1,6 +1,8 @@
 #ifndef XRCDB_H
 #define XRCDB_H
 
+#include <atomic>
+
 //#pragma once
 // The following ifdef block is the standard way of creating macros which make exporting
 // from a DLL simpler. All files within this DLL are compiled with the XRCDB_EXPORTS
@@ -15,7 +17,9 @@
 #define XRCDB_API
 //__declspec(dllimport)
 #endif
-#ifdef M_VISUAL
+#if defined(__GNUC__) || defined(__clang__)
+#define ALIGN(a) __attribute__((aligned(a)))
+#elif defined(M_VISUAL)
 #define ALIGN(a) __declspec(align(a))
 #else
 #define ALIGN(a)
@@ -29,6 +33,11 @@ namespace Opcode
 	class OPCODE_Model;
 	class AABBNoLeafNode;
 };
+
+namespace xray::physics::bullet
+{
+	class BulletCdbBvh;
+}
 
 #pragma pack(push,8)
 namespace CDB
@@ -73,7 +82,8 @@ namespace CDB
 	private:
 		xrCriticalSection cs;
 		Opcode::OPCODE_Model* tree;
-		u32 status; // 0=ready, 1=init, 2=building
+		xray::physics::bullet::BulletCdbBvh* bullet_bvh;
+		std::atomic<u32> status; // 0=ready, 1=init, 2=building
 
 		// tris
 		TRI* tris;
@@ -92,7 +102,7 @@ namespace CDB
 		IC int get_tris_count() const { return tris_count; }
 		IC void syncronize() const
 		{
-			if (S_READY != status)
+			if (S_READY != status.load(std::memory_order_acquire))
 			{
 				Log ("! WARNING: syncronized CDB::query");
 				xrCriticalSection* C = (xrCriticalSection*)&cs;

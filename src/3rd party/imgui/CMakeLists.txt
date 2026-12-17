@@ -1,7 +1,4 @@
 add_library(imgui STATIC
-    backends/imgui_impl_dx10.cpp
-    backends/imgui_impl_dx11.cpp
-    backends/imgui_impl_dx9.cpp
     imgui.cpp
     imgui_custom.cpp
     imgui_demo.cpp
@@ -14,7 +11,19 @@ target_include_directories(imgui PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}"
 )
 
-target_link_libraries(imgui PUBLIC
-    d3d11
-    dxgi
-)
+if(WIN32)
+    add_library(imgui_dx9 STATIC
+        backends/imgui_impl_dx9.cpp
+    )
+    target_link_libraries(imgui_dx9 PUBLIC imgui PRIVATE d3d9)
+
+    add_library(imgui_dx10 STATIC
+        backends/imgui_impl_dx10.cpp
+    )
+    target_link_libraries(imgui_dx10 PUBLIC imgui PRIVATE d3d10 d3dcompiler)
+
+    add_library(imgui_dx11 STATIC
+        backends/imgui_impl_dx11.cpp
+    )
+    target_link_libraries(imgui_dx11 PUBLIC imgui PRIVATE d3d11 d3dcompiler dxgi)
+endif()

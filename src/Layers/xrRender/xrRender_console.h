@@ -222,7 +222,11 @@ extern ECORE_API float ps_r4_hdr10_whitepoint_nits; // r4-only
 extern ECORE_API float ps_r4_hdr10_ui_nits; 		// r4-only
 extern ECORE_API int   ps_r4_hdr10_pda;  			// r4-only (NOTE: this is a hack to not double HDR tonemap the 3D PDA)
 extern ECORE_API int   ps_r4_hdr10_on; 			  	// r4-only
+extern ECORE_API int   ps_r4_hdr10_colorspace;		// r4-only
 extern ECORE_API float ps_r4_hdr10_pda_intensity; 	// r4-only
+extern ECORE_API float ps_r5_sky_deblock;			// r5-only: edge-preserving skybox deblocking strength (0=off)
+extern ECORE_API int   ps_r5_perf_hud;				// r5-only: on-screen CPU+GPU performance HUD (0=off, 1=compact, 2=extended)
+extern ECORE_API int   ps_r5_render_thread;			// r5-only: pipeline Main (Sim N+1) || Render Thread (Frame N)
 
 extern ECORE_API int   ps_r4_hdr10_tonemapper;    		 // r4-only
 extern ECORE_API int   ps_r4_hdr10_tonemap_mode;  		 // r4-only
@@ -375,6 +379,9 @@ enum
 };
 
 //-Swartz
+
+extern float ps_current_detail_density;
+extern float ps_current_detail_height;
 
 extern void xrRender_initconsole();
 extern BOOL xrRender_test_hw();

@@ -1,6 +1,6 @@
 #include "stdafx.h"
-#include "igame_level.h"
-#include "igame_persistent.h"
+#include "IGame_Level.h"
+#include "IGame_Persistent.h"
 
 #include "xrSheduler.h"
 #include "xr_object_list.h"
@@ -10,6 +10,10 @@
 #include "../xrCore/net_utils.h"
 
 #include "CustomHUD.h"
+#include <chrono>
+#include <cstdio>
+
+ENGINE_API char g_r5_hot_ucl[256] = {};
 
 class fClassEQ
 {
@@ -208,31 +212,21 @@ void CObjectList::Update(bool bForce)
 			Objects& crows = m_crows[0];
 
 			{
+				m_crows_cs.Enter();
 				Objects& crows1 = m_crows[1];
-				crows.insert(crows.end(), crows1.begin(), crows1.end());
-				crows1.clear_not_free();
+				if (!crows1.empty())
+				{
+					crows.insert(crows.end(), crows1.begin(), crows1.end());
+					crows1.clear_not_free();
+				}
+				m_crows_cs.Leave();
 			}
 
-#if 0
-            std::sort (crows.begin(), crows.end());
-            crows.erase (
-                std::unique(
-                    crows.begin(),
-                    crows.end()
-                ),
-                crows.end()
-            );
-#else
-# ifdef DEBUG
-            std::sort(crows.begin(), crows.end());
-            VERIFY(
-                std::unique(
-                    crows.begin(),
-                    crows.end()
-                ) == crows.end()
-            );
-# endif // ifdef DEBUG
-#endif
+			if (crows.size() > 1)
+			{
+				std::sort(crows.begin(), crows.end());
+				crows.erase(std::unique(crows.begin(), crows.end()), crows.end());
+			}
 
 			Device.Statistic->UpdateClient_crows = crows.size();
 			Objects* workload = 0;
@@ -262,8 +256,58 @@ void CObjectList::Update(bool bForce)
 				(*i)->dwFrame_AsCrow = u32(-1);
 			}
 
-			for (CObject** i = b; i != e; ++i)
-				SingleUpdate(*i);
+			static const bool s_probe_ucl = (Core.Params && strstr(Core.Params, "-parity-probe") != nullptr);
+			bool const do_sample = s_probe_ucl && ((Device.dwFrame % 15u) == 0u);
+			if (!do_sample)
+			{
+				for (CObject** i = b; i != e; ++i)
+					SingleUpdate(*i);
+			}
+			else
+			{
+				struct UclSlot { char const* name; double ms; u32 count; };
+				UclSlot slots[32] = {};
+				u32 used = 0;
+				for (CObject** i = b; i != e; ++i)
+				{
+					CObject* obj = *i;
+					char const* sect = obj->cNameSect().c_str();
+					if (!sect) sect = "?";
+					auto const t0 = std::chrono::steady_clock::now();
+					SingleUpdate(obj);
+					double const dt_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+					bool found = false;
+					for (u32 s = 0; s < used; ++s)
+					{
+						if (slots[s].name == sect || std::strcmp(slots[s].name, sect) == 0)
+						{
+							slots[s].ms += dt_ms;
+							slots[s].count++;
+							found = true;
+							break;
+						}
+					}
+					if (!found)
+					{
+						if (used < 32u)
+							slots[used++] = {sect, dt_ms, 1u};
+						else
+						{
+							u32 min_s = 0;
+							for (u32 s = 1; s < 32u; ++s)
+								if (slots[s].ms < slots[min_s].ms) min_s = s;
+							if (dt_ms > slots[min_s].ms)
+								slots[min_s] = {sect, dt_ms, 1u};
+						}
+					}
+				}
+				std::sort(slots, slots + used, [](UclSlot const& a, UclSlot const& b) { return a.ms > b.ms; });
+				extern ENGINE_API char g_r5_hot_ucl[256];
+				int pos = 0;
+				g_r5_hot_ucl[0] = '\0';
+				for (u32 k = 0; k < used && k < 6u && pos < static_cast<int>(sizeof(g_r5_hot_ucl) - 1); ++k)
+					pos += std::snprintf(g_r5_hot_ucl + pos, sizeof(g_r5_hot_ucl) - pos, "%s%s=%.2f(%u)", k ? " " : "", slots[k].name, slots[k].ms, slots[k].count);
+			}
 
 			Device.Statistic->UpdateClient.End();
 		}
@@ -281,7 +325,12 @@ void CObjectList::Update(bool bForce)
 		for (Objects::iterator oit = objects_sleeping.begin(); oit != objects_sleeping.end(); oit++)
 			for (int it = destroy_queue.size() - 1; it >= 0; it--) (*oit)->net_Relcase(destroy_queue[it]);
 
-		for (int it = destroy_queue.size() - 1; it >= 0; it--) Sound->object_relcase(destroy_queue[it]);
+		for (int it = destroy_queue.size() - 1; it >= 0; it--)
+		{
+			Sound->object_relcase(destroy_queue[it]);
+			if (g_hud)
+				g_hud->net_Relcase(destroy_queue[it]);
+		}
 
 		RELCASE_CALLBACK_VEC::iterator It = m_relcase_callbacks.begin();
 		RELCASE_CALLBACK_VEC::iterator Ite = m_relcase_callbacks.end();
@@ -293,7 +342,6 @@ void CObjectList::Update(bool bForce)
 			for (; dIt != dIte; ++dIt)
 			{
 				(*It).m_Callback(*dIt);
-				g_hud->net_Relcase(*dIt);
 			}
 		}
 
@@ -470,29 +518,16 @@ void CObjectList::Destroy(CObject* O)
 	if (0 == O) return;
 	net_Unregister(O);
 
-	if (!Device.Paused())
 	{
-		if (!m_crows[1].empty())
+		m_crows_cs.Enter();
+		Objects& crows1 = m_crows[1];
+		Objects::iterator const i = std::find(crows1.begin(), crows1.end(), O);
+		if (i != crows1.end())
 		{
-			Msg("assertion !m_crows[1].empty() failed: %d", m_crows[1].size());
-
-			Objects::const_iterator i = m_crows[1].begin();
-			Objects::const_iterator const e = m_crows[1].end();
-			for (u32 j = 0; i != e; ++i, ++j)
-				Msg("%d %s", j, (*i)->cName().c_str());
-			VERIFY(Device.Paused() || m_crows[1].empty());
-			m_crows[1].clear_not_free();
+			crows1.erase(i);
+			VERIFY(std::find(crows1.begin(), crows1.end(), O) == crows1.end());
 		}
-	}
-	else
-	{
-		Objects& crows = m_crows[1];
-		Objects::iterator const i = std::find(crows.begin(), crows.end(), O);
-		if (i != crows.end())
-		{
-			crows.erase(i);
-			VERIFY(std::find(crows.begin(), crows.end(), O) == crows.end());
-		}
+		m_crows_cs.Leave();
 	}
 
 	Objects& crows = m_crows[0];
@@ -574,7 +609,9 @@ bool CObjectList::dump_all_objects()
 	dump_list(objects_active, "objects_active");
 	dump_list(objects_sleeping, "objects_sleeping");
 	dump_list(m_crows[0], "m_crows[0]");
+	m_crows_cs.Enter();
 	dump_list(m_crows[1], "m_crows[1]");
+	m_crows_cs.Leave();
 	return false;
 }
 

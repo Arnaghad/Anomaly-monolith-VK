@@ -9,7 +9,7 @@
 #include "UIMapInfo.h"
 #include "UIComboBox.h"
 #include "UIListBoxItem.h"
-#include "../../xrEngine/xr_ioconsole.h"
+#include "../../xrEngine/XR_IOConsole.h"
 #include "../string_table.h"
 
 #include "object_broker.h"
@@ -70,6 +70,7 @@ CUIMapList::~CUIMapList()
 
 void CUIMapList::StartDedicatedServer()
 {
+#ifdef _WIN32
 	string_path ModuleFileName;
 	GetModuleFileName(NULL, ModuleFileName, sizeof(ModuleFileName));
 
@@ -88,6 +89,7 @@ void CUIMapList::StartDedicatedServer()
 	Msg("Working folder is:%s", g_sLaunchWorkingFolder);
 	Msg("%s %s", g_sLaunchOnExit_app, g_sLaunchOnExit_params);
 	Console->Execute("quit");
+#endif
 }
 
 
@@ -314,7 +316,7 @@ void CUIMapList::SetServerParams(LPCSTR params)
 	m_srv_params = params;
 }
 
-#include "uilistboxitem.h"
+#include "UIListBoxItem.h"
 
 void CUIMapList::AddWeather(const shared_str& WeatherType, const shared_str& WeatherTime, u32 _id)
 {

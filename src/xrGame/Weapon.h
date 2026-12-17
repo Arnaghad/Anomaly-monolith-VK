@@ -1,7 +1,7 @@
-﻿#pragma once
+#pragma once
 
-#include "../xrphysics/PhysicsShell.h"
-#include "weaponammo.h"
+#include "../xrPhysics/PhysicsShell.h"
+#include "WeaponAmmo.h"
 #include "PHShellCreator.h"
 
 #include "ShootingObject.h"
@@ -84,10 +84,7 @@ public:
 	virtual void save(NET_Packet& output_packet);
 	virtual void load(IReader& input_packet);
 
-	virtual BOOL net_SaveRelevant()
-	{
-		return inherited::net_SaveRelevant();
-	}
+	virtual BOOL net_SaveRelevant();
 
 	float CWeapon::GetSecondVPFov() const;
 	IC float GetZRotatingFactor()    const { return m_zoom_params.m_fZoomRotationFactor; }

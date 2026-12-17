@@ -2,7 +2,9 @@
 #pragma hdrstop
 
 #include "cpuid.h"
+#ifdef _WIN32
 #include <intrin.h>
+#endif
 
 #include <array>
 #include <bitset>
@@ -31,7 +33,7 @@ int _cpuid ( _processor_info *pinfo )
 }
 #else
 
-DWORD countSetBits(ULONG_PTR bitMask)
+static DWORD countSetBits(ULONG_PTR bitMask)
 {
 	DWORD LSHIFT = sizeof(ULONG_PTR) * 8 - 1;
 	DWORD bitSetCount = 0;
@@ -141,6 +143,7 @@ int _cpuid(_processor_info* pinfo)
 	pinfo->stepping = cpui[0] & 0xf;
 
 	// Calculate available processors
+#ifdef _WIN32
 	ULONG_PTR pa_mask_save, sa_mask_stub = 0;
 	GetProcessAffinityMask(GetCurrentProcess(), &pa_mask_save, &sa_mask_stub);
 
@@ -180,6 +183,17 @@ int _cpuid(_processor_info* pinfo)
 	pinfo->n_threads = logicalProcessorCount;
 	pinfo->affinity_mask = pa_mask_save;
 	pinfo->n_cores = processorCoreCount;
+#else
+	unsigned int hw_threads = std::thread::hardware_concurrency();
+	if (hw_threads == 0)
+		hw_threads = 1;
+	pinfo->n_threads = hw_threads;
+	pinfo->n_cores = (hw_threads > 1) ? (hw_threads / 2) : 1;
+	pinfo->affinity_mask = ~0u;
+	if (pinfo->n_threads > pinfo->n_cores)
+		pinfo->feature |= static_cast<u32>(_CPU_FEATURE_HTT);
+	(void)countSetBits;
+#endif
 
 	return pinfo->feature;
 }

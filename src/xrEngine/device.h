@@ -9,10 +9,11 @@
 //class ENGINE_API CResourceManager;
 //class ENGINE_API CGammaControl;
 
+#include <atomic>
 #include "pure.h"
 //#include "hw.h"
-#include "../xrcore/ftimer.h"
-#include "stats.h"
+#include "../xrCore/FTimer.h"
+#include "Stats.h"
 //#include "shader.h"
 //#include "R_Backend.h"
 
@@ -36,11 +37,17 @@ constexpr float UI_3D_ICON_DISTANCE = 10.f;
 
 #include "../Include/xrRender/FactoryPtr.h"
 #include "../Include/xrRender/RenderDeviceRender.h"
+#include "../xrCore/pal/platform_surface.h"
 #include "imgui_base.h"
 
 #ifdef INGAME_EDITOR
 # include "../Include/editor/interfaces.hpp"
 #endif // #ifdef INGAME_EDITOR
+
+namespace xray::pal
+{
+class SdlWindow;
+}
 
 class engine_impl;
 
@@ -130,6 +137,7 @@ public:
 	CRegistrator<pureScreenResolutionChanged> seqResolutionChanged;
 
 	HWND m_hWnd;
+	xray::pal::native_surface_handle m_surface;
 	// CStats* Statistic;
 };
 
@@ -187,6 +195,11 @@ public:
 	// u32 dwFrame;
 	// u32 dwPrecacheFrame;
 	u32 dwPrecacheTotal;
+	double m_last_framemove_ms = 0.0;
+	double m_last_mt_wait_ms = 0.0;
+	double m_last_idle_gap_ms = 0.0;
+	// [r5-hot] on_idle phase split (-parity-probe): before FrameMove / FrameMove->resume / render (Begin+seqRender+End) / after mt-wait
+	double m_last_pre_ms = 0.0, m_last_mid_ms = 0.0, m_last_render_ms = 0.0, m_last_tail_ms = 0.0;
 
 	// u32 dwWidth, dwHeight;
 	float fWidth_2, fHeight_2;
@@ -232,7 +245,7 @@ public:
 	CRegistrator<pureDeviceReset> seqDeviceReset;
 	xr_vector<fastdelegate::FastDelegate0<>> seqParallel;
 
-	bool isRendering;
+	std::atomic<bool> isRendering{false};
 
 	// LuaGC
 	int LuaGCCount;
@@ -288,6 +301,7 @@ public:
 #endif // #ifdef PROFILE_CRITICAL_SECTIONS
 	{
 		m_hWnd = NULL;
+		m_surface = {};
 		b_is_Active = FALSE;
 		b_is_Ready = FALSE;
 		b_hide_cursor = FALSE;
@@ -488,6 +502,13 @@ public:
 public:
 	void xr_stdcall on_idle();
 	bool xr_stdcall on_message(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, LRESULT& result);
+	void ApplyActivationState(bool bActive);
+	void RequestQuit() noexcept { m_quit_requested = true; }
+	void WarpMouseInWindow(int px, int py);
+
+	xray::pal::SdlWindow* m_sdl_window = nullptr;
+	bool m_quit_requested = false;
+	bool m_quit_deferred = false;
 
 private:
 	void message_loop();

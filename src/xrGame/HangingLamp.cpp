@@ -2,10 +2,10 @@
 #include "HangingLamp.h"
 #include "../xrEngine/LightAnimLibrary.h"
 #include "../xrEngine/xr_collide_form.h"
-#include "../xrphysics/PhysicsShell.h"
-#include "../xrphysics/MathUtils.h"
+#include "../xrPhysics/PhysicsShell.h"
+#include "../xrPhysics/MathUtils.h"
 //#include "Physics.h"
-#include "xrserver_objects_alife.h"
+#include "xrServer_Objects_ALife.h"
 //#include "PHElement.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "../Include/xrRender/KinematicsAnimated.h"
@@ -51,7 +51,9 @@ void CHangingLamp::RespawnInit()
 	if (Visual())
 	{
 		IKinematics* K = smart_cast<IKinematics*>(Visual());
-		K->LL_SetBonesVisible(u64(-1));
+		BoneVisMask128 visible_bones;
+		visible_bones.set_all(K->LL_BoneCount());
+		K->LL_SetBonesVisible128(visible_bones);
 		K->CalculateBones_Invalidate();
 		K->CalculateBones(TRUE);
 	}
@@ -81,6 +83,7 @@ void CHangingLamp::Load(LPCSTR section)
 
 void CHangingLamp::net_Destroy()
 {
+	if (light_render) light_render->set_ignore_object(nullptr);
 	light_render.destroy();
 	light_ambient.destroy();
 	glow_render.destroy();
@@ -118,12 +121,18 @@ BOOL CHangingLamp::net_Spawn(CSE_Abstract* DC)
 	def_clr = clr;
 
 	light_render = ::Render->light_create();
+	light_render->set_ignore_object(this);
 	light_render->set_shadow(READ_IF_EXISTS(pSettings, r_bool, cNameSect(), "shadow", !!lamp->flags.is(CSE_ALifeObjectHangingLamp::flCastShadow)));
 	light_render->set_volumetric(READ_IF_EXISTS(pSettings, r_bool, cNameSect(), "volumetric", !!lamp->flags.is(CSE_ALifeObjectHangingLamp::flVolumetric)));
 	light_render->set_type(lamp->flags.is(CSE_ALifeObjectHangingLamp::flTypeSpot)
 		                       ? IRender_Light::SPOT
 		                       : IRender_Light::POINT);
 	light_render->set_range(lamp->range);
+	if (Visual() && !lamp->flags.is(CSE_ALifeObjectHangingLamp::flTypeSpot))
+	{
+		const float fixture_near = clampr(Visual()->getVisData().sphere.R + 0.08f, 0.1f, 0.35f);
+		light_render->set_virtual_size(_min(fixture_near, _max(0.1f, lamp->range * 0.25f)));
+	}
 	light_render->set_color(clr);
 	light_render->set_cone(lamp->spot_cone_angle);
 	light_render->set_texture(*lamp->light_texture);
@@ -448,7 +457,7 @@ void CHangingLamp::TurnOff()
 		IKinematics* K = smart_cast<IKinematics*>(Visual());
 		VERIFY(K);
 		K->LL_SetBoneVisible(light_bone, FALSE, TRUE);
-		VERIFY2(K->LL_GetBonesVisible() != 0,
+		VERIFY2(K->LL_VisibleBoneCount() != 0,
 		        make_string("can not Turn Off lamp: %s, visual %s - because all bones become invisible", cNameVisual().
 			        c_str(), cName().c_str() ));
 	}

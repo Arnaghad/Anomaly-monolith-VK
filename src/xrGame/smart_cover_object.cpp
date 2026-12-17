@@ -8,8 +8,8 @@
 
 #include "pch_script.h"
 #include "smart_cover_object.h"
-#include "../xrServerEntities/xrServer_Objects_ALife_Smartcovers.h"
-#include "level.h"
+#include "../xrServerEntities/xrServer_Objects_Alife_Smartcovers.h"
+#include "Level.h"
 #include "debug_renderer.h"
 #include "ai_space.h"
 #include "cover_manager.h"
@@ -17,8 +17,10 @@
 #include "smart_cover.h"
 #include "smart_cover_description.h"
 #include "smart_cover_loophole.h"
-#include "../xrengine/xr_collide_form.h"
+#include "../xrEngine/xr_collide_form.h"
 using smart_cover::object;
+
+object::~object() = default;
 
 BOOL object::net_Spawn(CSE_Abstract* server_entity)
 {

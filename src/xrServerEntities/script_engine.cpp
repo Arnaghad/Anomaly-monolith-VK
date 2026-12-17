@@ -43,7 +43,7 @@ extern Flags32 psAI_Flags;
 void jit_command(lua_State*, LPCSTR);
 #endif
 
-#if defined(USE_DEBUGGER) && defined(USE_LUA_STUDIO)
+#if defined(USE_DEBUGGER) && defined(USE_LUA_STUDIO) && defined(_WIN32)
 static void log_callback			(LPCSTR message)
 {
     if (s_old_log_callback)
@@ -631,10 +631,10 @@ void CScriptEngine::collect_all_garbage()
 
 void CScriptEngine::on_error(lua_State* state)
 {
-#if defined(USE_DEBUGGER) && defined(USE_LUA_STUDIO)
+#if defined(USE_DEBUGGER) && defined(USE_LUA_STUDIO) && defined(_WIN32)
     if (!debugger())
         return;
 
     debugger()->on_error	( state );
-#endif // #if defined(USE_DEBUGGER) && defined(USE_LUA_STUDIO)
+#endif // #if defined(USE_DEBUGGER) && defined(USE_LUA_STUDIO) && defined(_WIN32)
 }

@@ -4,13 +4,14 @@
 
 #include "RenderFactory.h"
 #include "../../Include/xrAPI/xrAPI.h"
-#include "../../Layers/xrRender/dxRenderFactory.h"
+
+extern IRenderFactory* xrRender_DefaultFactory();
 
 #define FACTORY_PTR_INSTANCIATE(Class) \
 	template<> \
 	inline void FactoryPtr<I##Class>::CreateObject(void) \
 { \
-	if (!RenderFactory) RenderFactory = &RenderFactoryImpl; \
+	if (!RenderFactory) RenderFactory = xrRender_DefaultFactory(); \
 	m_pObject = RenderFactory->Create##Class(); \
 } \
 	template<> \

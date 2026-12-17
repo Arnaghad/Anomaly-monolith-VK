@@ -51,9 +51,14 @@ dMessageFunction *dGetDebugHandler();
 dMessageFunction *dGetMessageHandler();
 
 /* generate a fatal error, debug trap or a message. */
-void _cdecl dError (int num, const char *msg, ...);
-void _cdecl dDebug (int num, const char *msg, ...);
-void _cdecl dMessage (int num, const char *msg, ...);
+#ifdef _WIN32
+#define ODE_MESSAGE_CALL _cdecl
+#else
+#define ODE_MESSAGE_CALL
+#endif
+void ODE_MESSAGE_CALL dError (int num, const char *msg, ...);
+void ODE_MESSAGE_CALL dDebug (int num, const char *msg, ...);
+void ODE_MESSAGE_CALL dMessage (int num, const char *msg, ...);
 //#define dError(a,b)
 //#define dDebug(a,b)
 //#define dMessage(a,b)

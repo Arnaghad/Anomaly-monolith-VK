@@ -1,5 +1,9 @@
 #pragma once
 
+#if !defined(_WIN32) && !defined(__cdecl)
+#define __cdecl
+#endif
+
 #ifdef LUABIND_BUILDING
 #	define LUABIND_API 		/*__declspec(dllexport)*/
 #else 

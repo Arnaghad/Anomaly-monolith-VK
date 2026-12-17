@@ -26,7 +26,6 @@ class IConsoleRender;
 class IUIShader;
 class IUISequenceVideoItem;
 
-/*
 #define RENDER_FACTORY_INTERFACE(Class) \
 virtual I##Class* Create##Class() = 0; \
 virtual void Destroy##Class(I##Class *pObject) = 0;
@@ -35,6 +34,7 @@ virtual void Destroy##Class(I##Class *pObject) = 0;
 class IRenderFactory
 {
 public:
+	virtual ~IRenderFactory() = default;
 #ifndef _EDITOR
 	// virtual IStatsRender* CreateStatsRender() = 0;
 	// virtual void DestroyStatsRender(IStatsRender *pObject) = 0;
@@ -61,12 +61,12 @@ public:
 	RENDER_FACTORY_INTERFACE(ThunderboltRender)
 	RENDER_FACTORY_INTERFACE(ThunderboltDescRender)
 	RENDER_FACTORY_INTERFACE(FlareRender)
+	RENDER_FACTORY_INTERFACE(ImGuiRender)
 #endif // _EDITOR
 	RENDER_FACTORY_INTERFACE(FontRender)
 protected:
 	//virtual IEnvDescriptorRender *CreateEnvDescriptorRender() = 0;
 	//virtual void DestroyEnvDescriptorRender(IEnvDescriptorRender *pObject) = 0;
 };
-*/
 
 #endif	//	RenderFactory_included

@@ -1,15 +1,17 @@
 #ifndef LAYERS_XRRENDER_LIGHT_H_INCLUDED
 #define LAYERS_XRRENDER_LIGHT_H_INCLUDED
 
-#include "../../xrcdb/ispatial.h"
+#include "../../xrCDB/ISpatial.h"
 
 #if (RENDER==R_R2) || (RENDER==R_R3) || (RENDER==R_R4)
-#	include "light_package.h"
+#	include "Light_Package.h"
 #	include "light_smapvis.h"
-#	include "light_GI.h"
+#	include "light_gi.h"
 #endif //(RENDER==R_R2) || (RENDER==R_R3) || (RENDER==R_R4)
 
 extern Fvector4 ps_ssfx_volumetric;
+
+class IRenderable;
 
 class light : public IRender_Light, public ISpatial
 {
@@ -51,6 +53,7 @@ public:
 	float m_volumetric_distance;
 
 	float virtual_size;
+	const IRenderable* shadow_ignore;
 
 #if (RENDER==R_R2) || (RENDER==R_R3) || (RENDER==R_R4)
 	float			falloff;			// precalc to make light equal to zero at light range
@@ -153,6 +156,8 @@ public:
 	{ 
 		virtual_size = R; 
 	};
+
+	virtual void set_ignore_object(const IRenderable* O) override { shadow_ignore = O; }
 
 	virtual void set_color(const Fcolor& C) { color.set(C); }
 	virtual void set_color(float r, float g, float b) { color.set(r, g, b, 1); }

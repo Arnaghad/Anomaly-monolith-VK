@@ -1,4 +1,4 @@
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "stats_submitter.h"
 #include "login_manager.h"
 #include "MainMenu.h"
@@ -342,7 +342,11 @@ namespace gamespy_profile
 	bool stats_submitter::create_award_inc_report()
 	{
 		__time32_t tmp_time = 0;
+#ifdef _WIN32
 		_time32(&tmp_time);
+#else
+		tmp_time = static_cast<__time32_t>(std::time(nullptr));
+#endif
 
 		//SCResult tmp_res = m_atlas_obj->ReportAddIntValue(
 		//	m_atlas_report,

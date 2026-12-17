@@ -344,27 +344,16 @@ ID3DBaseTexture* CRender::texture_load(LPCSTR fRName, u32& ret_msize)
 			if (strstr(fname, "_bump#"))
 			{
 				R_ASSERT2(FS.exist(fn,"$game_textures$", "ed\\ed_dummy_bump#", ".dds"), "ed_dummy_bump#");
-				S = FS.r_open(fn);
-				R_ASSERT2(S, fn);
-				img_size = S->length();
-				goto _DDS_2D;
+				goto _DDS;
 			}
 
 			R_ASSERT2(FS.exist(fn,"$game_textures$", "ed\\ed_dummy_bump", ".dds"), "ed_dummy_bump");
-			S = FS.r_open(fn);
-
-			R_ASSERT2(S, fn);
-
-			img_size = S->length();
-			goto _DDS_2D;
+			goto _DDS;
 		}
 		else if (strstr(Core.Params, "-no_bump_mode1") && strstr(fname, "_bump#"))
 		{
 			R_ASSERT2(FS.exist(fn,"$game_textures$", "ed\\ed_dummy_bump#", ".dds"), "ed_dummy_bump#");
-			S = FS.r_open(fn);
-			R_ASSERT2(S, fn);
-			img_size = S->length();
-			goto _DDS_2D;
+			goto _DDS;
 		}
 	}
 
@@ -408,10 +397,7 @@ _DDS:
 			goto _DDS;
 		}
 
-		if (IMG.ResourceType == D3DRTYPE_CUBETEXTURE) goto _DDS_CUBE;
-		else goto _DDS_2D;
-
-	_DDS_CUBE:
+		if (IMG.ResourceType == D3DRTYPE_CUBETEXTURE)
 		{
 			HRESULT const result =
 				D3DXCreateCubeTextureFromFileInMemoryEx(
@@ -446,7 +432,7 @@ _DDS:
 			mip_cnt = pTextureCUBE->GetLevelCount();
 			return pTextureCUBE;
 		}
-	_DDS_2D:
+		else
 		{
 			strlwr(fn);
 			// Load   SYS-MEM-surface, bound to device restrictions
@@ -565,20 +551,12 @@ _BUMP_from_base:
 		if (strstr(fname, "_bump#"))
 		{
 			R_ASSERT2(FS.exist(fn,"$game_textures$", "ed\\ed_dummy_bump#", ".dds"), "ed_dummy_bump#");
-			S = FS.r_open(fn);
-			R_ASSERT2(S, fn);
-			img_size = S->length();
-			goto _DDS_2D;
+			goto _DDS;
 		}
 		if (strstr(fname, "_bump"))
 		{
 			R_ASSERT2(FS.exist(fn,"$game_textures$", "ed\\ed_dummy_bump", ".dds"), "ed_dummy_bump");
-			S = FS.r_open(fn);
-
-			R_ASSERT2(S, fn);
-
-			img_size = S->length();
-			goto _DDS_2D;
+			goto _DDS;
 		}
 #endif
 		//////////////////

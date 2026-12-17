@@ -1,11 +1,22 @@
 #include "stdafx.h"
 #include "PHIsland.h"
-#include "physics.h"
+#include "Physics.h"
 #include "ph_valid_ode.h"
+#include "console_vars.h"
+#ifdef XRAY_PHYSICS_USE_BULLET
+#include "PHBulletIslandSolver.h"
+#endif
 
 void CPHIsland::Step(dReal step)
 {
 	if (!m_flags.is_active()) return;
+#ifdef XRAY_PHYSICS_USE_BULLET
+	if (ph_console::ph_use_bullet)
+	{
+		xray::physics::bullet::PHBulletIslandSolver::StepIsland(DWorld(), fixed_step);
+		return;
+	}
+#endif
 	//dWorldStepFast1	(DWorld(),	fixed_step,	phIterations/*+Random.randI(0,phIterationCycle)*/);
 	if ((m_flags.is_exact_integration_forced() && nj < max_joint_allowed_for_forced_exact_integration)
 		|| (m_flags.is_exact_integration_prefeared() && nj < max_joint_allowed_for_exeact_integration))

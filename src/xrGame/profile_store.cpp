@@ -1,4 +1,4 @@
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "profile_store.h"
 #include "MainMenu.h"
 #include "login_manager.h"
@@ -295,7 +295,11 @@ static u32 const actuality_update_time = 120;
 			!m_best_scores_store->is_sake_equal_to_file())
 		{
 			__time32_t current_time;
+#ifdef _WIN32
 			_time32(&current_time);
+#else
+			current_time = static_cast<__time32_t>(std::time(nullptr));
+#endif
 
 			__time32_t last_submit_time = static_cast<__time32_t>(
 				m_dsigned_reader.get_ltx().r_u32(

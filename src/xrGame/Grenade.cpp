@@ -1,23 +1,23 @@
-#include "stdafx.h"
-#include "grenade.h"
-#include "../xrphysics/PhysicsShell.h"
+#include "StdAfx.h"
+#include "Grenade.h"
+#include "../xrPhysics/PhysicsShell.h"
 //.#include "WeaponHUD.h"
-#include "entity.h"
+#include "Entity.h"
 #include "ParticlesObject.h"
-#include "actor.h"
-#include "inventory.h"
-#include "level.h"
-#include "xrmessages.h"
+#include "Actor.h"
+#include "Inventory.h"
+#include "Level.h"
+#include "xrMessages.h"
 #include "xr_level_controller.h"
 #include "game_cl_base.h"
-#include "xrserver_objects_alife.h"
+#include "xrServer_Objects_ALife.h"
 #include "script_game_object.h"
 
 #ifdef EXPLOSIVE_CHANGE
 #include "../xrEngine/GameMtlLib.h"
-#include "../xrphysics/ExtendedGeom.h"
-#include "../xrphysics/CalculateTriangle.h"
-#include "../xrphysics/tri-colliderknoopc/dctriangle.h"
+#include "../xrPhysics/ExtendedGeom.h"
+#include "../xrPhysics/CalculateTriangle.h"
+#include "../xrPhysics/tri-colliderknoopc/dcTriangle.h"
 #endif
 
 #define GRENADE_REMOVE_TIME		30000
@@ -29,6 +29,16 @@ CGrenade::CGrenade(void)
 #ifdef EXPLOSIVE_CHANGE
 	m_on_grenade_explode_callback._set("");
 #endif
+}
+
+CGameObject* CGrenade::cast_game_object()
+{
+	return this;
+}
+
+IDamageSource* CGrenade::cast_IDamageSource()
+{
+	return CExplosive::cast_IDamageSource();
 }
 
 CGrenade::~CGrenade(void)

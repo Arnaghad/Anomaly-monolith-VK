@@ -1,17 +1,18 @@
 #include "stdafx.h"
 #include "Lock.hpp"
+#include "pal/sync.h"
 #include <mutex>
 
 struct LockImpl
 {
-	CRITICAL_SECTION cs;
+	xray::pal::recursive_mutex mtx;
 
-	LockImpl() { InitializeCriticalSection(&cs); }
-	~LockImpl() { DeleteCriticalSection(&cs); }
+	LockImpl() = default;
+	~LockImpl() = default;
 
-	ICF void Lock() { EnterCriticalSection(&cs); }
-	ICF void Unlock() { LeaveCriticalSection(&cs); }
-	ICF bool TryLock() { return !!TryEnterCriticalSection(&cs); }
+	ICF void Lock() { mtx.lock(); }
+	ICF void Unlock() { mtx.unlock(); }
+	ICF bool TryLock() { return mtx.try_lock(); }
 };
 
 #ifdef CONFIG_PROFILE_LOCKS

@@ -5,8 +5,14 @@
 
 void CRenderTarget::accum_spot(light* L)
 {
+	accum_local_light(L, &CRenderTarget::accum_spot);
+}
+
+void CRenderTarget::accum_spot(light* L, const Fmatrix& projection, u32 layer)
+{
 	phase_accumulator();
-	RImplementation.stats.l_visible ++;
+	if (layer)
+		RImplementation.rmNear();
 
 	// *** assume accumulator already setup ***
 	// *****************************	Mask by stencil		*************************************
@@ -33,42 +39,16 @@ void CRenderTarget::accum_spot(light* L)
 		}
 	}
 
-	BOOL bIntersect = FALSE; //enable_scissor(L);
 	{
 		// setup xform
 		L->xform_calc();
 		RCache.set_xform_world(L->m_xform);
 		RCache.set_xform_view(Device.mView);
-		RCache.set_xform_project(Device.mProject);
-		bIntersect = enable_scissor(L);
+		RCache.set_xform_project(projection);
+		enable_scissor(L);
 		enable_dbt_bounds(L);
 
-		// *** similar to "Carmack's reverse", but assumes convex, non intersecting objects,
-		// *** thus can cope without stencil clear with 127 lights
-		// *** in practice, 'cause we "clear" it back to 0x1 it usually allows us to > 200 lights :)
-		//	Done in blender!
-		//RCache.set_ColorWriteEnable		(FALSE);
-		RCache.set_Element(s_accum_mask->E[SE_MASK_SPOT]); // masker
-
-		// backfaces: if (stencil>=1 && zfail)			stencil = light_id
-		RCache.set_CullMode(CULL_CW);
-		if (! RImplementation.o.dx10_msaa)
-			RCache.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, 0x01, 0xff, D3DSTENCILOP_KEEP,
-			                   D3DSTENCILOP_KEEP, D3DSTENCILOP_REPLACE);
-		else
-			RCache.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, 0x01, 0x7f, D3DSTENCILOP_KEEP,
-			                   D3DSTENCILOP_KEEP, D3DSTENCILOP_REPLACE);
-		draw_volume(L);
-
-		// frontfaces: if (stencil>=light_id && zfail)	stencil = 0x1
-		RCache.set_CullMode(CULL_CCW);
-		if (! RImplementation.o.dx10_msaa)
-			RCache.set_Stencil(TRUE, D3DCMP_LESSEQUAL, 0x01, 0xff, 0xff, D3DSTENCILOP_KEEP, D3DSTENCILOP_KEEP,
-			                   D3DSTENCILOP_REPLACE);
-		else
-			RCache.set_Stencil(TRUE, D3DCMP_LESSEQUAL, 0x01, 0x7f, 0x7f, D3DSTENCILOP_KEEP, D3DSTENCILOP_KEEP,
-			                   D3DSTENCILOP_REPLACE);
-		draw_volume(L);
+		mask_local_light(L, SE_MASK_SPOT, layer);
 	}
 
 	// nv-stencil recompression
@@ -84,6 +64,12 @@ void CRenderTarget::accum_spot(light* L)
 	u_compute_texgen_screen(m_Texgen);
 	Fmatrix m_Texgen_J;
 	u_compute_texgen_jitter(m_Texgen_J);
+
+	const auto draw_lit_volume = [&]()
+	{
+		set_gbuffer_projection(projection);
+		draw_volume(L);
+	};
 
 	// Shadow xform (+texture adjustment matrix)
 	Fmatrix m_Shadow, m_Lmap;
@@ -181,23 +167,23 @@ void CRenderTarget::accum_spot(light* L)
 
 		if (! RImplementation.o.dx10_msaa)
 		{
-			RCache.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, 0xff, 0x00);
-			draw_volume(L);
+			RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | layer, 0xff, 0x00);
+			draw_lit_volume();
 		}
 		else
 		{
 			// per pixel
 			RCache.set_Element(shader->E[_id]);
-			RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID, 0xff, 0x00);
+			RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | layer, 0xff, 0x00);
 			RCache.set_CullMode(D3DCULL_CW);
-			draw_volume(L);
+			draw_lit_volume();
 			// per sample		
 			if (RImplementation.o.dx10_msaa_opt)
 			{
 				RCache.set_Element(shader_msaa[0]->E[_id]);
-				RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | 0x80, 0xff, 0x00);
+				RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | layer | 0x80, 0xff, 0x00);
 				RCache.set_CullMode(D3DCULL_CW);
-				draw_volume(L);
+				draw_lit_volume();
 			}
 			else // checked Holger
 			{
@@ -205,13 +191,13 @@ void CRenderTarget::accum_spot(light* L)
 				{
 					RCache.set_Element(shader_msaa[i]->E[_id]);
 					StateManager.SetSampleMask(u32(1) << i);
-					RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | 0x80, 0xff, 0x00);
+					RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | layer | 0x80, 0xff, 0x00);
 					RCache.set_CullMode(D3DCULL_CW);
-					draw_volume(L);
+					draw_lit_volume();
 				}
 				StateManager.SetSampleMask(0xffffffff);
 			}
-			RCache.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, 0xff, 0x00);
+			RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | layer, 0xff, 0x00);
 		}
 
 		// Fetch4 : disable
@@ -230,24 +216,25 @@ void CRenderTarget::accum_spot(light* L)
 		else
 			u_setrt(rt_Accumulator,NULL,NULL, rt_MSAADepth->pZRT);
 		RCache.set_Element(s_accum_mask->E[SE_MASK_ACCUM_VOL]);
+		RCache.set_CullMode(CULL_CW);
 		RCache.set_c("m_texgen", m_Texgen);
 		RCache.set_c("m_texgen_J", m_Texgen_J);
 		if (!RImplementation.o.dx10_msaa)
 		{
-			RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID, 0xff, 0x00);
+			RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | layer, 0xff, 0x00);
 			draw_volume(L);
 		}
 		else // checked Holger
 		{
 			// per pixel
-			RCache.set_Element(s_accum_mask->E[SE_MASK_ACCUM_VOL]);
-			RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID, 0xff, 0x00);
+			RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | layer, 0xff, 0x00);
 			draw_volume(L);
 			// per sample
 			if (RImplementation.o.dx10_msaa_opt)
 			{
 				RCache.set_Element(s_accum_mask_msaa[0]->E[SE_MASK_ACCUM_VOL]);
-				RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | 0x80, 0xff, 0x00);
+				RCache.set_CullMode(CULL_CW);
+				RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | layer | 0x80, 0xff, 0x00);
 				draw_volume(L);
 			}
 			else // checked Holger
@@ -255,22 +242,17 @@ void CRenderTarget::accum_spot(light* L)
 				for (u32 i = 0; i < RImplementation.o.dx10_msaa_samples; ++i)
 				{
 					RCache.set_Element(s_accum_mask_msaa[i]->E[SE_MASK_ACCUM_VOL]);
+					RCache.set_CullMode(CULL_CW);
 					StateManager.SetSampleMask(u32(1) << i);
-					RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | 0x80, 0xff, 0x00);
+					RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | layer | 0x80, 0xff, 0x00);
 					draw_volume(L);
 				}
 				StateManager.SetSampleMask(0xffffffff);
 			}
-			RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID, 0xff, 0x00);
+			RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | layer, 0xff, 0x00);
 		}
 	}
 
-	RCache.set_Scissor(0);
-	//CHK_DX		(HW.pDevice->SetRenderState(D3DRS_SCISSORTESTENABLE,FALSE));
-	//dwLightMarkerID					+=	2;	// keep lowest bit always setted up
-	increment_light_marker();
-
-	u_DBT_disable();
 }
 
 void CRenderTarget::accum_volumetric(light* L)

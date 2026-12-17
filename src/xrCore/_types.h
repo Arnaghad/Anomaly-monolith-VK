@@ -1,21 +1,35 @@
 #ifndef TYPES_H
 #define TYPES_H
 
+#include <cstdint>
+#include <limits>
+#include <stdlib.h>
+
+#ifndef _MAX_PATH
+#define _MAX_PATH 260
+#endif
+
 // Type defs
-typedef signed char s8;
-typedef unsigned char u8;
+typedef std::int8_t s8;
+typedef std::uint8_t u8;
 
-typedef signed short s16;
-typedef unsigned short u16;
+typedef std::int16_t s16;
+typedef std::uint16_t u16;
 
-typedef signed int s32;
-typedef unsigned int u32;
+typedef std::int32_t s32;
+typedef std::uint32_t u32;
 
-typedef signed __int64 s64;
-typedef unsigned __int64 u64;
+typedef std::int64_t s64;
+typedef std::uint64_t u64;
 
 typedef float f32;
 typedef double f64;
+
+static_assert(sizeof(s8) == 1 && sizeof(u8) == 1, "8-bit integer size mismatch");
+static_assert(sizeof(s16) == 2 && sizeof(u16) == 2, "16-bit integer size mismatch");
+static_assert(sizeof(s32) == 4 && sizeof(u32) == 4, "32-bit integer size mismatch");
+static_assert(sizeof(s64) == 8 && sizeof(u64) == 8, "64-bit integer size mismatch");
+static_assert(sizeof(f32) == 4 && sizeof(f64) == 8, "Floating-point size mismatch");
 
 typedef char* pstr;
 typedef const char* pcstr;

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <dinput.h>
+#include "xr_input_keys.h"
 #include <imgui.h>
 
 namespace xr_imgui

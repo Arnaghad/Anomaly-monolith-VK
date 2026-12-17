@@ -1,4 +1,6 @@
 #pragma once
+
+#ifdef _WIN32
 #include <mmdeviceapi.h>
 #include <endpointvolume.h>
 
@@ -47,3 +49,6 @@ private:
     IMMDeviceEnumerator* m_pEnumerator;
     bool m_bComInitialized;
 };
+#else
+class CNotificationClient {};
+#endif

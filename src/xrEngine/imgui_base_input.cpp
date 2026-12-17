@@ -9,7 +9,7 @@
 #include "../xrGame/xr_level_controller.h"
 #include "../xrCore/os_clipboard.h"
 
-#include "render.h"
+#include "IRender.h"
 #include "../xrGame/UICursor.h"
 
 namespace xr_imgui
@@ -23,11 +23,15 @@ namespace xr_imgui
 
     static void ImGui_UpdateKeyboardCodePage(UINT32& keyboard_code_page)
     {
+#ifdef _WIN32
         // Retrieve keyboard code page, required for handling of non-Unicode Windows.
         HKL keyboard_layout = ::GetKeyboardLayout(0);
         LCID keyboard_lcid = MAKELCID(HIWORD(keyboard_layout), SORT_DEFAULT);
         if (::GetLocaleInfoA(keyboard_lcid, (LOCALE_RETURN_NUMBER | LOCALE_IDEFAULTANSICODEPAGE), (LPSTR)&keyboard_code_page, sizeof(keyboard_code_page)) == 0)
             keyboard_code_page = CP_ACP; // Fallback to default ANSI code page when fails.
+#else
+        keyboard_code_page = CP_UTF8;
+#endif
     }
 
     void ide::InitBackend()
@@ -232,9 +236,14 @@ namespace xr_imgui
         ImGuiIO& io = ImGui::GetIO();
         if (!io.WantTextInput) return;
 
+#ifdef _WIN32
         wchar_t wch = 0;
         ::MultiByteToWideChar(keyboard_code_page, MB_PRECOMPOSED, (char*)&param, 1, &wch, 1);
         io.AddInputCharacter(wch);
+#else
+        if (param > 0)
+            io.AddInputCharacter(static_cast<ImWchar>(param));
+#endif
     }
 
     void ide::EnableInput(bool bInput)

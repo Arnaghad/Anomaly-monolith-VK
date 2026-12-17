@@ -1,4 +1,4 @@
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "ui_base.h"
 #include "GamePersistent.h"
 #include "UICursor.h"
@@ -241,18 +241,13 @@ void ui_core::pp_start()
 {
 	m_bPostprocess = true;
 
-	m_pp_scale_.set(float(::Render->getTarget()->get_width()) / float(UI_BASE_WIDTH),
-	                float(::Render->getTarget()->get_height()) / float(UI_BASE_HEIGHT));
-	m_2DFrustumPP.CreateFromRect(Frect().set(0.0f,
-	                                         0.0f,
-	                                         float(::Render->getTarget()->get_width()),
-	                                         float(::Render->getTarget()->get_height())
-	));
-
+	auto* target = ::Render->getTarget();
+	u32 const width = target->get_width();
+	u32 const height = target->get_height();
+	m_pp_scale_.set(float(width) / float(UI_BASE_WIDTH), float(height) / float(UI_BASE_HEIGHT));
+	m_2DFrustumPP.CreateFromRect(Frect().set(0.0f, 0.0f, float(width), float(height)));
 	m_current_scale = &m_pp_scale_;
-
-	g_current_font_scale.set(float(::Render->getTarget()->get_width()) / float(Device.dwWidth),
-	                         float(::Render->getTarget()->get_height()) / float(Device.dwHeight));
+	g_current_font_scale.set(float(width) / float(Device.dwWidth), float(height) / float(Device.dwHeight));
 }
 
 void ui_core::pp_stop()

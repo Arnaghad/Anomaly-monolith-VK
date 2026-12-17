@@ -2,7 +2,7 @@ add_library(cximage STATIC
     ximacfg.cpp
     ximaenc.cpp
     ximaexif.cpp
-    xImage.cpp
+    ximage.cpp
     ximainfo.cpp
     ximaint.cpp
     ximajpg.cpp

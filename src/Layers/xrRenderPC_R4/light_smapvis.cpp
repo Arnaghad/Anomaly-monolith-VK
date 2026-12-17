@@ -1,4 +1,4 @@
-#include "StdAfx.h"
+#include "stdafx.h"
 #include "../xrRender/light.h"
 #include "../xrRender/FBasicVisual.h"
 
@@ -124,7 +124,7 @@ void smapvis::mark()
 		invisible[it]->vis.marker = marker; // this effectively disables processing
 }
 
-void smapvis::rfeedback_static(dxRender_Visual* V)
+void smapvis::rfeedback_static(iRender_Visual* V)
 {
 	testQ_V = V;
 	RImplementation.set_Feedback(0, 0);

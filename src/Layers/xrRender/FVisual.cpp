@@ -6,38 +6,92 @@
 #pragma hdrstop
 
 #pragma warning(disable:4995)
+#ifndef XRAY_NATIVE_R5
 #include <d3dx9.h>
+#endif
 #pragma warning(default:4995)
 
-#include "../../xrEngine/fmesh.h"
-#include "fvisual.h"
+#include "../../xrEngine/Fmesh.h"
+#include "FVisual.h"
 
+#ifndef XRAY_NATIVE_R5
 #include "../xrRenderDX10/dx10BufferUtils.h"
+#endif
 
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
-Fvisual::Fvisual() : dxRender_Visual()
+Fvisual::Fvisual() : iRender_Visual()
 {
 	m_fast = 0;
 }
 
 Fvisual::~Fvisual()
 {
-	HW.stats_manager.decrement_stats_vb(p_rm_Vertices);
-	HW.stats_manager.decrement_stats_ib(p_rm_Indices);
+#ifndef XRAY_NATIVE_R5
+	if (HW.pDevice)
+	{
+		HW.stats_manager.decrement_stats_vb(p_rm_Vertices);
+		HW.stats_manager.decrement_stats_ib(p_rm_Indices);
+	}
+#endif
+
 	xr_delete(m_fast);
 }
 
 void Fvisual::Release()
 {
-	dxRender_Visual::Release();
+	iRender_Visual::Release();
 }
 
 void Fvisual::Load(const char* N, IReader* data, u32 dwFlags)
 {
-	dxRender_Visual::Load(N, data, dwFlags);
+	iRender_Visual::Load(N, data, dwFlags);
+#ifdef XRAY_NATIVE_R5
+	iBase = iCount = 0;
+	if (!(dwFlags & VLOAD_NOVERTICES))
+		vBase = vCount = 0;
+	if (data->find_chunk(OGF_GCONTAINER))
+	{
+		data->r_u32();
+		vBase = data->r_u32();
+		vCount = data->r_u32();
+		data->r_u32();
+		iBase = data->r_u32();
+		iCount = data->r_u32();
+	}
+	else
+	{
+		if (!(dwFlags & VLOAD_NOVERTICES))
+		{
+			if (data->find_chunk(OGF_VCONTAINER))
+			{
+				data->r_u32();
+				vBase = data->r_u32();
+				vCount = data->r_u32();
+			}
+			else
+			{
+				R_ASSERT(data->find_chunk(OGF_VERTICES));
+				data->r_u32();
+				vCount = data->r_u32();
+			}
+		}
+		if (data->find_chunk(OGF_ICONTAINER))
+		{
+			data->r_u32();
+			iBase = data->r_u32();
+			iCount = data->r_u32();
+		}
+		else
+		{
+			R_ASSERT(data->find_chunk(OGF_INDICES));
+			iCount = data->r_u32();
+		}
+	}
+	dwPrimitives = iCount / 3;
+#else
 
 	D3DVERTEXELEMENT9 dcl [MAX_FVF_DECL_SIZE];
 	D3DVERTEXELEMENT9* vFormat = 0;
@@ -54,9 +108,12 @@ void Fvisual::Load(const char* N, IReader* data, u32 dwFlags)
 
 		VERIFY(NULL==p_rm_Vertices);
 
-		p_rm_Vertices = RImplementation.getVB(ID);
-		p_rm_Vertices->AddRef();
-		vFormat = RImplementation.getVB_Format(ID);
+		if (HW.pDevice)
+		{
+			p_rm_Vertices = RImplementation.getVB(ID);
+			p_rm_Vertices->AddRef();
+			vFormat = RImplementation.getVB_Format(ID);
+		}
 		loaded_v = true;
 
 		// indices
@@ -66,12 +123,15 @@ void Fvisual::Load(const char* N, IReader* data, u32 dwFlags)
 		dwPrimitives = iCount / 3;
 
 		VERIFY(NULL==p_rm_Indices);
-		p_rm_Indices = RImplementation.getIB(ID);
-		p_rm_Indices->AddRef();
+		if (HW.pDevice)
+		{
+			p_rm_Indices = RImplementation.getIB(ID);
+			p_rm_Indices->AddRef();
+		}
 #endif
 #if (RENDER==R_R2) || (RENDER==R_R3) || (RENDER==R_R4)
 		// check for fast-vertices
-		if (data->find_chunk(OGF_FASTPATH))
+		if (HW.pDevice && data->find_chunk(OGF_FASTPATH))
 		{
 			destructor<IReader> geomdef(data->open_chunk(OGF_FASTPATH));
 			destructor<IReader> def(geomdef().open_chunk(OGF_GCONTAINER));
@@ -117,9 +177,12 @@ void Fvisual::Load(const char* N, IReader* data, u32 dwFlags)
 			vBase = data->r_u32();
 			vCount = data->r_u32();
 			VERIFY(NULL==p_rm_Vertices);
-			p_rm_Vertices = RImplementation.getVB(ID);
-			p_rm_Vertices->AddRef();
-			vFormat = RImplementation.getVB_Format(ID);
+			if (HW.pDevice)
+			{
+				p_rm_Vertices = RImplementation.getVB(ID);
+				p_rm_Vertices->AddRef();
+				vFormat = RImplementation.getVB_Format(ID);
+			}
 #endif
 		}
 		else
@@ -134,8 +197,11 @@ void Fvisual::Load(const char* N, IReader* data, u32 dwFlags)
 
 #if defined(USE_DX10) || defined(USE_DX11)
 			VERIFY(NULL==p_rm_Vertices);
-			R_CHK(dx10BufferUtils::CreateVertexBuffer(&p_rm_Vertices, data->pointer(), vCount*vStride));
-			HW.stats_manager.increment_stats_vb(p_rm_Vertices);
+			if (HW.pDevice)
+			{
+				R_CHK(dx10BufferUtils::CreateVertexBuffer(&p_rm_Vertices, data->pointer(), vCount*vStride));
+				HW.stats_manager.increment_stats_vb(p_rm_Vertices);
+			}
 #else	//	USE_DX10
 			BOOL bSoft = HW.Caps.geometry.bSoftware;
 			u32 dwUsage = D3DUSAGE_WRITEONLY | (bSoft ? D3DUSAGE_SOFTWAREPROCESSING : 0);
@@ -163,8 +229,11 @@ void Fvisual::Load(const char* N, IReader* data, u32 dwFlags)
 			iCount = data->r_u32();
 			dwPrimitives = iCount / 3;
 			VERIFY(NULL==p_rm_Indices);
-			p_rm_Indices = RImplementation.getIB(ID);
-			p_rm_Indices->AddRef();
+			if (HW.pDevice)
+			{
+				p_rm_Indices = RImplementation.getIB(ID);
+				p_rm_Indices->AddRef();
+			}
 #endif
 		}
 		else
@@ -185,8 +254,11 @@ void Fvisual::Load(const char* N, IReader* data, u32 dwFlags)
 			//CopyMemory		(bytes, data->pointer(), iCount*2);
 
 			VERIFY(NULL==p_rm_Indices);
-			R_CHK(dx10BufferUtils::CreateIndexBuffer(&p_rm_Indices, data->pointer(), iCount*2));
-			HW.stats_manager.increment_stats_ib(p_rm_Indices);
+			if (HW.pDevice)
+			{
+				R_CHK(dx10BufferUtils::CreateIndexBuffer(&p_rm_Indices, data->pointer(), iCount*2));
+				HW.stats_manager.increment_stats_ib(p_rm_Indices);
+			}
 #else	//	USE_DX10
 			BOOL bSoft = HW.Caps.geometry.bSoftware;
 			u32 dwUsage = /*D3DUSAGE_WRITEONLY |*/ (bSoft ? D3DUSAGE_SOFTWAREPROCESSING : 0);
@@ -205,12 +277,14 @@ void Fvisual::Load(const char* N, IReader* data, u32 dwFlags)
 
 	if (dwFlags & VLOAD_NOVERTICES)
 		return;
-	else
+	else if (HW.pDevice)
 		rm_geom.create(vFormat, p_rm_Vertices, p_rm_Indices);
+#endif
 }
 
 void Fvisual::Render(float)
 {
+#ifndef XRAY_NATIVE_R5
 #if (RENDER==R_R2) || (RENDER==R_R3) || (RENDER==R_R4)
 	if (m_fast && RImplementation.phase == CRender::PHASE_SMAP && !RCache.is_TessEnabled())
 	{
@@ -229,25 +303,32 @@ void Fvisual::Render(float)
 	RCache.Render(D3DPT_TRIANGLELIST, vBase, 0, vCount, iBase, dwPrimitives);
 	RCache.stat.r.s_static.add(vCount);
 #endif // (RENDER==R_R2) || (RENDER==R_R3) || (RENDER==R_R4)
+#endif
 }
 
 #define PCOPY(a)	a = pFrom->a
 
-void Fvisual::Copy(dxRender_Visual* pSrc)
+void Fvisual::Copy(iRender_Visual* pSrc)
 {
-	dxRender_Visual::Copy(pSrc);
+	iRender_Visual::Copy(pSrc);
 
 	Fvisual* pFrom = fast_dynamic_cast<Fvisual*>(pSrc);
 
+#ifndef XRAY_NATIVE_R5
 	PCOPY(rm_geom);
 
 	PCOPY(p_rm_Vertices);
 	if (p_rm_Vertices) p_rm_Vertices->AddRef();
+#endif
+
 	PCOPY(vBase);
 	PCOPY(vCount);
 
+#ifndef XRAY_NATIVE_R5
 	PCOPY(p_rm_Indices);
 	if (p_rm_Indices) p_rm_Indices->AddRef();
+#endif
+
 	PCOPY(iBase);
 	PCOPY(iCount);
 	PCOPY(dwPrimitives);

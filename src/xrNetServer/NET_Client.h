@@ -1,6 +1,6 @@
 #pragma once
 
-#include "net_shared.h"
+#include "NET_Shared.h"
 #include "NET_Common.h"
 
 struct ip_address;
@@ -41,26 +41,38 @@ class XRNETSERVER_API
 protected:
 	struct HOST_NODE //deprecated...
 	{
+#ifdef _WIN32
 		DPN_APPLICATION_DESC dpAppDesc;
 		IDirectPlay8Address* pHostAddress;
+#endif
 		shared_str dpSessionName;
 	};
 
 	GameDescriptionData m_game_description;
 	CTimer* device_timer;
 protected:
+#ifdef _WIN32
 	IDirectPlay8Client* NET;
 	IDirectPlay8Address* net_Address_device;
 	IDirectPlay8Address* net_Address_server;
+#endif
 
 	xrCriticalSection net_csEnumeration;
 	xr_vector<HOST_NODE> net_Hosts;
 
 	NET_Compressor net_Compressor;
 
+#ifdef _WIN32
 	ConnectionState net_Connected;
 	BOOL net_Syncronised;
 	BOOL net_Disconnected;
+#else
+	friend class IPureServer;
+	std::atomic<ConnectionState> net_Connected{EnmConnectionWait};
+	std::atomic<BOOL> net_Syncronised{FALSE};
+	std::atomic<BOOL> net_Disconnected{TRUE};
+	NetConnectionInfo loopbackStatistics{};
+#endif
 
 	INetQueue net_Queue;
 	IClientStatistic net_Statistic;
@@ -81,7 +93,9 @@ protected:
 public:
 	IPureClient(CTimer* tm);
 	virtual ~IPureClient();
+#ifdef _WIN32
 	HRESULT net_Handler(u32 dwMessageType, PVOID pMessage);
+#endif
 
 	BOOL Connect(LPCSTR server_name);
 	void Disconnect();
@@ -92,7 +106,7 @@ public:
 	BOOL net_isCompleted_Sync() { return net_Syncronised; }
 	BOOL net_isDisconnected() { return net_Disconnected; }
 	IC GameDescriptionData const& get_net_DescriptionData() const { return m_game_description; }
-	LPCSTR net_SessionName() { return *(net_Hosts.front().dpSessionName); }
+	LPCSTR net_SessionName() { return net_Hosts.empty() ? "" : *(net_Hosts.front().dpSessionName); }
 
 	// receive
 	IC void StartProcessQueue() { net_Queue.Lock(); }; // WARNING ! after Start mast be End !!! <-

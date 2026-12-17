@@ -1,9 +1,9 @@
 #include "stdafx.h"
 #pragma hdrstop
 
-#include "soundrender_TargetA.h"
-#include "soundrender_emitter.h"
-#include "soundrender_source.h"
+#include "SoundRender_TargetA.h"
+#include "SoundRender_Emitter.h"
+#include "SoundRender_Source.h"
 
 xr_vector<u8> g_target_temp_data;
 xr_vector<u8> g_target_temp_data_16;
@@ -14,6 +14,7 @@ CSoundRender_TargetA::CSoundRender_TargetA(): CSoundRender_Target()
 	cache_pitch = 1.f;
 	pSource = 0;
 	Slot = u32(-1);
+	m_queued_initial = 0;
 }
 
 CSoundRender_TargetA::~CSoundRender_TargetA()
@@ -28,6 +29,9 @@ void CSoundRender_TargetA::SetSlot(ALuint NewSlot)
 BOOL CSoundRender_TargetA::_initialize()
 {
 	inherited::_initialize();
+#ifndef _WIN32
+	Slot = u32(-1);
+#endif
 	// initialize buffer
 	A_CHK(alGenBuffers (sdef_target_count, pBuffers));
 	alGenSources(1, &pSource);
@@ -68,6 +72,7 @@ void CSoundRender_TargetA::start(CSoundRender_Emitter* E)
 	inherited::start(E);
 
 	// Calc storage
+	m_queued_initial = 0;
 	buf_block = sdef_target_block * E->source()->m_wformat.nAvgBytesPerSec / 1000;
 	g_target_temp_data.resize(buf_block);
 	g_target_temp_data_16.resize(buf_block * 2);
@@ -75,16 +80,19 @@ void CSoundRender_TargetA::start(CSoundRender_Emitter* E)
 
 void CSoundRender_TargetA::render()
 {
-	for (u32 buf_idx = 0; buf_idx < sdef_target_count; buf_idx++)
-		fill_block(pBuffers[buf_idx]);
-
-	A_CHK(alSourceQueueBuffers(pSource, sdef_target_count, pBuffers));
+	fill_block(pBuffers[0]);
+	A_CHK(alSourceQueueBuffers(pSource, 1, &pBuffers[0]));
+	m_queued_initial = 1;
 	if (Slot != u32(-1) && !m_pEmitter->bIntro)
 	{
 		A_CHK(alSource3i(pSource, AL_AUXILIARY_SEND_FILTER, Slot, 0, AL_FILTER_NULL));
 	}
 	// demonized: explicitly disable effects by sending sounds to null slot, ie. not sending
+#ifdef _WIN32
 	else
+#else
+	else if (Slot != u32(-1))
+#endif
 	{
 		A_CHK(alSource3i(pSource, AL_AUXILIARY_SEND_FILTER, AL_EFFECTSLOT_NULL, 0, NULL));
 	}
@@ -95,6 +103,7 @@ void CSoundRender_TargetA::render()
 
 void CSoundRender_TargetA::stop()
 {
+	m_queued_initial = 0;
 	if (rendering)
 	{
 		A_CHK(alSourceStop(pSource));
@@ -110,15 +119,22 @@ void CSoundRender_TargetA::rewind()
 
 	A_CHK(alSourceStop(pSource));
 	A_CHK(alSourcei (pSource, AL_BUFFER, NULL));
-	for (u32 buf_idx = 0; buf_idx < sdef_target_count; buf_idx++)
-		fill_block(pBuffers[buf_idx]);
-	A_CHK(alSourceQueueBuffers (pSource, sdef_target_count, pBuffers));
+	fill_block(pBuffers[0]);
+	A_CHK(alSourceQueueBuffers (pSource, 1, &pBuffers[0]));
+	m_queued_initial = 1;
 	A_CHK(alSourcePlay (pSource));
 }
 
 void CSoundRender_TargetA::update()
 {
 	inherited::update();
+
+	if (m_queued_initial < sdef_target_count)
+	{
+		fill_block(pBuffers[m_queued_initial]);
+		A_CHK(alSourceQueueBuffers(pSource, 1, &pBuffers[m_queued_initial]));
+		++m_queued_initial;
+	}
 
 	ALint processed;
 	// Get status

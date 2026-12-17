@@ -1,9 +1,9 @@
 #include "stdafx.h"
-#include "igame_level.h"
+#include "IGame_Level.h"
 
 #include "xr_object.h"
-#include "../xrcdb/xr_area.h"
-#include "render.h"
+#include "../xrCDB/xr_area.h"
+#include "IRender.h"
 #include "xrLevel.h"
 //#include "fbasicvisual.h"
 #include "../Include/xrRender/RenderVisual.h"
@@ -15,44 +15,48 @@
 #include "mp_logging.h"
 #include "xr_collide_form.h"
 
+#ifdef _WIN32
 #pragma warning(push)
 #pragma warning(disable:4995)
 #include <intrin.h>
 #pragma warning(pop)
 
 #pragma intrinsic(_InterlockedCompareExchange)
+#endif
 
 inline void CObjectList::o_crow(CObject* O)
 {
-	Objects& crows = get_crows();
-	VERIFY(std::find(crows.begin(), crows.end(), O) == crows.end());
-	crows.push_back(O);
+	if (GetCurrentThreadId() == m_owner_thread_id)
+	{
+		Objects& crows = m_crows[0];
+		VERIFY(std::find(crows.begin(), crows.end(), O) == crows.end());
+		crows.push_back(O);
+	}
+	else
+	{
+		m_crows_cs.Enter();
+		Objects& crows = m_crows[1];
+		if (std::find(crows.begin(), crows.end(), O) == crows.end())
+			crows.push_back(O);
+		m_crows_cs.Leave();
+	}
 
 	O->dwFrame_AsCrow = Device.dwFrame;
 }
 
 void CObject::MakeMeCrow()
 {
-	if (Props.crow)
+	if (m_crow_flag.load(std::memory_order_acquire))
 		return;
 
 	if (!processing_enabled())
 		return;
 
-	u32 const device_frame_id = Device.dwFrame;
-	u32 const object_frame_id = dwFrame_AsCrow;
-	if (
-		(u32)_InterlockedCompareExchange(
-			(long*)&dwFrame_AsCrow,
-			device_frame_id,
-			object_frame_id
-		) == device_frame_id
-	)
+	if (m_crow_flag.exchange(1, std::memory_order_acq_rel) != 0)
 		return;
 
-	VERIFY(dwFrame_AsCrow == device_frame_id);
-
-	Props.crow = 1;
+	u32 const device_frame_id = Device.dwFrame;
+	dwFrame_AsCrow = device_frame_id;
 	g_pGameLevel->Objects.o_crow(this);
 }
 

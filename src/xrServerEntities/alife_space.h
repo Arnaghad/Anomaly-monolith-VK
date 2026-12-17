@@ -11,7 +11,10 @@
 //#include "../xrcore/_std_extensions.h"
 
 // ALife objects, events and tasks
-#define ALIFE_VERSION				0x0006
+#define ALIFE_VERSION_LEGACY_LJ20	0x0006
+#define ALIFE_VERSION_GC64			0x0007
+#define ALIFE_VERSION_MIN_COMPAT	ALIFE_VERSION_LEGACY_LJ20
+#define ALIFE_VERSION				ALIFE_VERSION_GC64
 #define ALIFE_CHUNK_DATA			0x0000
 #define SPAWN_CHUNK_DATA			0x0001
 #define OBJECT_CHUNK_DATA			0x0002

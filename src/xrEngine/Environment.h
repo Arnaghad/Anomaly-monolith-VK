@@ -265,6 +265,8 @@ public:
 	DEFINE_VECTOR(CEnvAmbient*, EnvAmbVec, EnvAmbVecIt);
 	DEFINE_VECTOR(CEnvDescriptor*, EnvVec, EnvIt);
 	DEFINE_MAP_PRED(shared_str, EnvVec, EnvsMap, EnvsMapIt, str_pred);
+	FvectorVec const& clouds_verts() const noexcept { return CloudsVerts; }
+	U16Vec const& clouds_indices() const noexcept { return CloudsIndices; }
 private:
 	// clouds
 	FvectorVec CloudsVerts;

@@ -14,6 +14,7 @@
 using namespace PAPI;
 using namespace PS;
 
+#ifndef XRAY_NATIVE_R5
 static void ApplyTexgen(const Fmatrix& mVP)
 {
 	Fmatrix mTexgen;
@@ -43,6 +44,8 @@ static void ApplyTexgen(const Fmatrix& mVP)
 	mTexgen.mul(mTexelAdjust, mVP);
 	RCache.set_c("mVPTexgen", mTexgen);
 }
+
+#endif
 
 void PS::OnEffectParticleBirth(void* owner, u32, PAPI::Particle& m, u32)
 {
@@ -222,7 +225,9 @@ BOOL CParticleEffect::Compile(CPEDef* def)
 		if (m_Def->m_Flags.is(CPEDef::dfTimeLimit))
 			m_fElapsedLimit = m_Def->m_fTimeLimit;
 	}
-	if (def) shader = def->m_CachedShader;
+#ifndef XRAY_NATIVE_R5
+	if (def && HW.pDevice) shader = def->m_CachedShader;
+#endif
 	return TRUE;
 }
 
@@ -239,14 +244,15 @@ u32 CParticleEffect::ParticlesCount()
 //------------------------------------------------------------------------------
 // Render
 //------------------------------------------------------------------------------
-void CParticleEffect::Copy(dxRender_Visual*)
+void CParticleEffect::Copy(iRender_Visual*)
 {
 	FATAL("Can't duplicate particle system - NOT IMPLEMENTED");
 }
 
 void CParticleEffect::OnDeviceCreate()
 {
-	if (m_Def)
+#ifndef XRAY_NATIVE_R5
+	if (m_Def && HW.pDevice)
 	{
 		if (m_Def->m_Flags.is(CPEDef::dfSprite))
 		{
@@ -254,10 +260,12 @@ void CParticleEffect::OnDeviceCreate()
 			if (m_Def) shader = m_Def->m_CachedShader;
 		}
 	}
+#endif
 }
 
 void CParticleEffect::OnDeviceDestroy()
 {
+#ifndef XRAY_NATIVE_R5
 	if (m_Def)
 	{
 		if (m_Def->m_Flags.is(CPEDef::dfSprite))
@@ -266,8 +274,13 @@ void CParticleEffect::OnDeviceDestroy()
 			shader.destroy();
 		}
 	}
+#endif
 }
 
+#ifdef XRAY_NATIVE_R5
+// Vulkan collects and draws the simulated particle sprites from vkRender.
+void CParticleEffect::Render(float) {}
+#else
 #ifndef _EDITOR
 //----------------------------------------------------
 IC void FillSprite_fpu(FVF::LIT*& pv, const Fvector& T, const Fvector& R, const Fvector& pos, const Fvector2& lt,
@@ -793,3 +806,5 @@ void CParticleEffect::Render(float )
 }
 
 #endif  // _EDITOR
+
+#endif

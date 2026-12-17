@@ -1,7 +1,7 @@
 #pragma once
 
 #include "inventory_item_object.h"
-#include "huditem.h"
+#include "HudItem.h"
 
 class CHudItemObject :
 	public CInventoryItemObject,
@@ -15,7 +15,7 @@ public:
 	virtual DLL_Pure* _construct();
 
 public:
-	virtual CHudItem* cast_hud_item() { return this; }
+	virtual CHudItem* cast_hud_item();
 
 public:
 	virtual void Load(LPCSTR section);

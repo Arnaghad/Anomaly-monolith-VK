@@ -78,10 +78,18 @@ namespace xr_imgui
 
         string_path fName;
         FS.update_path(fName, "$app_data_root$", io.IniFilename);
+#ifdef _WIN32
         io.IniFilename = xr_strdup(fName);
+#else
+        io.IniFilename = xr_strdup(xr_posix_resolve_create_path(fName).c_str());
+#endif
 
         FS.update_path(fName, "$logs$", io.LogFilename);
+#ifdef _WIN32
         io.LogFilename = xr_strdup(fName);
+#else
+        io.LogFilename = xr_strdup(xr_posix_resolve_create_path(fName).c_str());
+#endif
 
         string_path configPath;
         FS.update_path(configPath, "$game_textures$", "fonts\\$default.ltx");
@@ -168,9 +176,7 @@ namespace xr_imgui
 
         if (io.WantSetMousePos)
         {
-            POINT pos = { (int)io.MousePos.x, (int)io.MousePos.y };
-            ClientToScreen(Device.m_hWnd, &pos);
-            SetCursorPos(pos.x, pos.y);
+            Device.WarpMouseInWindow(static_cast<int>(io.MousePos.x), static_cast<int>(io.MousePos.y));
         }
 
         const bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_AnyWindow);

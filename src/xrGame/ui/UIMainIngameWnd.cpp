@@ -1,28 +1,28 @@
-#include "stdafx.h"
+#include "StdAfx.h"
 
 #include "UIMainIngameWnd.h"
 #include "UIMessagesWindow.h"
 #include "../UIZoneMap.h"
 
 
-#include <dinput.h>
-#include "../actor.h"
+#include <xr_input_keys.h>
+#include "../Actor.h"
 #include "../ActorCondition.h"
 #include "../EntityCondition.h"
 #include "../CustomOutfit.h"
 #include "../ActorHelmet.h"
 #include "../PDA.h"
 #include "../xrServerEntities/character_info.h"
-#include "../inventory.h"
+#include "../Inventory.h"
 #include "../UIGameSP.h"
-#include "../weaponmagazined.h"
-#include "../missile.h"
+#include "../WeaponMagazined.h"
+#include "../Missile.h"
 #include "../Grenade.h"
-#include "../xrServerEntities/xrServer_objects_ALife.h"
+#include "../xrServerEntities/xrServer_Objects_ALife.h"
 #include "../alife_simulator.h"
 #include "../alife_object_registry.h"
 #include "../game_cl_base.h"
-#include "../level.h"
+#include "../Level.h"
 #include "../seniority_hierarchy_holder.h"
 
 #include "../date_time.h"
@@ -256,7 +256,7 @@ void CUIMainIngameWnd::Init()
 		string32 path;
 		xr_sprintf(path, "quick_slot%d", i);
 		CUIXmlInit::InitStatic(uiXml, path, 0, m_quick_slots_icons.back());
-		xr_sprintf(path, "%s:counter", path);
+		xr_sprintf(path, "quick_slot%d:counter", i);
 		UIHelper::CreateStatic(uiXml, path, m_quick_slots_icons.back());
 	}
 	m_QuickSlotText1 = UIHelper::CreateTextWnd(uiXml, "quick_slot0_text", this);

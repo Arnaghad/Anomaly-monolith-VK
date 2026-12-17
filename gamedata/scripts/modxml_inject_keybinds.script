@@ -44,7 +44,7 @@ function RegisterUBGLKeybindSeparationInjector()
 			xml_obj:insertFromXMLString(new_node)
 		end
 
-		if xml_file_name == [[text\rus\ui_st_keybinding.xml]] then
+		if xml_file_name == [[text\ukr\ui_st_keybinding.xml]] then
 			local string_nodes = xml_obj:query("string[id=kb_func] > text")
 
 			if string_nodes[1] then
@@ -52,7 +52,7 @@ function RegisterUBGLKeybindSeparationInjector()
 				local target_text = xml_obj:getText(string_node)
 				if target_text then
 
-					local text_overwrite = "Альтернативное прицеливание"
+					local text_overwrite = "Альтернативне прицілювання"
 					xml_obj:setText(string_node, text_overwrite)
 				end
 			end
@@ -60,7 +60,7 @@ function RegisterUBGLKeybindSeparationInjector()
 			local new_node = 
 			[[
             <string id="kb_switch_ubgl">
-            <text>Подствольник</text>
+            <text>Підствольний гранатомет</text>
             </string>
 			]]
 
@@ -94,11 +94,11 @@ function RegisterImGuiKeybindInjector()
 			xml_obj:insertFromXMLString(new_node)
 		end
 
-		if xml_file_name == [[text\rus\ui_st_keybinding.xml]] then
+		if xml_file_name == [[text\ukr\ui_st_keybinding.xml]] then
 			local new_node = 
 			[[
             <string id="kb_editor">
-            <text>ImGui редактор</text>
+            <text>Редактор ImGui</text>
             </string>
 			]]
 

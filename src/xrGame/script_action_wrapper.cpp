@@ -11,6 +11,7 @@
 #include "script_game_object.h"
 #include "ai_space.h"
 #include "script_engine.h"
+#include "r5_stk_probe.h"
 
 void CScriptActionWrapper::setup(CScriptGameObject* object, CPropertyStorage* storage)
 {
@@ -24,6 +25,7 @@ void CScriptActionWrapper::setup_static(CScriptActionBase* action, CScriptGameOb
 
 void CScriptActionWrapper::initialize()
 {
+	r5_probe::StkPhase _r5p(r5_probe::slot_act_lua, m_action_name);
 	::luabind::call_member<void>(this, "initialize");
 }
 
@@ -34,6 +36,7 @@ void CScriptActionWrapper::initialize_static(CScriptActionBase* action)
 
 void CScriptActionWrapper::execute()
 {
+	r5_probe::StkPhase _r5p(r5_probe::slot_act_lua, m_action_name);
 	::luabind::call_member<void>(this, "execute");
 }
 
@@ -44,6 +47,7 @@ void CScriptActionWrapper::execute_static(CScriptActionBase* action)
 
 void CScriptActionWrapper::finalize()
 {
+	r5_probe::StkPhase _r5p(r5_probe::slot_act_lua, m_action_name);
 	::luabind::call_member<void>(this, "finalize");
 }
 

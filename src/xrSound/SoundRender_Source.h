@@ -17,7 +17,16 @@ public:
 	float fTimeTotal;
 	u32 dwBytesTotal;
 
-	WAVEFORMATEX m_wformat;
+	struct PcmFormat
+	{
+		u32 nSamplesPerSec;
+		u16 nChannels;
+		u16 wBitsPerSample;
+		u16 nBlockAlign;
+		u32 nAvgBytesPerSec;
+	};
+
+	PcmFormat m_wformat{};
 
 	float m_fBaseVolume;
 	float m_fMinDist;

@@ -166,6 +166,7 @@ public:
 	void RemovePPEffector(EEffectorPPType type);
 
 	IC Fvector Position() const { return m_cam_info.p; }
+	IC void SetPosition(const Fvector& P) { m_cam_info.p.set(P); }
 	IC Fvector Direction() const { return m_cam_info.d; }
 	IC Fvector Up() const { return m_cam_info.n; }
 	IC Fvector Right() const { return m_cam_info.r; }

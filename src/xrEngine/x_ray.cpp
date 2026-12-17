@@ -6,34 +6,75 @@
 // AlexMX - Alexander Maksimchuk
 //-----------------------------------------------------------------------------
 #include "stdafx.h"
-#include "igame_level.h"
-#include "igame_persistent.h"
+#include "IGame_Level.h"
+#include "IGame_Persistent.h"
 
 #include "dedicated_server_only.h"
 #include "no_single.h"
 #include "../xrNetServer/NET_AuthCheck.h"
 
 #include "xr_input.h"
-#include "xr_ioconsole.h"
+#include "XR_IOConsole.h"
 #include "x_ray.h"
+#include "renderer_selection.h"
+
+extern xray::render_select::RuntimeRendererState g_renderer_runtime_state;
+extern xr_token* vid_quality_token;
+
+static std::string read_user_ltx_renderer_line(LPCSTR cfg_file)
+{
+	if (!cfg_file || !cfg_file[0])
+		return {};
+
+	string_path cfg_name;
+	xr_strcpy(cfg_name, cfg_file);
+	if (!strext(cfg_name))
+		xr_strcat(cfg_name, ".ltx");
+
+	string_path cfg_full_name;
+	FS.update_path(cfg_full_name, "$app_data_root$", cfg_name);
+	if (NULL == FS.exist(cfg_full_name))
+		FS.update_path(cfg_full_name, "$fs_root$", cfg_name);
+	if (NULL == FS.exist(cfg_full_name))
+		xr_strcpy(cfg_full_name, cfg_name);
+
+	std::string found;
+	IReader* F = FS.r_open(cfg_full_name);
+	if (F != NULL)
+	{
+		string1024 str;
+		while (!F->eof())
+		{
+			F->r_string(str, sizeof(str));
+			const std::string normalized = xray::render_select::normalize_user_ltx_renderer_token(str);
+			if (!normalized.empty())
+				found = normalized;
+		}
+		FS.r_close(F);
+	}
+	return found;
+}
 #include "std_classes.h"
 #include "GameFont.h"
-#include "resource.h"
 #include "LightAnimLibrary.h"
-#include "../xrcdb/ispatial.h"
+#include "../xrCDB/ISpatial.h"
+#ifdef _WIN32
+#include "resource.h"
 #include "Text_Console.h"
 #include <process.h>
+#include <discord/discord.h>
+#else
+#include <atomic>
+#include <signal.h>
+#endif
 #include <locale.h>
 
-#include <unicode\unistr.h>
-#include <unicode\ucnv.h>
-#include <discord\discord.h>
+#include <unicode/unistr.h>
+#include <unicode/ucnv.h>
 #include "../xrCore/profiler.h"
 
-#include "xrSash.h"
+#include "xrSASH.h"
 #include "MonitorList.h"
-
-extern "C" void XR_EARLY_INIT();
 
 //#include "securom_api.h"
 
@@ -42,9 +83,11 @@ extern "C" void XR_EARLY_INIT();
 #define XRAY_MONOLITH_VERSION "X-Ray Monolith v1.5.3"
 ENGINE_API CInifile* pGameIni = NULL;
 BOOL g_bIntroFinished = FALSE;
+#ifdef _WIN32
 extern void Intro(void* fn);
 extern void Intro_DSHOW(void* fn);
 extern int PASCAL IntroDSHOW_wnd(HINSTANCE hInstC, HINSTANCE hInstP, LPSTR lpCmdLine, int nCmdShow);
+#endif
 //int max_load_stage = 0;
 
 // computing build id
@@ -57,11 +100,15 @@ XRCORE_API u32 build_id;
 
 
 //Discord
+#ifdef _WIN32
 discord::Core* discord_core{};
 discord::Activity discordPresence{};
 static int64_t StartTime;
 bool use_discord = true;
 #pragma comment(lib, "discord_game_sdk.lib")
+#else
+bool use_discord = false;
+#endif
 rpc_info discord_gameinfo;
 rpc_strings discord_strings;
 float discord_update_rate = .5f;
@@ -72,10 +119,17 @@ float discord_update_rate = .5f;
 //#pragma comment(lib, "sicudt.lib")
 
 //Reshade
+#ifdef _WIN32
 #pragma comment(lib, "reshadecompat.lib")
 bool use_reshade = false;
 extern bool init_reshade();
 extern void unregister_reshade();
+#else
+bool use_reshade = false;
+bool init_reshade() { return false; }
+void unregister_reshade() {}
+void render_reshade_effects() {}
+#endif
 extern void GetMonitorResolution(u32& horizontal, u32& vertical);
 extern void GetMonitorPosition(int& x, int& y);
 
@@ -155,7 +209,9 @@ struct _SoundProcessor : public pureFrame
 //////////////////////////////////////////////////////////////////////////
 // global variables
 ENGINE_API CApplication* pApp = NULL;
+#ifdef _WIN32
 static HWND logoWindow = NULL;
+#endif
 
 int doLauncher();
 void doBenchmark(LPCSTR name);
@@ -234,7 +290,7 @@ PROTECT_API void InitConsole()
 {
 	////SECUROM_MARKER_SECURITY_ON(5)
 
-#ifdef DEDICATED_SERVER
+#if defined(DEDICATED_SERVER) && defined(_WIN32)
     {
         Console = xr_new<CTextConsole>();
     }
@@ -368,7 +424,7 @@ LPCSTR xr_ToUTF8(LPCSTR input, int max_length)
 }
 
 //Discord Rich Presence - Rezy ------------------------------------------------
-
+#ifdef _WIN32
 void DiscordLog(discord::LogLevel level, std::string message)
 {
 	Msg("[Discord RPC]: %s", message.c_str());
@@ -559,6 +615,9 @@ void clearDiscordPresence()
 	if (discord_core)
 		discord_core->ActivityManager().ClearActivity([](discord::Result result) {});
 }
+#else
+void clearDiscordPresence() {}
+#endif // _WIN32
 
 void Startup()
 {
@@ -567,7 +626,9 @@ void Startup()
 #endif
 
 	InitSound1();
+	g_renderer_runtime_state.executing_user_script = true;
 	execUserScript();
+	g_renderer_runtime_state.executing_user_script = false;
 	InitSound2();
 
 #ifndef DEDICATED_SERVER
@@ -627,12 +688,14 @@ void Startup()
 	g_SpatialSpace = xr_new<ISpatial_DB>();
 	g_SpatialSpacePhysic = xr_new<ISpatial_DB>();
 
+#ifdef _WIN32
 	// Destroy LOGO
 	DestroyWindow(logoWindow);
 	logoWindow = NULL;
 
 	//Discord Rich Presence - Rezy
 	Init_Discord();
+#endif
 
 	//Reshade
 	use_reshade = init_reshade();
@@ -647,8 +710,10 @@ void Startup()
 
 	Device.Run();
 
+#ifdef _WIN32
 	// Discord
 	clearDiscordPresence();
+#endif
 
 	//Reshade
 	if (use_reshade)
@@ -687,6 +752,7 @@ void Startup()
 	destroyEngine();
 }
 
+#ifdef _WIN32
 static INT_PTR CALLBACK logDlgProc(HWND hw, UINT msg, WPARAM wp, LPARAM lp)
 {
 	switch (msg)
@@ -889,6 +955,7 @@ struct damn_keys_filter
 #undef dwStickyKeysStructSize
 #undef dwFilterKeysStructSize
 #undef dwToggleKeysStructSize
+#endif // _WIN32
 
 #include "xr_ioc_cmd.h"
 
@@ -951,6 +1018,7 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 	Debug._initialize(false);
 #endif // DEDICATED_SERVER
 
+#ifdef _WIN32
 	if (!IsDebuggerPresent())
 	{
 		HMODULE const kernel32 = LoadLibrary("kernel32.dll");
@@ -976,12 +1044,13 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 #endif
 		}
 	}
+#endif
 
 	// foo();
 #ifndef DEDICATED_SERVER
 
 	// Check for another instance
-#ifdef NO_MULTI_INSTANCES
+#if defined(NO_MULTI_INSTANCES) && defined(_WIN32)
 #define STALKER_PRESENCE_MUTEX "Local\\STALKER-COP"
 	char exePath[MAX_PATH] = {};
 	DWORD bytes = GetModuleFileNameA(NULL, exePath, MAX_PATH);
@@ -1018,6 +1087,7 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
     g_dedicated_server = true;
 #endif // DEDICATED_SERVER
 
+#ifdef _WIN32
 	// Title window
     logoWindow = CreateDialog(GetModuleHandle(NULL), MAKEINTRESOURCE(IDD_STARTUP), 0, logDlgProc);
    
@@ -1056,6 +1126,7 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 	);
 	
 	UpdateWindow(logoWindow);
+#endif
 
 	// AVI
 	g_bIntroFinished = TRUE;
@@ -1115,8 +1186,10 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 
 #ifndef DEDICATED_SERVER
 	{
+#ifdef _WIN32
 		damn_keys_filter filter;
 		(void)filter;
+#endif
 #endif // DEDICATED_SERVER
 
 		FPU::m24r();
@@ -1162,26 +1235,82 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 		};
 
 #ifndef DEDICATED_SERVER
-		if (strstr(Core.Params, "-r2a"))
-			Console->Execute("renderer renderer_r2a");
-		else if (strstr(Core.Params, "-r2"))
-			Console->Execute("renderer renderer_r2");
-		else
 		{
-			CCC_LoadCFG_custom* pTmp = xr_new<CCC_LoadCFG_custom>("renderer ");
-			pTmp->Execute(Console->ConfigFile);
-			xr_delete(pTmp);
+			std::vector<std::string> supported_tokens;
+			for (auto tok = vid_quality_token; tok && tok->name; ++tok)
+				supported_tokens.emplace_back(tok->name);
+
+#ifdef XRAY_NATIVE_R5
+			constexpr auto exe_kind = xray::render_select::ExecutableRendererKind::NativeR5;
+			constexpr bool has_r5_bridge = true;
+#elif defined(STATIC_RENDERER_R1)
+			constexpr auto exe_kind = xray::render_select::ExecutableRendererKind::R1;
+			constexpr bool has_r5_bridge = false;
+#elif defined(STATIC_RENDERER_R2)
+			constexpr auto exe_kind = xray::render_select::ExecutableRendererKind::R2;
+			constexpr bool has_r5_bridge = false;
+#elif defined(STATIC_RENDERER_R3)
+			constexpr auto exe_kind = xray::render_select::ExecutableRendererKind::R3;
+			constexpr bool has_r5_bridge = false;
+#else
+			constexpr auto exe_kind = xray::render_select::ExecutableRendererKind::R4;
+#ifdef XRAY_ENABLE_R5_BRIDGE
+			constexpr bool has_r5_bridge = true;
+#else
+			constexpr bool has_r5_bridge = false;
+#endif
+#endif
+
+			std::string exe_basename_lower;
+#ifdef _WIN32
+			char exe_path[MAX_PATH] = {};
+			if (GetModuleFileNameA(nullptr, exe_path, MAX_PATH) > 0)
+			{
+				const char* base = exe_path;
+				for (const char* p = exe_path; *p; ++p)
+				{
+					if (*p == '\\' || *p == '/')
+						base = p + 1;
+				}
+				exe_basename_lower = xray::render_select::ascii_tolower(base);
+			}
+#endif
+
+			const std::string user_ltx_tok = read_user_ltx_renderer_line(Console->ConfigFile);
+			const auto sel = xray::render_select::select_startup_renderer(
+				exe_kind,
+				has_r5_bridge,
+				supported_tokens,
+				Core.ProcessParams ? Core.ProcessParams : "",
+				Core.CommandLineFileParams ? Core.CommandLineFileParams : "",
+				exe_basename_lower,
+				user_ltx_tok);
+
+			for (const auto& msg : sel.ignored_messages)
+				Msg("~ %s", msg.c_str());
+
+			g_renderer_runtime_state.cli_override = sel.from_cli_override;
+			g_renderer_runtime_state.user_saved_token = sel.preserved_user_token;
+
+			if (!sel.token.empty())
+			{
+				string128 cmd_buf;
+				xr_sprintf(cmd_buf, "renderer %s", sel.token.c_str());
+				Console->Execute(cmd_buf);
+			}
 		}
 #else
         Console->Execute("renderer renderer_r1");
 #endif
 		//. InitInput ( );
 		Engine.External.Initialize();
+		g_renderer_runtime_state.startup_locked = true;
 		Console->Execute("stat_memory");
 
 		Startup();
 		Core._destroy();
 
+#ifdef _WIN32
 		// check for need to execute something external
 		if (/*xr_strlen(g_sLaunchOnExit_params) && */xr_strlen(g_sLaunchOnExit_app))
 		{
@@ -1196,8 +1325,9 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 			CreateProcess(g_sLaunchOnExit_app, g_sLaunchOnExit_params, NULL, NULL, FALSE, 0, NULL,
 			              temp_wf, &si, &pi);
 		}
+#endif
 #ifndef DEDICATED_SERVER
-#ifdef NO_MULTI_INSTANCES
+#if defined(NO_MULTI_INSTANCES) && defined(_WIN32)
 		// Delete application presence mutex
 		CloseHandle(hCheckPresenceMutex);
 #endif
@@ -1208,6 +1338,7 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 	return 0;
 }
 
+#ifdef _WIN32
 int stack_overflow_exception_filter(int exception_code)
 {
 	if (exception_code == EXCEPTION_STACK_OVERFLOW)
@@ -1221,9 +1352,12 @@ int stack_overflow_exception_filter(int exception_code)
 	else
 		return EXCEPTION_CONTINUE_SEARCH;
 }
+#endif
 
+#ifdef _WIN32
 //extern BOOL DllMainOpenAL32(HANDLE module, DWORD reason, LPVOID reserved);
 extern BOOL DllMainXrCore(HANDLE hinstDLL, DWORD ul_reason_for_call, LPVOID lpvReserved);
+#endif
 extern BOOL DllMainXrPhysics(HANDLE hModule, DWORD ul_reason_for_call, LPVOID lpReserved);
 
 //extern BOOL DllMainXrGame(HANDLE hModule, u32 ul_reason_for_call, LPVOID lpReserved);
@@ -1233,15 +1367,14 @@ extern BOOL DllMainXrPhysics(HANDLE hModule, DWORD ul_reason_for_call, LPVOID lp
 //extern BOOL DllMainXrRenderR3(HANDLE hModule, DWORD  ul_reason_for_call, LPVOID lpReserved);
 //extern BOOL DllMainXrRenderR4(HANDLE hModule, DWORD  ul_reason_for_call, LPVOID lpReserved);
 
+#ifdef _WIN32
 int APIENTRY WinMain(HINSTANCE hInstance,
                      HINSTANCE hPrevInstance,
                      char* lpCmdLine,
                      int nCmdShow)
 {
-  // Initialize LuaJIT low-memory pool FIRST, before any DLLs load and fragment
-	// the lower 2GB address space.
-	XR_EARLY_INIT();
-  
+	// LuaJIT 2.1 GC64 uses full 47-bit user-space addressing; no low-2GB pre-reservation needed.
+
 	// Enable per-monitor DPI awareness so GetMonitorInfo returns real pixel sizes.
 	// Without this, monitors with different DPI scaling report wrong resolutions
 	// (e.g. a 1920x1080 secondary monitor reports 2400x1290 when primary is at 125%).
@@ -1297,6 +1430,39 @@ int APIENTRY WinMain(HINSTANCE hInstance,
 
 	return (0);
 }
+#else
+static std::atomic<bool> g_posix_quit_requested{false};
+
+static void posix_signal_handler(int) noexcept
+{
+	g_posix_quit_requested.store(true, std::memory_order_release);
+}
+
+bool xr_poll_posix_quit_signal()
+{
+	return g_posix_quit_requested.exchange(false, std::memory_order_acq_rel);
+}
+
+int main(int argc, char** argv)
+{
+	struct sigaction sa{};
+	sa.sa_handler = posix_signal_handler;
+	sigemptyset(&sa.sa_mask);
+	sa.sa_flags = 0;
+	sigaction(SIGINT, &sa, nullptr);
+	sigaction(SIGTERM, &sa, nullptr);
+
+	xr_set_command_line(argc, argv);
+
+	DllMainXrPhysics(nullptr, DLL_PROCESS_ATTACH, nullptr);
+
+	int const rc = WinMain_impl(nullptr, nullptr, GetCommandLineA(), 0);
+
+	DllMainXrPhysics(nullptr, DLL_PROCESS_DETACH, nullptr);
+
+	return rc;
+}
+#endif
 
 LPCSTR _GetFontTexName(LPCSTR section) { return GetFontTextureName(section); }
 
@@ -1388,7 +1554,10 @@ void CApplication::OnEvent(EVENT E, u64 P1, u64 P2)
 	{
 		g_SASH.EndBenchmark();
 
+		Device.RequestQuit();
+#ifdef _WIN32
 		PostQuitMessage(0);
+#endif
 
 		for (u32 i = 0; i < Levels.size(); i++)
 		{
@@ -1567,6 +1736,109 @@ PROTECT_API void CApplication::LoadDraw()
 		load_draw_internal();
 
 	Device.End();
+}
+
+#define IsSpace(ch)       ((ch) == ' ' || (ch) == '\t' || (ch) == '\r' || (ch) == '\n' || (ch) == ',' || (ch) == '.' || (ch) == ':' || (ch) == '!')
+
+static void parse_word(LPCSTR str, CGameFont* font, float& length, LPCSTR& next_word)
+{
+	length = 0.0f;
+	while (*str && !IsSpace(*str))
+	{
+		length += font->SizeOf_(*str);
+		++str;
+	}
+	next_word = (*str) ? str + 1 : str;
+}
+
+static void draw_multiline_text(CGameFont* F, float fTargetWidth, LPCSTR pszText)
+{
+	if (!pszText || xr_strlen(pszText) == 0)
+		return;
+
+	bool const multibyte = F->IsMultibyte();
+	// CGameFont queues at most 1023 bytes per line.
+	const auto out_line = [F, multibyte](LPCSTR text, size_t length)
+	{
+		do
+		{
+			size_t count = _min(length, sizeof(string1024) - 1);
+			if (multibyte && count < length)
+			{
+				while (count > 1 && (static_cast<u8>(text[count]) & 0xc0) == 0x80)
+					--count;
+			}
+			F->OutNext("%.*s", static_cast<int>(count), text);
+			text += count;
+			length -= count;
+		} while (length);
+	};
+
+	if (multibyte)
+	{
+		u16 markers[MAX_MB_CHARS];
+		LPCSTR begin = pszText;
+		for (LPCSTR end = pszText; ; ++end)
+		{
+			const bool escaped_newline = end[0] == '\\' && end[1] == 'n';
+			if (*end && *end != '\n' && *end != '\r' && !escaped_newline)
+				continue;
+
+			// Reuse the multibyte wrapping and kinsoku rules used by CUILines.
+			const xr_string paragraph(begin, end - begin);
+			const u16 count = F->SplitByWidth(markers, MAX_MB_CHARS, fTargetWidth, paragraph.c_str());
+			size_t from = 0;
+			for (u16 i = 0; i < count; ++i)
+			{
+				out_line(paragraph.c_str() + from, markers[i] - from);
+				from = markers[i];
+			}
+			out_line(paragraph.c_str() + from, paragraph.size() - from);
+
+			if (!*end)
+				break;
+			if (escaped_newline || (*end == '\r' && end[1] == '\n'))
+				++end;
+			begin = end + 1;
+		}
+		return;
+	}
+
+	LPCSTR line_begin = pszText;
+	LPCSTR word = pszText;
+	float line_width = 0.0f;
+	while (*word)
+	{
+		float word_width;
+		LPCSTR next_word;
+		parse_word(word, F, word_width, next_word);
+		if (word != line_begin && line_width + word_width > fTargetWidth)
+		{
+			out_line(line_begin, word - line_begin);
+			line_begin = word;
+			line_width = 0.0f;
+		}
+		line_width += word_width;
+		word = next_word;
+	}
+	out_line(line_begin, word - line_begin);
+}
+
+#undef IsSpace
+
+void CApplication::draw_loading_text(float x, float y, float width)
+{
+	if (!pFontSystem)
+		return;
+	pFontSystem->Clear();
+	pFontSystem->SetColor(color_rgba(103, 103, 103, 255));
+	pFontSystem->SetAligment(CGameFont::alCenter);
+	pFontSystem->OutSet(x, y);
+	pFontSystem->OutNext("%s", ls_header);
+	pFontSystem->OutNext("");
+	pFontSystem->OutNext("%s", ls_tip_number);
+	draw_multiline_text(pFontSystem, width, ls_tip);
+	pFontSystem->OnRender();
 }
 
 void CApplication::LoadTitleInt(LPCSTR str1, LPCSTR str2, LPCSTR str3)
@@ -1852,6 +2124,7 @@ extern "C" {
 typedef int __cdecl LauncherFunc(int);
 }
 
+#ifdef _WIN32
 HMODULE hLauncher = NULL;
 LauncherFunc* pLauncher = NULL;
 
@@ -1877,6 +2150,7 @@ void FreeLauncher()
 		pLauncher = NULL;
 	};
 }
+#endif
 
 int doLauncher()
 {
@@ -1938,6 +2212,7 @@ void doBenchmark(LPCSTR name)
 
 
 		Engine.External.Initialize();
+		g_renderer_runtime_state.startup_locked = true;
 
 		xr_strcpy(Console->ConfigFile, "user.ltx");
 		if (strstr(Core.Params, "-ltx "))

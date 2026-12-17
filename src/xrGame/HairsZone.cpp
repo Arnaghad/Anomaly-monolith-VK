@@ -1,11 +1,13 @@
 #include "pch_script.h"
 #include "HairsZone.h"
-#include "level.h"
+#include "Level.h"
 #include "PhysicsShellHolder.h"
 #include "entity_alive.h"
 #include "PHMovementControl.h"
 #include "CharacterPhysicsSupport.h"
-#include "../xrengine/xr_collide_form.h"
+#include "../xrEngine/xr_collide_form.h"
+
+CHairsZone::~CHairsZone() = default;
 
 bool CHairsZone::BlowoutState()
 {

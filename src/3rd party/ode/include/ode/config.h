@@ -41,6 +41,8 @@ extern "C" {
 
 #include <stdarg.h>
 
+#include <stdint.h>
+
 #include <malloc.h>		// for alloca under windows
 
 #include <string.h>

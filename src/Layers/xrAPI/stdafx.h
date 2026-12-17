@@ -24,8 +24,12 @@
 #endif
 
 #define WIN32_LEAN_AND_MEAN		// Exclude rarely-used stuff from Windows headers
+#ifdef _WIN32
 // Windows Header Files:
 #include <windows.h>
+#else
+#include "../../xrCore/pal/win32_compat.h"
+#endif
 
 
 // TODO: reference additional headers your program requires here

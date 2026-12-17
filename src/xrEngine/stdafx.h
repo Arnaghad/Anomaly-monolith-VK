@@ -3,7 +3,7 @@
 #pragma once
 
 #ifdef _EDITOR
-#include "..\editors\ECore\stdafx.h"
+#include "../editors/ECore/stdafx.h"
 #else
 
 #ifndef NDEBUG
@@ -23,11 +23,20 @@
 # define D3D_DEBUG_INFO
 #endif
 
+#ifdef _WIN32
 #pragma warning(push)
 #pragma warning(disable:4995)
 #include <d3d9.h>
 //#include <dplay8.h>
 #pragma warning(pop)
+#else
+#ifndef D3DCOLOR_ARGB
+typedef u32 D3DCOLOR;
+#define D3DCOLOR_ARGB(a, r, g, b) ((D3DCOLOR)((((a) & 0xff) << 24) | (((r) & 0xff) << 16) | (((g) & 0xff) << 8) | ((b) & 0xff)))
+#define D3DCOLOR_RGBA(r, g, b, a) D3DCOLOR_ARGB(a, r, g, b)
+#define D3DCOLOR_XRGB(r, g, b) D3DCOLOR_ARGB(0xff, r, g, b)
+#endif
+#endif
 
 // you must define ENGINE_BUILD then building the engine itself
 // and not define it if you are about to build DLL
@@ -52,17 +61,17 @@
 #define ECORE_API
 
 // Our headers
-#include "engine.h"
+#include "Engine.h"
 #include "defines.h"
 #ifndef NO_XRLOG
-#include "../xrcore/log.h"
+#include "../xrCore/log.h"
 #endif
 #include "device.h"
-#include "../xrcore/fs.h"
+#include "../xrCore/FS.h"
 
-#include "../xrcdb/xrXRC.h"
+#include "../xrCDB/xrXRC.h"
 
-#include "../xrSound/sound.h"
+#include "../xrSound/Sound.h"
 
 extern ENGINE_API CInifile* pGameIni;
 

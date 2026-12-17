@@ -1,5 +1,5 @@
 #include "stdafx.h"
-#include "../xrRender/resourcemanager.h"
+#include "../xrRender/ResourceManager.h"
 #include "blender_light_occq.h"
 #include "blender_light_mask.h"
 #include "blender_light_direct.h"
@@ -12,7 +12,7 @@
 #include "blender_ssao.h"
 #include "dx11MinMaxSMBlender.h"
 #include "dx11HDAOCSBlender.h"
-#include "../xrRenderDX10/msaa/dx10MSAABlender.h"
+#include "../xrRenderDX10/MSAA/dx10MSAABlender.h"
 #include "../xrRenderDX10/DX10 Rain/dx10RainBlender.h"
 ////////////////////////////lvutner
 #include "blender_ss_sunshafts.h"
@@ -32,7 +32,7 @@
 #include "../xrRender/dxRenderDeviceRender.h"
 #include "../xrRender/xrRender_console.h"
 
-#include <D3DX10Tex.h>
+#include <D3DX10tex.h>
 
 D3D_VIEWPORT custom_viewport[1] = { 0, 0, 0, 0, 0.f, 1.f };
 
@@ -217,6 +217,15 @@ void CRenderTarget::u_stencil_optimize(eStencilOptimizeMode eSOM)
 
 	RCache.set_Geometry(g_combine);
 	RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
+}
+
+void CRenderTarget::set_gbuffer_projection(const Fmatrix& projection)
+{
+	// The position buffer stores view-space Z. Its shader reader derives X and Y from the pixel.
+	const float x = 1.f / projection._11;
+	const float y = -1.f / projection._22;
+	RCache.set_c("pos_decompression_params", (1.f + projection._31) * x, (1.f - projection._32) * y,
+	             2.f * x / float(Device.dwWidth), 2.f * y / float(Device.dwHeight));
 }
 
 // 2D texgen (texture adjustment matrix)
@@ -1513,6 +1522,8 @@ void CRenderTarget::reset_light_marker(bool bResetStencil)
 		pv++;
 		RCache.Vertex.Unlock(4, g_combine->vb_stride);
 		RCache.set_Element(s_occq->E[2]);
+		RCache.set_Stencil(TRUE, D3DCMP_ALWAYS, 0, 0, StencilLightMask & ~1u,
+		                   D3DSTENCILOP_KEEP, D3DSTENCILOP_ZERO, D3DSTENCILOP_KEEP);
 		RCache.set_Geometry(g_combine);
 		RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
 	}
@@ -1523,7 +1534,7 @@ void CRenderTarget::increment_light_marker()
 	dwLightMarkerID += 2;
 
 	//if (dwLightMarkerID>10)
-	const u32 iMaxMarkerValue = RImplementation.o.dx10_msaa ? 127 : 255;
+	const u32 iMaxMarkerValue = StencilLightMask;
 
 	if (dwLightMarkerID > iMaxMarkerValue)
 		reset_light_marker(true);

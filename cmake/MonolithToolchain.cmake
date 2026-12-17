@@ -1,8 +1,8 @@
-# Monolith-VK Toolchain and Common Definitions (Phase H0)
+# Monolith-VK Toolchain and Common Definitions (Phase H0 / H1)
 
 include_guard(GLOBAL)
 
-# Keep C++17 initially to match upstream VS2022 .vcxproj baselines; H1+ will raise to C++23/26.
+# Keep C++17 initially to match upstream VS2022 .vcxproj baselines; PAL / H1 targets use C++23.
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS ON)
@@ -15,8 +15,6 @@ if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
 endif()
 
 add_compile_definitions(
-    WIN32
-    _WINDOWS
     NOMINMAX
     _CRT_SECURE_NO_WARNINGS
     _CRT_SECURE_NO_DEPRECATE
@@ -26,7 +24,12 @@ add_compile_definitions(
 )
 
 if(WIN32)
-    add_compile_definitions(_WIN32_WINNT=0x0601 WINVER=0x0601)
+    add_compile_definitions(
+        WIN32
+        _WINDOWS
+        _WIN32_WINNT=0x0601
+        WINVER=0x0601
+    )
 endif()
 
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
@@ -35,14 +38,46 @@ else()
     add_compile_definitions(NDEBUG)
 endif()
 
+option(XRAY_ENABLE_X86_64_V3 "Enable -march=x86-64-v3 (AVX2/FMA/BMI2) in non-Debug builds" ON)
+option(XRAY_ENABLE_LTO "Enable Link-Time Optimization (-flto=auto) in non-Debug GCC builds" ON)
+
 if(MINGW OR CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    # GCC on Windows x64 defines __x86_64__ / _WIN64, while X-Ray checks _M_AMD64 / _M_X64 / _MT.
-    add_compile_definitions(
-        _M_AMD64=100
-        _M_X64=100
-        _MT=1
-        MINGW_HAS_SECURE_API=1
-    )
+    if(XRAY_ENABLE_X86_64_V3 AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64")
+        add_compile_options("$<$<AND:$<COMPILE_LANGUAGE:C,CXX>,$<NOT:$<CONFIG:Debug>>>:-march=x86-64-v3>")
+        add_link_options("$<$<NOT:$<CONFIG:Debug>>:-march=x86-64-v3>")
+        if(MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+            # GCC PR 54412: Windows x64 SEH ABI guarantees 16-byte stack alignment and prevents
+            # GCC from dynamically realigning the stack for 32-byte YMM spills (vmovdqa/vmovaps).
+            add_compile_options("$<$<AND:$<COMPILE_LANGUAGE:C,CXX>,$<NOT:$<CONFIG:Debug>>>:-Wa,-muse-unaligned-vector-move>")
+            add_link_options("$<$<NOT:$<CONFIG:Debug>>:-Wa,-muse-unaligned-vector-move>")
+        endif()
+    endif()
+    if(XRAY_ENABLE_LTO AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        if(CMAKE_CXX_COMPILER_AR AND EXISTS "${CMAKE_CXX_COMPILER_AR}")
+            set(CMAKE_AR "${CMAKE_CXX_COMPILER_AR}" CACHE FILEPATH "Archiver" FORCE)
+        endif()
+        if(CMAKE_CXX_COMPILER_RANLIB AND EXISTS "${CMAKE_CXX_COMPILER_RANLIB}")
+            set(CMAKE_RANLIB "${CMAKE_CXX_COMPILER_RANLIB}" CACHE FILEPATH "Ranlib" FORCE)
+        endif()
+        add_compile_options("$<$<AND:$<COMPILE_LANGUAGE:C,CXX>,$<NOT:$<CONFIG:Debug>>>:-flto=auto>")
+        add_link_options(
+            "$<$<NOT:$<CONFIG:Debug>>:-flto=auto>"
+            "$<$<NOT:$<CONFIG:Debug>>:-Wno-lto-type-mismatch>"
+            "$<$<NOT:$<CONFIG:Debug>>:-Wno-odr>"
+        )
+    endif()
+    if(WIN32)
+        # GCC on Windows x64 defines __x86_64__ / _WIN64, while X-Ray checks _M_AMD64 / _M_X64 / _MT.
+        add_compile_definitions(
+            _M_AMD64=100
+            _M_X64=100
+            _MT=1
+            MINGW_HAS_SECURE_API=1
+        )
+    else()
+        add_compile_definitions(_MT=1)
+        add_compile_options(-fPIC)
+    endif()
 
     add_compile_options(
         -fno-strict-aliasing
@@ -74,6 +109,8 @@ if(MINGW OR CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
             "$<$<COMPILE_LANGUAGE:CXX>:-Wno-non-template-friend>"
             "$<$<COMPILE_LANGUAGE:CXX>:-fpermissive>"
         )
-        add_link_options(-static-libgcc -static-libstdc++)
+        if(WIN32)
+            add_link_options(-static-libgcc -static-libstdc++)
+        endif()
     endif()
 endif()

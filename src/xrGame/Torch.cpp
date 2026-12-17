@@ -1,17 +1,17 @@
-#include "stdafx.h"
-#include "torch.h"
-#include "entity.h"
-#include "actor.h"
+#include "StdAfx.h"
+#include "Torch.h"
+#include "Entity.h"
+#include "Actor.h"
 #include "../xrEngine/LightAnimLibrary.h"
-#include "../xrphysics/PhysicsShell.h"
-#include "xrserver_objects_alife_items.h"
+#include "../xrPhysics/PhysicsShell.h"
+#include "xrServer_Objects_ALife_Items.h"
 #include "ai_sounds.h"
 
-#include "level.h"
+#include "Level.h"
 #include "../Include/xrRender/Kinematics.h"
-#include "../xrEngine/camerabase.h"
-#include "../xrengine/xr_collide_form.h"
-#include "inventory.h"
+#include "../xrEngine/CameraBase.h"
+#include "../xrEngine/xr_collide_form.h"
+#include "Inventory.h"
 #include "game_base_space.h"
 
 #include "UIGameCustom.h"
@@ -149,6 +149,8 @@ void CTorch::Switch(bool light_on)
 		}
 	}
 
+	if (light_on != m_switched_on)
+		m_npc_motion.reset();
 	m_switched_on = light_on;
 	lightRenderState = light_on;
 	if (can_use_dynamic_lights())
@@ -335,8 +337,22 @@ void CTorch::UpdateCL()
 		if (H_Parent()->XFORM().c.distance_to_sqr(Device.vCameraPosition) < _sqr(OPTIMIZATION_DISTANCE) || GameID() !=
 			eGameIDSingle)
 		{
-			// near camera
-			smart_cast<IKinematics*>(H_Parent()->Visual())->CalculateBones();
+			IKinematics* skeleton = smart_cast<IKinematics*>(H_Parent()->Visual());
+			// The default skeleton cache can hold the head pose for 100 ms.
+			bool const exact = !actor && (!r_optimize_torch ||
+				Device.GetPerceivedDist(H_Parent()->Position()) < CROW_RADIUS);
+			skeleton->CalculateBones(exact);
+			if (!actor && skeleton->NeedsCalculateBones())
+			{
+				// A cached pose skips AttachmentCallback. Keep the lamp anchored
+				// to the current moving parent even between animation updates.
+				auto* owner = smart_cast<CInventoryOwner*>(H_Parent());
+				if (owner && owner->attached(this) && bone_id() < skeleton->LL_BoneCount())
+				{
+					XFORM().mul_43(skeleton->LL_GetTransform(bone_id()), offset());
+					XFORM().mulA_43(H_Parent()->XFORM());
+				}
+			}
 			M.mul_43(XFORM(), BI.mTransform);
 		}
 		else
@@ -399,21 +415,16 @@ void CTorch::UpdateCL()
 		} // if(actor)
 		else
 		{
-            float dist = Device.GetPerceivedDist(M.c);
-            float eps = r_optimize_torch ? clampr<float>(dist * 0.002f, 0.01f, 0.12f) : 0.001f;
-            float d_eps = r_optimize_torch ? 0.01f : 0.001f;
+			m_npc_motion.update(M, Device.dwTimeGlobal);
+			// Large position thresholds made the spot jump by up to 12 cm.
+			constexpr float eps = 0.001f;
 			if (can_use_dynamic_lights())
 			{
 				light_render->set_position(M.c, eps);
-				light_render->set_rotation(M.k, M.i, d_eps);
-
-				Fvector offset = M.c;
-				offset.mad(M.i, m_omni_offset.x);
-				offset.mad(M.j, m_omni_offset.y);
-				offset.mad(M.k, m_omni_offset.z);
+				light_render->set_rotation(M.k, M.i, eps);
 				light_omni->set_position(M.c, eps);
-				light_omni->set_rotation(M.k, M.i, d_eps);
-			} 
+				light_omni->set_rotation(M.k, M.i, eps);
+			}
 
 			glow_render->set_position(M.c, eps);
 			glow_render->set_direction(M.k);
@@ -538,6 +549,7 @@ bool CTorch::can_be_attached() const
 
 void CTorch::afterAttach()
 {
+	m_npc_motion.reset();
 	LoadLightParams();
 }
 

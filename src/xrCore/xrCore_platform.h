@@ -28,6 +28,8 @@
 #include <stdint.h>
 #endif
 
+#if defined(_WIN32)
+
 #define NOGDICAPMASKS
 //#define NOSYSMETRICS
 #define NOMENUS
@@ -52,5 +54,9 @@
 #include <windowsx.h>
 #endif
 #pragma warning(pop)
+
+#else
+#include "pal/win32_compat.h"
+#endif
 
 #endif

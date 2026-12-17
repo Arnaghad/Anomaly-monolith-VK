@@ -1,10 +1,10 @@
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "Actor.h"
 #include "../xrEngine/CameraBase.h"
 #ifdef DEBUG
 #include "PHDebug.h"
 #endif
-#include "hit.h"
+#include "Hit.h"
 #include "PHDestroyable.h"
 #include "Car.h"
 
@@ -13,16 +13,19 @@
 
 //#include "SleepEffector.h"
 #include "ActorEffector.h"
-#include "level.h"
+#include "Level.h"
 #include "../xrEngine/cl_intersect.h"
+#include "../xrEngine/GameMtlLib.h"
+#include "../xrEngine/xr_collide_form.h"
+#include "camera_viewport_clip.h"
 
 //#include "elevatorstate.h"
 #include "CharacterPhysicsSupport.h"
 #include "EffectorShot.h"
 
 #include "PHMovementControl.h"
-#include "../xrphysics/ielevatorstate.h"
-#include "../xrphysics/actorcameracollision.h"
+#include "../xrPhysics/IElevatorState.h"
+#include "../xrPhysics/ActorCameraCollision.h"
 #include "IKLimbsController.h"
 #include "GamePersistent.h"
 #include "player_hud.h"
@@ -476,6 +479,194 @@ float offsetZ = 0;
 float viewportNearOffset = 0;
 float firstPersonDeathHeadScale = 3.f;
 
+namespace {
+
+struct cam_eye_ray_ctx
+{
+	const CActor* actor = nullptr;
+	float best_dist = flt_max;
+	bool hit = false;
+};
+
+BOOL cam_eye_ray_callback(collide::rq_result& result, LPVOID params)
+{
+	auto* ctx = static_cast<cam_eye_ray_ctx*>(params);
+	if (result.O)
+	{
+		if (result.O == ctx->actor ||
+			result.O->H_Parent() == ctx->actor ||
+			!result.O->getVisible() ||
+			!result.O->Visual())
+		{
+			return TRUE;
+		}
+		if (result.O->CFORM() && result.O->CFORM()->Type() == cftShape)
+			return TRUE;
+	}
+	else
+	{
+		const CDB::TRI* tri = Level().ObjectSpace.GetStaticTris() + result.element;
+		const SGameMtl* mtl = GMLib.GetMaterialByIdx(tri->material);
+		if (mtl && (mtl->Flags.is(SGameMtl::flPassable) || mtl->Flags.is(SGameMtl::flActorObstacle)))
+			return TRUE;
+	}
+
+	if (result.range < ctx->best_dist)
+	{
+		ctx->best_dist = result.range;
+		ctx->hit = true;
+	}
+	return TRUE;
+}
+
+void clamp_camera_eye_against_geometry(const CActor* actor, const Fvector& safe_anchor, Fvector& eye_pos)
+{
+	Fvector delta;
+	delta.sub(eye_pos, safe_anchor);
+	const float dist = delta.magnitude();
+	if (dist <= 1e-4f)
+		return;
+
+	Fvector dir;
+	dir.mul(delta, 1.0f / dist);
+
+	cam_eye_ray_ctx ctx{};
+	ctx.actor = actor;
+	ctx.best_dist = dist + xray::camera_clip::kDefaultEyeWallMargin;
+
+	collide::rq_results rqr;
+	collide::ray_defs rd(safe_anchor, dir, ctx.best_dist, CDB::OPT_FULL_TEST, collide::rqtBoth);
+	Level().ObjectSpace.RayQuery(rqr, rd, cam_eye_ray_callback, &ctx, nullptr, const_cast<CActor*>(actor));
+
+	if (ctx.hit)
+	{
+		const float clamped_dist = _max(0.0f, ctx.best_dist - xray::camera_clip::kDefaultEyeWallMargin);
+		if (clamped_dist < dist)
+			eye_pos.mad(safe_anchor, dir, clamped_dist);
+	}
+}
+
+float compute_safe_viewport_near(const CActor* actor, const CCameraManager& cam, float max_viewport_near)
+{
+	using namespace xray::camera_clip;
+
+	const Fvector eye = cam.Position();
+	const Fvector right = cam.Right();
+	const Fvector up = cam.Up();
+	const Fvector dir = cam.Direction();
+
+	const viewport_clip_frustum frustum = make_viewport_clip_frustum(
+		{eye.x, eye.y, eye.z},
+		{right.x, right.y, right.z},
+		{up.x, up.y, up.z},
+		{dir.x, dir.y, dir.z},
+		cam.Fov(),
+		cam.Aspect(),
+		max_viewport_near,
+		kDefaultMinViewportNear,
+		kDefaultNearPlaneMargin);
+
+	float safe_near = frustum.z_max;
+
+	// 1. Exact Sutherland-Hodgman triangle clip against static level CDB geometry
+	if (CDB::MODEL* static_model = Level().ObjectSpace.GetStaticModel())
+	{
+		vec3 aabb_c{}, aabb_h{};
+		compute_query_aabb(frustum, aabb_c, aabb_h);
+
+		xrXRC xrc;
+		xrc.box_options(0);
+		xrc.box_query(static_model, Fvector().set(aabb_c.x, aabb_c.y, aabb_c.z),
+			Fvector().set(aabb_h.x, aabb_h.y, aabb_h.z));
+
+		const Fvector* verts = static_model->get_verts();
+		const CDB::TRI* tris = static_model->get_tris();
+		const int count = xrc.r_count();
+		for (int i = 0; i < count && safe_near > frustum.z_min; ++i)
+		{
+			const CDB::TRI& tri = tris[xrc.r_begin()[i].id];
+			const SGameMtl* mtl = GMLib.GetMaterialByIdx(tri.material);
+			if (mtl && (mtl->Flags.is(SGameMtl::flPassable) || mtl->Flags.is(SGameMtl::flActorObstacle)))
+				continue;
+
+			const Fvector& p0 = verts[tri.verts[0]];
+			const Fvector& p1 = verts[tri.verts[1]];
+			const Fvector& p2 = verts[tri.verts[2]];
+			safe_near = clip_triangle_safe_near(
+				frustum,
+				{p0.x, p0.y, p0.z},
+				{p1.x, p1.y, p1.z},
+				{p2.x, p2.y, p2.z},
+				safe_near);
+		}
+	}
+
+	// 2. Near-plane frustum rays against nearby visible dynamic objects (doors, props, NPCs)
+	if (safe_near > frustum.z_min)
+	{
+		const float query_radius = compute_query_radius(frustum);
+		xr_vector<CObject*> nearest_objs;
+		Level().ObjectSpace.GetNearest(nearest_objs, eye, query_radius, const_cast<CActor*>(actor));
+
+		if (!nearest_objs.empty())
+		{
+			collide::rq_results rqr;
+			static constexpr float kGrid[3] = {-1.0f, 0.0f, 1.0f};
+
+			for (CObject* obj : nearest_objs)
+			{
+				if (safe_near <= frustum.z_min)
+					break;
+				if (!obj || obj == actor || obj->H_Parent() == actor || !obj->getVisible() || !obj->Visual())
+					continue;
+				ICollisionForm* cform = obj->CFORM();
+				if (!cform || cform->Type() != cftObject)
+					continue;
+
+				const float z_far = safe_near + frustum.margin;
+				const float hx = z_far * frustum.tan_hx + frustum.m_x;
+				const float hy = z_far * frustum.tan_hy + frustum.m_y;
+
+				for (float sx : kGrid)
+				{
+					for (float sy : kGrid)
+					{
+						Fvector ray_vec;
+						ray_vec.mul(dir, z_far);
+						ray_vec.mad(right, sx * hx);
+						ray_vec.mad(up, sy * hy);
+
+						const float ray_len = ray_vec.magnitude();
+						if (ray_len <= 1e-5f)
+							continue;
+
+						Fvector ray_dir;
+						ray_dir.mul(ray_vec, 1.0f / ray_len);
+
+						rqr.r_clear();
+						collide::ray_defs rd(eye, ray_dir, ray_len, CDB::OPT_ONLYNEAREST, collide::rqtObject);
+						if (cform->_RayQuery(rd, rqr) && rqr.r_count() > 0)
+						{
+							float min_range = ray_len;
+							for (int r = 0; r < rqr.r_count(); ++r)
+								min_range = _min(min_range, rqr.r_begin()[r].range);
+
+							const float z_hit = min_range * (z_far / ray_len);
+							const float candidate = _max(frustum.z_min, z_hit - frustum.margin);
+							if (candidate < safe_near)
+								safe_near = candidate;
+						}
+					}
+				}
+			}
+		}
+	}
+
+	return safe_near;
+}
+
+} // namespace
+
 void CActor::cam_Update(float dt, float fFOV)
 {
 	if (m_holder) return;
@@ -554,6 +745,7 @@ void CActor::cam_Update(float dt, float fFOV)
 	if (this == Level().CurrentControlEntity())
 		cam_Lookout(xform, point.y);
 
+	const float unrolled_eye_y = point.y;
 
 	if (!fis_zero(r_torso.roll))
 	{
@@ -580,6 +772,9 @@ void CActor::cam_Update(float dt, float fFOV)
 	{
 		fPrevCamPos = flCurrentPlayerY;
 	}
+
+	Fvector safe_body_eye = {0.f, unrolled_eye_y + (fPrevCamPos - flCurrentPlayerY), 0.f};
+	xform.transform_tiny(safe_body_eye);
 
 	float _viewport_near = VIEWPORT_NEAR;
 	// calc point
@@ -701,6 +896,13 @@ void CActor::cam_Update(float dt, float fFOV)
 		Level().Cameras().UpdateFromCamera(C);
 		if (eacFirstEye == cam_active && !Level().Cameras().GetCamEffector(cefDemo) && !Device.m_SecondViewport.IsSVPActive())
 		{
+			if (g_Alive())
+			{
+				Fvector clamped_eye = Cameras().Position();
+				clamp_camera_eye_against_geometry(this, safe_body_eye, clamped_eye);
+				Cameras().SetPosition(clamped_eye);
+			}
+			_viewport_near = compute_safe_viewport_near(this, Cameras(), _viewport_near);
 			Cameras().ApplyDevice(_viewport_near);
 		}
 	}

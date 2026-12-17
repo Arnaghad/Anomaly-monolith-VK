@@ -13,39 +13,39 @@
 #include "ai_space.h"
 #include "script_engine.h"
 #include "script_entity.h"
-#include "physicsshellholder.h"
+#include "PhysicsShellHolder.h"
 #include "helicopter.h"
 #include "holder_custom.h"
-#include "inventoryowner.h"
+#include "InventoryOwner.h"
 #include "movement_manager.h"
 #include "entity_alive.h"
-#include "weaponmagazined.h"
-#include "xrmessages.h"
-#include "inventory.h"
+#include "WeaponMagazined.h"
+#include "xrMessages.h"
+#include "Inventory.h"
 #include "script_ini_file.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "HangingLamp.h"
 #include "patrol_path_manager.h"
 #include "ai_object_location.h"
-#include "custommonster.h"
-#include "entitycondition.h"
+#include "CustomMonster.h"
+#include "EntityCondition.h"
 #include "space_restrictor.h"
 #include "detail_path_manager.h"
 #include "level_graph.h"
-#include "actor.h"
+#include "Actor.h"
 #include "actor_memory.h"
 #include "visual_memory_manager.h"
 #include "smart_cover_object.h"
 #include "smart_cover.h"
 #include "smart_cover_description.h"
 #include "physics_shell_scripted.h"
-#include "ai\phantom\phantom.h"
+#include "ai/phantom/phantom.h"
 
 #include "UIGameSP.h"
-#include "uigamecustom.h"
+#include "UIGameCustom.h"
 #include "ui/UIActorMenu.h"
 #include "InventoryBox.h"
-#include "Pda.h"
+#include "PDA.h"
 #include "player_hud.h"
 #include "script_attachment_manager.h"
 #include "CustomDevice.h"
@@ -715,8 +715,25 @@ void CScriptGameObject::set_bone_visible(u16 bone_id, bool bVisibility, bool bRe
 			phys->RecreateSkeleton();
 		else if (holder->m_pPhysicsShell && holder->m_pPhysicsShell->isActive())
 		{
-			holder->deactivate_physics_shell();
-			holder->activate_physic_shell();
+			if (!holder->H_Parent() && holder->cast_inventory_item())
+			{
+				// World items already have a transform. The drop path expects a parent.
+				Fvector linear_velocity, angular_velocity;
+				holder->m_pPhysicsShell->get_LinearVel(linear_velocity);
+				holder->m_pPhysicsShell->get_AngularVel(angular_velocity);
+				holder->deactivate_physics_shell();
+				holder->setup_physic_shell();
+				if (auto* shell = holder->m_pPhysicsShell)
+				{
+					shell->set_LinearVel(linear_velocity);
+					shell->set_AngularVel(angular_velocity);
+				}
+			}
+			else
+			{
+				holder->deactivate_physics_shell();
+				holder->activate_physic_shell();
+			}
 		}
 	}
 }

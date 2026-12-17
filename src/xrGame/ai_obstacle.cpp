@@ -6,11 +6,12 @@
 //	Description : ai obstacle class inline functions
 ////////////////////////////////////////////////////////////////////////////
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "ai_obstacle.h"
 #include "ai_space.h"
 #include "level_graph.h"
 #include "GameObject.h"
+#include "ai/stalker/ai_stalker.h"
 #include "../Include/xrRender/Kinematics.h"
 
 #include "../xrEngine/bone.h"
@@ -104,6 +105,20 @@ IC bool ai_obstacle::inside(const u32& vertex_id) const
 
 void ai_obstacle::compute_matrix(Fmatrix& result, const Fvector& additional)
 {
+	const CAI_Stalker* stalker = smart_cast<const CAI_Stalker*>(m_object);
+	if (stalker && stalker->g_Alive())
+	{
+		// Use a compact, animation-invariant footprint for living stalkers so idle bone
+		// motion does not thrash MagicMinBox or jitter m_crc and force repeated rebuild_path().
+		const Fvector& pos = m_object->Position();
+		result.identity();
+		result.c.set(pos.x, pos.y + 0.9f, pos.z);
+		Fvector scale;
+		scale.set(0.20f + additional.x, 0.90f + additional.y, 0.20f + additional.z);
+		result.mulB_43(Fmatrix().scale(scale));
+		return;
+	}
+
 	IKinematics* kinematics = smart_cast<IKinematics*>(m_object->Visual());
 	VERIFY(kinematics);
 	u16 bone_count = kinematics->LL_BoneCount();
@@ -268,6 +283,8 @@ void ai_obstacle::compute_impl()
 		}
 	}
 
+	m_cached_position = m_object->Position();
+
 	//	VERIFY						(m_area.empty());
 	if (m_area.empty())
 	{
@@ -280,6 +297,14 @@ void ai_obstacle::compute_impl()
 
 void ai_obstacle::on_move()
 {
+	if (m_actual)
+	{
+		const CAI_Stalker* stalker = smart_cast<const CAI_Stalker*>(m_object);
+		if (stalker && stalker->g_Alive() &&
+			m_object->Position().distance_to_sqr(m_cached_position) <= 0.04f)
+			return;
+	}
+
 	m_actual = false;
 }
 

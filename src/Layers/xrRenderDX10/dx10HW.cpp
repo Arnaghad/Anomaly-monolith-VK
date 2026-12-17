@@ -16,8 +16,8 @@
 #include "../../Include/xrAPI/xrAPI.h"
 #include "../xrRender/xrRender_console.h"
 
-#include "StateManager\dx10SamplerStateCache.h"
-#include "StateManager\dx10StateCache.h"
+#include "StateManager/dx10SamplerStateCache.h"
+#include "StateManager/dx10StateCache.h"
 
 #ifndef _EDITOR
 void fill_vid_mode_list(CHW* _hw);
@@ -622,13 +622,20 @@ void CHW::CreateDevice(HWND hwnd, bool move_window)
         &pDevice);
 
 	pContext = pDevice;
-    FeatureLevel = D3D_FEATURE_LEVEL_10_0;
-	if (!FAILED(R))
+	pDevice1 = nullptr;
+	FeatureLevel = D3D_FEATURE_LEVEL_10_0;
+	if (SUCCEEDED(R) && pDevice)
 	{
-        D3DX10GetFeatureLevel1(pDevice, &pDevice1);
-        FeatureLevel = D3D_FEATURE_LEVEL_10_1;
-    }
-    pContext1 = pDevice1;
+		if (SUCCEEDED(D3DX10GetFeatureLevel1(pDevice, &pDevice1)) && pDevice1 != nullptr)
+		{
+			FeatureLevel = D3D_FEATURE_LEVEL_10_1;
+		}
+		else
+		{
+			_RELEASE(pDevice1);
+		}
+	}
+	pContext1 = pDevice1;
 #endif
 
     /*
@@ -762,6 +769,8 @@ void CHW::DestroyDevice()
 
 #ifndef USE_DX11
     _RELEASE(HW.pDevice1);
+    pContext1 = nullptr;
+    pContext = nullptr;
 #endif
     _SHOW_REF("DeviceREF:", HW.pDevice);
     _RELEASE(HW.pDevice);

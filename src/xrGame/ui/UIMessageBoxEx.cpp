@@ -1,9 +1,9 @@
-#include "stdafx.h"
+#include "StdAfx.h"
 
 #include "UIMessageBox.h"
 #include "UIMessageBoxEx.h"
 #include "../UIDialogHolder.h"
-#include <dinput.h>
+#include <xr_input_keys.h>
 
 CUIMessageBoxEx::CUIMessageBoxEx()
 {

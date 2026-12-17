@@ -2,12 +2,12 @@
 #pragma hdrstop
 
 #ifndef _EDITOR
-#include "render.h"
+#include "IRender.h"
 #endif
 
 #include "Environment.h"
 #include "xr_efflensflare.h"
-#include "rain.h"
+#include "Rain.h"
 #include "thunderbolt.h"
 #include "xrHemisphere.h"
 #include "perlin.h"
@@ -24,7 +24,7 @@
 #endif
 
 //#include "D3DUtils.h"
-#include "../xrcore/xrCore.h"
+#include "../xrCore/xrCore.h"
 
 #include "../Include/xrRender/EnvironmentRender.h"
 #include "../Include/xrRender/LensFlareRender.h"
@@ -511,6 +511,7 @@ void CEnvironment::SelectEnvs(float gt)
 	}
 }
 
+#ifdef _WIN32
 int get_ref_count(IUnknown* ii)
 {
 	if (ii)
@@ -521,6 +522,7 @@ int get_ref_count(IUnknown* ii)
 	else
 		return 0;
 }
+#endif
 
 void CEnvironment::lerp(float& current_weight)
 {

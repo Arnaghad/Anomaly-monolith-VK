@@ -115,6 +115,8 @@
 #define ICF __forceinline // !!! this should be used only in critical places found by PROFILER
 #ifdef _EDITOR
 # define ICN
+#elif defined(__GNUC__) || defined(__clang__)
+# define ICN __attribute__((noinline))
 #else
 # define ICN __declspec (noinline)
 #endif
@@ -160,8 +162,16 @@
 #define _RC_NEAR RC_NEAR
 #define _MCW_EM MCW_EM
 #else
+#if defined(__GNUC__) || defined(__clang__)
+#define ALIGN(a) __attribute__((aligned(a)))
+#else
 #define ALIGN(a) __declspec(align(a))
-#include <sys\utime.h>
+#endif
+#if defined(_WIN32)
+#include <sys/utime.h>
+#else
+#include <utime.h>
+#endif
 #define MODULE_NAME "xrCore.dll"
 #endif
 
@@ -346,6 +356,8 @@ public:
 	string64 UserName;
 	string64 CompName;
 	char* Params;
+	char* ProcessParams;
+	char* CommandLineFileParams;
 	DWORD dwFrame;
 	bool april1;
 

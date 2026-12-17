@@ -1,7 +1,7 @@
 #include "stdafx.h"
 #pragma hdrstop
 
-#include "xrdebug.h"
+#include "xrDebug.h"
 #include "os_clipboard.h"
 
 #include <sal.h>
@@ -88,7 +88,7 @@ namespace crash_saving
 }
 
 // demonized: print stack trace
-#include <Windows.h>
+#include <windows.h>
 #include "mezz_stringbuffer.h"
 #ifdef _MSC_VER
 #include "../3rd party/stackwalker/include/StackWalker.h"
@@ -891,6 +891,24 @@ LONG WINAPI UnhandledFilter(_EXCEPTION_POINTERS* pExceptionInfo)
 	{
 		Msg("at address 0x%p", pExceptionInfo->ExceptionRecord->ExceptionAddress);
 	}
+#ifdef _M_X64
+	if (pExceptionInfo->ContextRecord)
+	{
+		auto const* ctx = pExceptionInfo->ContextRecord;
+		Msg("exe base=0x%p rip=0x%016llx rsp=0x%016llx",
+			GetModuleHandleA(nullptr),
+			static_cast<unsigned long long>(ctx->Rip),
+			static_cast<unsigned long long>(ctx->Rsp));
+		MEMORY_BASIC_INFORMATION mbi{};
+		if (ctx->Rsp >= 0x10000 && VirtualQuery(reinterpret_cast<void const*>(ctx->Rsp), &mbi, sizeof(mbi))
+			&& mbi.State == MEM_COMMIT)
+		{
+			auto const* stk = reinterpret_cast<unsigned long long const*>(ctx->Rsp);
+			for (size_t i = 0; i < 8; ++i)
+				Msg("  [rsp+%02zx] 0x%016llx", i * 8, stk[i]);
+		}
+	}
+#endif
 	//return EXCEPTION_CONTINUE_EXECUTION;
 
 	FlushLog();

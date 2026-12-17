@@ -6,7 +6,7 @@
 //	Description : Stalker movement manager: dynamic obstacles avoidance
 ////////////////////////////////////////////////////////////////////////////
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "stalker_movement_manager_obstacles.h"
 #include "stalker_movement_manager_space.h"
 #include "ai_space.h"
@@ -131,8 +131,10 @@ bool stalker_movement_manager_obstacles::can_build_restricted_path(const obstacl
 			)
 		);
 
-	remove_border(query);
+	if (m_failed_to_build_path)
+		m_last_fail_time = Device.dwTimeGlobal;
 
+	remove_border(query);
 	VERIFY(!restricted_object().applied());
 
 	return (!m_failed_to_build_path);

@@ -105,121 +105,121 @@ add_library(xrGame STATIC
     agent_memory_manager.cpp
     aimers_base.cpp
     aimers_weapon.cpp
-    AI/ai_monsters_misc.cpp
-    AI/Crow/ai_crow.cpp
-    ai/Monsters/ai_monster_bones.cpp
-    ai/Monsters/ai_monster_effector.cpp
-    ai/Monsters/ai_monster_motion_stats.cpp
-    ai/Monsters/ai_monster_squad.cpp
-    ai/Monsters/ai_monster_squad_attack.cpp
-    ai/Monsters/ai_monster_squad_manager.cpp
-    ai/Monsters/ai_monster_squad_rest.cpp
-    ai/Monsters/ai_monster_utils.cpp
-    ai/Monsters/anim_triple.cpp
-    ai/Monsters/anomaly_detector.cpp
+    ai/ai_monsters_misc.cpp
+    ai/crow/ai_crow.cpp
+    ai/monsters/ai_monster_bones.cpp
+    ai/monsters/ai_monster_effector.cpp
+    ai/monsters/ai_monster_motion_stats.cpp
+    ai/monsters/ai_monster_squad.cpp
+    ai/monsters/ai_monster_squad_attack.cpp
+    ai/monsters/ai_monster_squad_manager.cpp
+    ai/monsters/ai_monster_squad_rest.cpp
+    ai/monsters/ai_monster_utils.cpp
+    ai/monsters/anim_triple.cpp
+    ai/monsters/anomaly_detector.cpp
     ai/monsters/anti_aim_ability.cpp
-    ai/Monsters/BaseMonster/base_monster.cpp
-    ai/Monsters/BaseMonster/base_monster_anim.cpp
-    ai/Monsters/BaseMonster/base_monster_debug.cpp
-    ai/Monsters/BaseMonster/base_monster_feel.cpp
-    ai/Monsters/BaseMonster/base_monster_misc.cpp
-    ai/Monsters/BaseMonster/base_monster_net.cpp
-    ai/Monsters/BaseMonster/base_monster_path.cpp
-    ai/Monsters/BaseMonster/base_monster_script.cpp
-    ai/Monsters/BaseMonster/base_monster_startup.cpp
-    ai/Monsters/BaseMonster/base_monster_think.cpp
-    ai/Monsters/Bloodsucker/bloodsucker.cpp
-    ai/Monsters/Bloodsucker/bloodsucker_alien.cpp
-    ai/Monsters/Bloodsucker/bloodsucker_script.cpp
-    ai/Monsters/Bloodsucker/bloodsucker_state_manager.cpp
-    ai/Monsters/Bloodsucker/bloodsucker_vampire_effector.cpp
-    ai/Monsters/Boar/boar.cpp
-    ai/Monsters/Boar/boar_script.cpp
-    ai/Monsters/Boar/boar_state_manager.cpp
-    ai/Monsters/Burer/burer.cpp
-    ai/Monsters/Burer/burer_fast_gravi.cpp
-    ai/Monsters/Burer/burer_script.cpp
-    ai/Monsters/Burer/burer_state_manager.cpp
-    ai/Monsters/Cat/cat.cpp
-    ai/Monsters/Cat/cat_script.cpp
-    ai/Monsters/Cat/cat_state_manager.cpp
-    ai/Monsters/Chimera/chimera.cpp
-    ai/Monsters/Chimera/chimera_script.cpp
-    ai/Monsters/Chimera/chimera_state_manager.cpp
-    ai/Monsters/controlled_actor.cpp
-    ai/Monsters/Controller/controller.cpp
-    ai/Monsters/Controller/controller_animation.cpp
-    ai/Monsters/Controller/controller_direction.cpp
-    ai/Monsters/Controller/controller_psy_hit.cpp
-    ai/Monsters/Controller/controller_psy_hit_effector.cpp
-    ai/Monsters/Controller/controller_script.cpp
-    ai/Monsters/Controller/controller_state_manager.cpp
-    ai/Monsters/control_animation.cpp
-    ai/Monsters/control_animation_base.cpp
-    ai/Monsters/control_animation_base_accel.cpp
-    ai/Monsters/control_animation_base_load.cpp
-    ai/Monsters/control_animation_base_update.cpp
-    ai/Monsters/control_critical_wound.cpp
-    ai/Monsters/control_direction.cpp
-    ai/Monsters/control_direction_base.cpp
-    ai/Monsters/control_jump.cpp
-    ai/Monsters/control_manager.cpp
-    ai/Monsters/control_manager_custom.cpp
-    ai/Monsters/control_melee_jump.cpp
-    ai/Monsters/control_movement.cpp
-    ai/Monsters/control_movement_base.cpp
-    ai/Monsters/control_path_builder.cpp
-    ai/Monsters/control_path_builder_base.cpp
-    ai/Monsters/control_path_builder_base_path.cpp
-    ai/Monsters/control_path_builder_base_set.cpp
-    ai/Monsters/control_path_builder_base_update.cpp
-    ai/Monsters/control_rotation_jump.cpp
-    ai/Monsters/control_run_attack.cpp
-    ai/Monsters/control_sequencer.cpp
-    ai/Monsters/control_threaten.cpp
-    ai/Monsters/corpse_cover.cpp
-    ai/Monsters/Dog/dog.cpp
-    ai/Monsters/Dog/dog_script.cpp
-    ai/Monsters/Dog/dog_state_manager.cpp
-    ai/Monsters/energy_holder.cpp
-    ai/Monsters/Flesh/flesh.cpp
-    ai/Monsters/Flesh/flesh_script.cpp
-    ai/Monsters/Flesh/flesh_state_manager.cpp
-    ai/Monsters/Fracture/fracture.cpp
-    ai/Monsters/Fracture/fracture_script.cpp
-    ai/Monsters/Fracture/fracture_state_manager.cpp
-    ai/Monsters/invisibility.cpp
-    ai/Monsters/melee_checker.cpp
+    ai/monsters/basemonster/base_monster.cpp
+    ai/monsters/basemonster/base_monster_anim.cpp
+    ai/monsters/basemonster/base_monster_debug.cpp
+    ai/monsters/basemonster/base_monster_feel.cpp
+    ai/monsters/basemonster/base_monster_misc.cpp
+    ai/monsters/basemonster/base_monster_net.cpp
+    ai/monsters/basemonster/base_monster_path.cpp
+    ai/monsters/basemonster/base_monster_script.cpp
+    ai/monsters/basemonster/base_monster_startup.cpp
+    ai/monsters/basemonster/base_monster_think.cpp
+    ai/monsters/bloodsucker/bloodsucker.cpp
+    ai/monsters/bloodsucker/bloodsucker_alien.cpp
+    ai/monsters/bloodsucker/bloodsucker_script.cpp
+    ai/monsters/bloodsucker/bloodsucker_state_manager.cpp
+    ai/monsters/bloodsucker/bloodsucker_vampire_effector.cpp
+    ai/monsters/boar/boar.cpp
+    ai/monsters/boar/boar_script.cpp
+    ai/monsters/boar/boar_state_manager.cpp
+    ai/monsters/burer/burer.cpp
+    ai/monsters/burer/burer_fast_gravi.cpp
+    ai/monsters/burer/burer_script.cpp
+    ai/monsters/burer/burer_state_manager.cpp
+    ai/monsters/cat/cat.cpp
+    ai/monsters/cat/cat_script.cpp
+    ai/monsters/cat/cat_state_manager.cpp
+    ai/monsters/chimera/chimera.cpp
+    ai/monsters/chimera/chimera_script.cpp
+    ai/monsters/chimera/chimera_state_manager.cpp
+    ai/monsters/controlled_actor.cpp
+    ai/monsters/controller/controller.cpp
+    ai/monsters/controller/controller_animation.cpp
+    ai/monsters/controller/controller_direction.cpp
+    ai/monsters/controller/controller_psy_hit.cpp
+    ai/monsters/controller/controller_psy_hit_effector.cpp
+    ai/monsters/controller/controller_script.cpp
+    ai/monsters/controller/controller_state_manager.cpp
+    ai/monsters/control_animation.cpp
+    ai/monsters/control_animation_base.cpp
+    ai/monsters/control_animation_base_accel.cpp
+    ai/monsters/control_animation_base_load.cpp
+    ai/monsters/control_animation_base_update.cpp
+    ai/monsters/control_critical_wound.cpp
+    ai/monsters/control_direction.cpp
+    ai/monsters/control_direction_base.cpp
+    ai/monsters/control_jump.cpp
+    ai/monsters/control_manager.cpp
+    ai/monsters/control_manager_custom.cpp
+    ai/monsters/control_melee_jump.cpp
+    ai/monsters/control_movement.cpp
+    ai/monsters/control_movement_base.cpp
+    ai/monsters/control_path_builder.cpp
+    ai/monsters/control_path_builder_base.cpp
+    ai/monsters/control_path_builder_base_path.cpp
+    ai/monsters/control_path_builder_base_set.cpp
+    ai/monsters/control_path_builder_base_update.cpp
+    ai/monsters/control_rotation_jump.cpp
+    ai/monsters/control_run_attack.cpp
+    ai/monsters/control_sequencer.cpp
+    ai/monsters/control_threaten.cpp
+    ai/monsters/corpse_cover.cpp
+    ai/monsters/dog/dog.cpp
+    ai/monsters/dog/dog_script.cpp
+    ai/monsters/dog/dog_state_manager.cpp
+    ai/monsters/energy_holder.cpp
+    ai/monsters/flesh/flesh.cpp
+    ai/monsters/flesh/flesh_script.cpp
+    ai/monsters/flesh/flesh_state_manager.cpp
+    ai/monsters/fracture/fracture.cpp
+    ai/monsters/fracture/fracture_script.cpp
+    ai/monsters/fracture/fracture_state_manager.cpp
+    ai/monsters/invisibility.cpp
+    ai/monsters/melee_checker.cpp
     ai/monsters/monster_aura.cpp
-    ai/Monsters/monster_corpse_manager.cpp
-    ai/Monsters/monster_corpse_memory.cpp
-    ai/Monsters/monster_cover_manager.cpp
-    ai/Monsters/monster_enemy_manager.cpp
-    ai/Monsters/monster_enemy_memory.cpp
-    ai/Monsters/monster_event_manager.cpp
-    ai/Monsters/monster_hit_memory.cpp
-    ai/Monsters/monster_home.cpp
-    ai/Monsters/monster_morale.cpp
-    ai/Monsters/monster_sound_memory.cpp
-    ai/Monsters/Poltergeist/poltergeist.cpp
-    ai/Monsters/Poltergeist/poltergeist_ability.cpp
-    ai/Monsters/Poltergeist/poltergeist_flame_thrower.cpp
-    ai/Monsters/Poltergeist/poltergeist_movement.cpp
-    ai/Monsters/Poltergeist/poltergeist_script.cpp
-    ai/Monsters/Poltergeist/poltergeist_state_manager.cpp
-    ai/Monsters/Poltergeist/poltergeist_telekinesis.cpp
-    ai/Monsters/Pseudodog/pseudodog.cpp
-    ai/Monsters/Pseudodog/pseudodog_psi_effector.cpp
-    ai/Monsters/Pseudodog/pseudodog_script.cpp
-    ai/Monsters/Pseudodog/pseudodog_state_manager.cpp
-    ai/Monsters/Pseudodog/psy_dog.cpp
-    ai/Monsters/Pseudodog/psy_dog_aura.cpp
-    ai/Monsters/Pseudodog/psy_dog_state_manager.cpp
-    ai/Monsters/PseudoGigant/pseudogigant_script.cpp
-    ai/Monsters/PseudoGigant/pseudogigant_state_manager.cpp
-    ai/Monsters/PseudoGigant/pseudo_gigant.cpp
-    ai/Monsters/PseudoGigant/pseudo_gigant_step_effector.cpp
-    ai/Monsters/psy_aura.cpp
+    ai/monsters/monster_corpse_manager.cpp
+    ai/monsters/monster_corpse_memory.cpp
+    ai/monsters/monster_cover_manager.cpp
+    ai/monsters/monster_enemy_manager.cpp
+    ai/monsters/monster_enemy_memory.cpp
+    ai/monsters/monster_event_manager.cpp
+    ai/monsters/monster_hit_memory.cpp
+    ai/monsters/monster_home.cpp
+    ai/monsters/monster_morale.cpp
+    ai/monsters/monster_sound_memory.cpp
+    ai/monsters/poltergeist/poltergeist.cpp
+    ai/monsters/poltergeist/poltergeist_ability.cpp
+    ai/monsters/poltergeist/poltergeist_flame_thrower.cpp
+    ai/monsters/poltergeist/poltergeist_movement.cpp
+    ai/monsters/poltergeist/poltergeist_script.cpp
+    ai/monsters/poltergeist/poltergeist_state_manager.cpp
+    ai/monsters/poltergeist/poltergeist_telekinesis.cpp
+    ai/monsters/pseudodog/pseudodog.cpp
+    ai/monsters/pseudodog/pseudodog_psi_effector.cpp
+    ai/monsters/pseudodog/pseudodog_script.cpp
+    ai/monsters/pseudodog/pseudodog_state_manager.cpp
+    ai/monsters/pseudodog/psy_dog.cpp
+    ai/monsters/pseudodog/psy_dog_aura.cpp
+    ai/monsters/pseudodog/psy_dog_state_manager.cpp
+    ai/monsters/pseudogigant/pseudogigant_script.cpp
+    ai/monsters/pseudogigant/pseudogigant_state_manager.cpp
+    ai/monsters/pseudogigant/pseudo_gigant.cpp
+    ai/monsters/pseudogigant/pseudo_gigant_step_effector.cpp
+    ai/monsters/psy_aura.cpp
     ai/monsters/rats/ai_rat.cpp
     ai/monsters/rats/ai_rat_animations.cpp
     ai/monsters/rats/ai_rat_behaviour.cpp
@@ -229,29 +229,29 @@ add_library(xrGame STATIC
     ai/monsters/rats/rat_state_activation.cpp
     ai/monsters/rats/rat_state_initialize.cpp
     ai/monsters/rats/rat_state_switch.cpp
-    ai/Monsters/Snork/snork.cpp
-    ai/Monsters/Snork/snork_jump.cpp
-    ai/Monsters/Snork/snork_script.cpp
-    ai/Monsters/Snork/snork_state_manager.cpp
-    ai/Monsters/telekinesis.cpp
-    ai/Monsters/telekinetic_object.cpp
-    ai/Monsters/Tushkano/tushkano.cpp
-    ai/Monsters/Tushkano/tushkano_script.cpp
-    ai/Monsters/Tushkano/tushkano_state_manager.cpp
-    ai/Monsters/Zombie/zombie.cpp
-    ai/Monsters/Zombie/zombie_script.cpp
-    ai/Monsters/Zombie/zombie_state_manager.cpp
+    ai/monsters/snork/snork.cpp
+    ai/monsters/snork/snork_jump.cpp
+    ai/monsters/snork/snork_script.cpp
+    ai/monsters/snork/snork_state_manager.cpp
+    ai/monsters/telekinesis.cpp
+    ai/monsters/telekinetic_object.cpp
+    ai/monsters/tushkano/tushkano.cpp
+    ai/monsters/tushkano/tushkano_script.cpp
+    ai/monsters/tushkano/tushkano_state_manager.cpp
+    ai/monsters/zombie/zombie.cpp
+    ai/monsters/zombie/zombie_script.cpp
+    ai/monsters/zombie/zombie_state_manager.cpp
     ai/phantom/phantom.cpp
-    Ai/Stalker/ai_stalker.cpp
+    ai/stalker/ai_stalker.cpp
     ai/stalker/ai_stalker_cover.cpp
     ai/stalker/ai_stalker_debug.cpp
-    Ai/Stalker/ai_stalker_events.cpp
-    Ai/Stalker/ai_stalker_feel.cpp
-    Ai/Stalker/ai_stalker_fire.cpp
-    Ai/Stalker/ai_stalker_misc.cpp
-    Ai/Stalker/ai_stalker_script.cpp
+    ai/stalker/ai_stalker_events.cpp
+    ai/stalker/ai_stalker_feel.cpp
+    ai/stalker/ai_stalker_fire.cpp
+    ai/stalker/ai_stalker_misc.cpp
+    ai/stalker/ai_stalker_script.cpp
     ai/stalker/ai_stalker_script_entity.cpp
-    Ai/Trader/ai_trader.cpp
+    ai/trader/ai_trader.cpp
     ai/trader/ai_trader_script.cpp
     ai/trader/trader_animation.cpp
     ai/weighted_random.cpp
@@ -534,15 +534,15 @@ add_library(xrGame STATIC
     hud_item_object.cpp
     IKFoot.cpp
     IKLimbsController.cpp
-    Ik/aint.cxx
-    Ik/Dof7control.cpp
-    Ik/eqn.cxx
-    Ik/eulersolver.cxx
-    Ik/IKLimb.cpp
-    Ik/jtlimits.cxx
-    Ik/limb.cxx
-    Ik/math3d.cpp
-    Ik/mathTrig.cpp
+    ik/aint.cxx
+    ik/Dof7control.cpp
+    ik/eqn.cxx
+    ik/eulersolver.cxx
+    ik/IKLimb.cpp
+    ik/jtlimits.cxx
+    ik/limb.cxx
+    ik/math3d.cpp
+    ik/mathTrig.cpp
     ik_anim_state.cpp
     ik_calculate_data.cpp
     ik_dbg_matrix.cpp
@@ -1261,14 +1261,16 @@ target_include_directories(xrGame
         "${MONOLITH_SDK_ROOT}/include"
         "${MONOLITH_SDK_ROOT}/include/OpenAutomate"
 )
-target_include_directories(xrGame SYSTEM AFTER PRIVATE
-    "${MONOLITH_SDK_ROOT}/include/dxsdk"
-)
+if(WIN32)
+    target_include_directories(xrGame SYSTEM AFTER PRIVATE
+        "${MONOLITH_SDK_ROOT}/include/dxsdk"
+    )
+endif()
 
 target_compile_definitions(xrGame PRIVATE
     XRGAME_EXPORTS
     dSINGLE
-    STATIC_RENDERER_R4
+    $<$<NOT:$<BOOL:${WIN32}>>:XRAY_NATIVE_R5>
 )
 
 target_link_libraries(xrGame PUBLIC

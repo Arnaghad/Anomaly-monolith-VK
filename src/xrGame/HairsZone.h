@@ -11,6 +11,7 @@ class CHairsZone : public CVisualZone
 {
 	typedef CVisualZone inherited;
 public:
+	virtual ~CHairsZone();
 	virtual void Affect(SZoneObjectInfo* O);
 	virtual void Load(LPCSTR section);
 

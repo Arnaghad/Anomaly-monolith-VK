@@ -1,10 +1,11 @@
 #include "stdafx.h"
 #include "NET_Common.h"
-#include "net_client.h"
-#include "net_server.h"
-#include "net_messages.h"
+#include "NET_Client.h"
+#include "NET_Server.h"
+#include "NET_Messages.h"
 #include "NET_Log.h"
 
+#ifdef _WIN32
 #pragma warning(push)
 #pragma warning(disable:4995)
 #include <malloc.h>
@@ -129,6 +130,8 @@ void dump_URL(LPCSTR p, IDirectPlay8Address* A)
 }
 
 // 
+#endif
+
 INetQueue::INetQueue()
 #ifdef PROFILE_CRITICAL_SECTIONS
 	:cs(MUTEX_PROFILE_ID(INetQueue))
@@ -248,6 +251,7 @@ void INetQueue::Release()
 }
 
 //
+#ifdef _WIN32
 const u32 syncQueueSize = 512;
 const int syncSamples = 256;
 
@@ -278,6 +282,8 @@ public:
 } net_DeltaArray;
 
 //-------
+#endif
+
 XRNETSERVER_API Flags32 psNET_Flags = {0};
 XRNETSERVER_API int psNET_ClientUpdate = 30; // FPS
 XRNETSERVER_API int psNET_ClientPending = 2;
@@ -291,6 +297,7 @@ XRNETSERVER_API BOOL psNET_direct_connect = FALSE;
  ****************************************************************************/
 
 
+#ifdef _WIN32
 static HRESULT WINAPI Handler(PVOID pvUserContext, DWORD dwMessageType, PVOID pMessage)
 {
 	IPureClient* C = (IPureClient*)pvUserContext;
@@ -360,30 +367,41 @@ IPureClient::_Recieve(const void* data, u32 data_size, u32 /*param*/)
 
 //==============================================================================
 
+#endif
+
 IPureClient::IPureClient(CTimer* timer): net_Statistic(timer)
 #ifdef PROFILE_CRITICAL_SECTIONS
 	,net_csEnumeration(MUTEX_PROFILE_ID(IPureClient::net_csEnumeration))
 #endif // PROFILE_CRITICAL_SECTIONS
 {
+#ifdef _WIN32
 	NET = NULL;
 	net_Address_server = NULL;
 	net_Address_device = NULL;
+#endif
 	device_timer = timer;
 	net_TimeDelta_User = 0;
 	net_Time_LastUpdate = 0;
 	net_TimeDelta = 0;
 	net_TimeDelta_Calculated = 0;
 
+#ifdef _WIN32
 	pClNetLog = NULL; //xr_new<INetLog>("logs\\net_cl_log.log", timeServer());
+#endif
 }
 
 IPureClient::~IPureClient()
 {
+#ifdef _WIN32
 	xr_delete(pClNetLog);
 	pClNetLog = NULL;
 	psNET_direct_connect = FALSE;
+#else
+	Disconnect();
+#endif
 }
 
+#ifdef _WIN32
 BOOL IPureClient::Connect(LPCSTR options)
 {
 	R_ASSERT(options);
@@ -973,8 +991,14 @@ HRESULT IPureClient::net_Handler(u32 dwMessageType, PVOID pMessage)
 	return S_OK;
 }
 
+#endif
+
 void IPureClient::OnMessage(void* data, u32 size)
 {
+#ifndef _WIN32
+	if (size < sizeof(u16) || size >= NET_PacketSizeLimit)
+		return;
+#endif
 	// One of the messages - decompress it
 	net_Queue.Lock();
 	NET_Packet* P = net_Queue.Create();
@@ -987,6 +1011,7 @@ void IPureClient::OnMessage(void* data, u32 size)
 	net_Queue.Unlock();
 }
 
+#ifdef _WIN32
 void IPureClient::timeServer_Correct(u32 sv_time, u32 cl_time)
 {
 	u32 ping = net_Statistic.getPing();
@@ -1212,8 +1237,8 @@ BOOL IPureClient::net_IsSyncronised()
 	return net_Syncronised;
 }
 
-#include <WINSOCK2.H>
-#include <Ws2tcpip.h>
+#include <winsock2.h>
+#include <ws2tcpip.h>
 
 bool IPureClient::GetServerAddress(ip_address& pAddress, DWORD* pPort)
 {
@@ -1250,3 +1275,5 @@ bool IPureClient::GetServerAddress(ip_address& pAddress, DWORD* pPort)
 
 	return true;
 };
+
+#endif

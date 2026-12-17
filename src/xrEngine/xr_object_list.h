@@ -20,6 +20,7 @@ private:
 	Objects objects_active;
 	Objects objects_sleeping;
 	Objects m_crows[2];
+	xrCriticalSection m_crows_cs;
 	u32 m_owner_thread_id;
 
 public:

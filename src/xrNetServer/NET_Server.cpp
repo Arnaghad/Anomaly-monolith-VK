@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#ifdef _WIN32
 #ifdef _MSC_VER
 #include "dxerr.h"
 #else
@@ -10,8 +11,10 @@
 #endif
 #endif
 #endif
+#endif
+
 #include "NET_Common.h"
-#include "net_server.h"
+#include "NET_Server.h"
 #include <functional>
 
 #include "NET_Log.h"
@@ -23,11 +26,14 @@
 
 static INetLog* pSvNetLog = NULL;
 
+#ifdef _WIN32
 #define NET_BANNED_STR                "Player banned by server!"
 #define NET_PROTECTED_SERVER_STR      "Access denied by protected server for this player!"
 #define NET_NOTFOR_SUBNET_STR		  "Your IP does not present in server's subnet"
 
 void dump_URL(LPCSTR p, IDirectPlay8Address* A);
+
+#endif
 
 LPCSTR nameTraffic = "traffic.net";
 
@@ -36,6 +42,7 @@ XRNETSERVER_API int psNET_ServerPending = 3;
 
 XRNETSERVER_API ClientID BroadcastCID(0xffffffff);
 
+#ifdef _WIN32
 void ip_address::set(LPCSTR src_string)
 {
 	u32 buff[4];
@@ -61,11 +68,14 @@ xr_string ip_address::to_string() const
 	return res;
 }
 
+#endif
+
 void IBannedClient::Load(CInifile& ini, const shared_str& sect)
 {
 	HAddr.set(sect.c_str());
 
-	tm _tm_banned;
+	tm _tm_banned{};
+	_tm_banned.tm_isdst = -1;
 	const shared_str& time_to = ini.r_string(sect, "time_to");
 	int res_t = sscanf(time_to.c_str(),
 	                   "%02d.%02d.%d_%02d:%02d:%02d",
@@ -94,7 +104,14 @@ xr_string IBannedClient::BannedTimeTo() const
 {
 	string256 res;
 	tm* _tm_banned;
+#ifdef _WIN32
 	_tm_banned = _localtime64(&BanTime);
+#else
+	tm local{};
+	_tm_banned = localtime_r(&BanTime, &local);
+#endif
+	if (!_tm_banned)
+		return {};
 	xr_sprintf(res, sizeof(res),
 	           "%02d.%02d.%d_%02d:%02d:%02d",
 	           _tm_banned->tm_mday,
@@ -122,7 +139,7 @@ IClient::~IClient()
 {
 }
 
-void IClientStatistic::Update(DPN_CONNECTION_INFO& CI)
+void IClientStatistic::Update(NetConnectionInfo& CI)
 {
 	u32 time_global = TimeGlobal(device_timer);
 	if (time_global - dwBaseTime >= 999)
@@ -145,6 +162,7 @@ void IClientStatistic::Update(DPN_CONNECTION_INFO& CI)
 	ci_last = CI;
 }
 
+#ifdef _WIN32
 // {0218FA8B-515B-4bf2-9A5F-2F079D1759F3}
 static const GUID NET_GUID =
 	{0x218fa8b, 0x515b, 0x4bf2, {0x9a, 0x5f, 0x2f, 0x7, 0x9d, 0x17, 0x59, 0xf3}};
@@ -160,6 +178,8 @@ static HRESULT WINAPI Handler(PVOID pvUserContext, DWORD dwMessageType, PVOID pM
 
 
 //------------------------------------------------------------------------------
+
+#endif
 
 void
 IClient::_SendTo_LL(const void* data, u32 size, u32 flags, u32 timeout)
@@ -230,8 +250,10 @@ IPureServer::IPureServer(CTimer* timer, BOOL Dedicated)
 	stats.clear();
 	stats.dwSendTime = TimeGlobal(device_timer);
 	SV_Client = NULL;
+#ifdef _WIN32
 	NET = NULL;
 	net_Address_device = NULL;
+#endif
 	pSvNetLog = NULL; //xr_new<INetLog>("logs\\net_sv_log.log", TimeGlobal(device_timer));
 #ifdef DEBUG
 	sender_functor_invoked = false;
@@ -248,10 +270,14 @@ IPureServer::~IPureServer()
 	SV_Client = NULL;
 
 	xr_delete(pSvNetLog);
-
+#ifdef _WIN32
 	psNET_direct_connect = FALSE;
+#else
+	CloseLoopback(false);
+#endif
 }
 
+#ifdef _WIN32
 IPureServer::EConnect IPureServer::Connect(LPCSTR options, GameDescriptionData& game_descr)
 {
 	connect_options = options;
@@ -593,6 +619,9 @@ HRESULT IPureServer::net_Handler(u32 dwMessageType, PVOID pMessage)
 	return S_OK;
 }
 
+#endif
+
+#ifdef _WIN32
 void IPureServer::Flush_Clients_Buffers()
 {
 #if NET_LOG_PACKETS
@@ -667,6 +696,8 @@ void IPureServer::SendTo_LL(ClientID ID/*DPNID ID*/, void* data, u32 size, u32 d
 
 	R_CHK(_hr);
 }
+
+#endif
 
 void IPureServer::SendTo(ClientID ID/*DPNID ID*/, NET_Packet& P, u32 dwFlags, u32 dwTimeout)
 {
@@ -750,6 +781,7 @@ void IPureServer::OnCL_Disconnected(IClient* CL)
 	Msg("* Player 0x%08x disconnected.\n", CL->ID.value());
 }
 
+#ifdef _WIN32
 BOOL IPureServer::HasBandwidth(IClient* C)
 {
 	u32 dwTime = TimeGlobal(device_timer);
@@ -802,6 +834,8 @@ void IPureServer::UpdateClientStatistic(IClient* C)
 	C->stats.Update(CI);
 }
 
+#endif
+
 void IPureServer::ClearStatistic()
 {
 	stats.clear();
@@ -825,6 +859,7 @@ void IPureServer::ClearStatistic()
 	return true;
 }*/
 
+#ifdef _WIN32
 bool IPureServer::DisconnectClient(IClient* C, LPCSTR Reason)
 {
 	if (!C) return false;
@@ -908,6 +943,8 @@ bool IPureServer::GetClientAddress(ClientID ID, ip_address& Address, DWORD* pPor
 	return GetClientAddress(pClAddr, Address, pPort);
 };
 
+#endif
+
 IBannedClient* IPureServer::GetBannedClient(const ip_address& Address)
 {
 	for (u32 it = 0; it < BannedAddresses.size(); it++)
@@ -921,9 +958,9 @@ IBannedClient* IPureServer::GetBannedClient(const ip_address& Address)
 
 void IPureServer::BanClient(IClient* C, u32 BanTime)
 {
-	ip_address ClAddress;
-	GetClientAddress(C->ID, ClAddress);
-	BanAddress(ClAddress, BanTime);
+	ip_address ClAddress{};
+	if (GetClientAddress(C->ID, ClAddress))
+		BanAddress(ClAddress, BanTime);
 };
 
 void IPureServer::BanAddress(const ip_address& Address, u32 BanTimeSec)

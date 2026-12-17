@@ -8,57 +8,33 @@
 #include "stdafx.h"
 #pragma hdrstop
 #include "os_clipboard.h"
+#include "pal/platform.h"
+#include "pal/os.h"
 
 void os_clipboard::copy_to_clipboard(LPCSTR buf)
 {
-	if (!OpenClipboard(0))
-		return;
-	u32 handle_size = (xr_strlen(buf) + 1) * sizeof(char);
-	HGLOBAL handle = GlobalAlloc(GHND, handle_size);
-	if (!handle)
-	{
-		CloseClipboard();
-		return;
-	}
-
-	char* memory = (char*)GlobalLock(handle);
-	xr_strcpy(memory, handle_size, buf);
-	GlobalUnlock(handle);
-	EmptyClipboard();
-	SetClipboardData(CF_TEXT, handle);
-	CloseClipboard();
+	xray::pal::clipboard_copy(buf);
 }
 
 void os_clipboard::paste_from_clipboard(LPSTR buffer, u32 const& buffer_size)
 {
 	VERIFY(buffer);
 	VERIFY(buffer_size > 0);
-
-	if (!OpenClipboard(0))
-		return;
-
-	HGLOBAL hmem = GetClipboardData(CF_TEXT);
-	if (!hmem)
-		return;
-
-	LPCSTR clipdata = (LPCSTR)GlobalLock(hmem);
-	strncpy_s(buffer, buffer_size, clipdata, buffer_size - 1);
-	buffer[buffer_size - 1] = 0;
-	for (u32 i = 0; i < strlen(buffer); ++i)
-	{
-		char c = buffer[i];
-		if (((isprint(c) == 0) && (c != char(-1))) || c == '\t' || c == '\n') // "я" = -1
-		{
-			buffer[i] = ' ';
-		}
-	}
-
-	GlobalUnlock(hmem);
-	CloseClipboard();
+	xray::pal::clipboard_paste(buffer, buffer_size);
 }
 
 void os_clipboard::update_clipboard(LPCSTR string)
 {
+#ifndef _WIN32
+	char existing[4096]{};
+	if (xray::pal::clipboard_paste(existing, sizeof(existing)) && existing[0])
+	{
+		std::string combined = std::string(existing) + (string ? string : "");
+		copy_to_clipboard(combined.c_str());
+		return;
+	}
+	copy_to_clipboard(string);
+#else
 	if (!OpenClipboard(0))
 		return;
 
@@ -88,4 +64,5 @@ void os_clipboard::update_clipboard(LPCSTR string)
 #ifdef _EDITOR
     xr_free (buffer);
 #endif // #ifdef _EDITOR
+#endif
 }

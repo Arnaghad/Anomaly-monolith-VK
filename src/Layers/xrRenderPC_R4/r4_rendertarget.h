@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../xrRender/ColorMapManager.h"
-#include "../xrRender/light_db.h"
+#include "../xrRender/Light_DB.h"
 class light;
 
 //#define DU_SPHERE_NUMVERTEX 92
@@ -17,7 +17,44 @@ private:
 	u32 dwWidth;
 	u32 dwHeight;
 	u32 dwAccumulatorClearMark;
+	using AccumulateLocalLight = void (CRenderTarget::*)(light*, const Fmatrix&, u32);
+	void accum_local_light(light* L, AccumulateLocalLight accumulate);
+	void accum_point(light* L, const Fmatrix& projection, u32 layer);
+	void accum_spot(light* L, const Fmatrix& projection, u32 layer);
+	void mask_local_light(light* L, u32 element, u32 layer);
+	void set_gbuffer_projection(const Fmatrix& projection);
+
+	template <typename Draw>
+	void draw_gbuffer_layers(u32 stencil_ref, u32 read_mask, const Draw& draw,
+	                         u32 write_mask = 0, D3DSTENCILOP on_pass = D3DSTENCILOP_KEEP)
+	{
+		const auto draw_layer = [&](u32 layer, const Fmatrix& projection)
+		{
+			set_gbuffer_projection(projection);
+			RCache.set_Stencil(TRUE, D3DCMP_EQUAL, stencil_ref | layer, read_mask | StencilHudMask, write_mask,
+			                   D3DSTENCILOP_KEEP, on_pass, D3DSTENCILOP_KEEP);
+			draw(layer);
+		};
+
+		draw_layer(0, Device.mProject);
+		if (hud_light_layers & StencilHud)
+			draw_layer(StencilHud, Device.mProjectHud);
+		if (hud_light_layers & StencilCamAttached)
+			draw_layer(StencilCamAttached, Device.mProjectCamAttached);
+		if (hud_light_layers)
+			set_gbuffer_projection(Device.mProject);
+	}
+
 public:
+	// Bit 0 marks geometry, bits 1-4 hold the light marker, and bit 7 marks MSAA edges.
+	static constexpr u32 StencilLightMask = 0x1f;
+	static constexpr u32 StencilLightAndEdgeMask = 0x9f;
+	static constexpr u32 StencilHud = 0x20;
+	static constexpr u32 StencilCamAttached = 0x40;
+	static constexpr u32 StencilHudMask = StencilHud | StencilCamAttached;
+
+	u32 hud_light_layers = 0;
+
 	enum eStencilOptimizeMode
 	{
 		SO_Light = 0,

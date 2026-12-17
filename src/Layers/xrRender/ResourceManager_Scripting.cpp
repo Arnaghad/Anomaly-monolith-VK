@@ -10,11 +10,11 @@
 //#include "lua/library_linkage.h"
 //-AVO
 
-#include	"../../xrEngine/Render.h"
+#include	"../../xrEngine/IRender.h"
 #include	"ResourceManager.h"
 #include	"tss.h"
-#include	"blenders\blender.h"
-#include	"blenders\blender_recorder.h"
+#include	"blenders/Blender.h"
+#include	"blenders/Blender_Recorder.h"
 #include	"../../xrEngine/ai_script_space.h"
 #include	"../../xrEngine/ai_script_lua_extension.h"
 #include	"luabind/return_reference_to_policy.hpp"

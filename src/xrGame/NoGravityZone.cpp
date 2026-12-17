@@ -1,12 +1,14 @@
-#include "stdafx.h"
-#include "nogravityzone.h"
-#include "../xrphysics/physicsshell.h"
+#include "StdAfx.h"
+#include "NoGravityZone.h"
+#include "../xrPhysics/PhysicsShell.h"
 #include "entity_alive.h"
 #include "PHMovementControl.h"
 //#include "PhWorld.h"
 #include "CharacterPhysicsSupport.h"
 //extern CPHWorld	*ph_world;
-#include "../xrphysics/IPHWorld.h"
+#include "../xrPhysics/IPHWorld.h"
+
+CNoGravityZone::~CNoGravityZone() = default;
 
 void CNoGravityZone::enter_Zone(SZoneObjectInfo& io)
 {

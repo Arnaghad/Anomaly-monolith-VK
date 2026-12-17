@@ -1,8 +1,8 @@
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "control_animation_base.h"
 #include "control_direction_base.h"
 #include "control_movement_base.h"
-#include "BaseMonster/base_monster.h"
+#include "basemonster/base_monster.h"
 #include "../../CharacterPhysicsSupport.h"
 #include "../../PHMovementControl.h"
 #include "../../detail_path_manager.h"
@@ -139,8 +139,13 @@ void CControlAnimationBase::clear_override_animation()
 
 void CControlAnimationBase::set_override_animation(EMotionAnim anim, u32 index)
 {
+	if (anim == eAnimUndefined)
+	{
+		clear_override_animation();
+		return;
+	}
 	if (m_override_animation == anim) return;
-	if (!m_anim_storage[anim]) return;
+	if (static_cast<size_t>(anim) >= m_anim_storage.size() || !m_anim_storage[anim]) return;
 
 	m_override_animation = anim;
 	m_override_animation_index = index;
@@ -148,9 +153,14 @@ void CControlAnimationBase::set_override_animation(EMotionAnim anim, u32 index)
 
 void CControlAnimationBase::set_override_animation_script(EMotionAnim anim, u32 index)
 {
+	if (anim == eAnimUndefined)
+	{
+		clear_override_animation();
+		return;
+	}
 	if (m_override_animation == anim) return;
 
-	if (!m_anim_storage[anim])
+	if (static_cast<size_t>(anim) >= m_anim_storage.size() || !m_anim_storage[anim])
 	{
 		Msg("![CControlAnimationBase] wrong animation id.");
 		return;

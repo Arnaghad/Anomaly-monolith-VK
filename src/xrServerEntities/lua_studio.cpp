@@ -533,7 +533,7 @@ bool engine::value_to_string(cs::lua_studio::backend& backend, char* const buffe
 				{
 					icon_type = cs::lua_studio::icon_type_unknown;
 					pcvoid user_data = lua_topointer(state, index);
-					xr_sprintf(buffer, size, "0x%08x", *(u32 const*)&user_data);
+					xr_sprintf(buffer, size, "0x%016llx", (unsigned long long)(uintptr_t)user_data);
 					return (true);
 				}
 
@@ -549,7 +549,7 @@ bool engine::value_to_string(cs::lua_studio::backend& backend, char* const buffe
 
 			icon_type = cs::lua_studio::icon_type_unknown;
 			pcvoid user_data = lua_topointer(state, index);
-			xr_sprintf(buffer, size, "0x%08x", *(u32 const*)&user_data);
+			xr_sprintf(buffer, size, "0x%016llx", (unsigned long long)(uintptr_t)user_data);
 			return (true);
 		}
 	default: NODEFAULT;

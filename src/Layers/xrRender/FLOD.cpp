@@ -1,6 +1,6 @@
 #include "stdafx.h"
-#include "../../xrEngine/fmesh.h"
-#include "flod.h"
+#include "../../xrEngine/Fmesh.h"
+#include "FLOD.h"
 
 struct _hw
 {
@@ -15,6 +15,7 @@ struct _hw
 	u32 rgbh1;
 };
 
+#ifndef XRAY_NATIVE_R5
 static D3DVERTEXELEMENT9 dwDecl[] =
 {
 	{0, 0, D3DDECLTYPE_FLOAT3, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0}, // pos-0
@@ -28,6 +29,8 @@ static D3DVERTEXELEMENT9 dwDecl[] =
 	{0, 72, D3DDECLTYPE_D3DCOLOR, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_TEXCOORD, 3}, // rgbh-1
 	D3DDECL_END()
 };
+
+#endif
 
 void FLOD::Load(LPCSTR N, IReader* data, u32 dwFlags)
 {
@@ -56,7 +59,10 @@ void FLOD::Load(LPCSTR N, IReader* data, u32 dwFlags)
 	}
 
 	// VS
-	geom.create(dwDecl, RCache.Vertex.Buffer(), RCache.QuadIB);
+#ifndef XRAY_NATIVE_R5
+	if (HW.pDevice)
+		geom.create(dwDecl, RCache.Vertex.Buffer(), RCache.QuadIB);
+#endif
 
 	// lod correction
 	Fvector3 S;
@@ -69,18 +75,21 @@ void FLOD::Load(LPCSTR N, IReader* data, u32 dwFlags)
 	lod_factor = Sf / Ss;
 }
 
-void FLOD::Copy(dxRender_Visual* pFrom)
+void FLOD::Copy(iRender_Visual* pFrom)
 {
 	inherited::Copy(pFrom);
 
 	FLOD* F = (FLOD*)pFrom;
+#ifndef XRAY_NATIVE_R5
 	geom = F->geom;
+#endif
 	lod_factor = F->lod_factor;
 	CopyMemory(facets, F->facets, sizeof(facets));
 }
 
 void FLOD::Render(float LOD)
 {
+#ifndef XRAY_NATIVE_R5
 	/*
 	Fvector				Ldir;
 	Ldir.sub			(vis.sphere.P,Device.vCameraPosition);
@@ -115,4 +124,5 @@ void FLOD::Render(float LOD)
 	RCache.set_Geometry		(geom);
 	RCache.Render			(D3DPT_TRIANGLEFAN,vOffset,2);
 	*/
+#endif
 }

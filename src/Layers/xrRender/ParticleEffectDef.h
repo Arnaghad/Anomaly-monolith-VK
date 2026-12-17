@@ -2,7 +2,9 @@
 #ifndef ParticleEffectDefH
 #define ParticleEffectDefH
 
+#ifndef XRAY_NATIVE_R5
 #include "Shader.h"
+#endif
 
 namespace PAPI
 {
@@ -81,7 +83,9 @@ namespace PS
 		// texture
 		shared_str m_ShaderName;
 		shared_str m_TextureName;
+#ifndef XRAY_NATIVE_R5
 		ref_shader m_CachedShader;
+#endif
 		SFrame m_Frame;
 		// compiled actions
 		CMemoryWriter m_Actions;

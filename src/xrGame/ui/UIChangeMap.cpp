@@ -5,9 +5,9 @@
 #include "UI3tButton.h"
 #include "UIListBox.h"
 #include "UIListBoxItem.h"
-#include "../level.h"
+#include "../Level.h"
 #include "../game_cl_teamdeathmatch.h"
-#include "../../xrEngine/xr_ioconsole.h"
+#include "../../xrEngine/XR_IOConsole.h"
 #include "UIMapList.h"
 
 #include "object_broker.h"
@@ -82,7 +82,7 @@ void CUIChangeMap::InitChangeMap(CUIXml& xml_doc)
 	FillUpList();
 }
 
-#include <dinput.h>
+#include <xr_input_keys.h>
 
 bool CUIChangeMap::OnKeyboardAction(int dik, EUIMessages keyboard_action)
 {

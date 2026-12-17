@@ -2,8 +2,9 @@
 #define dxApplicationRender_included
 #pragma once
 
-#include "..\..\Include\xrRender\ApplicationRender.h"
-#include "..\..\xrEngine\x_ray.h"
+#include "../../Include/xrRender/ApplicationRender.h"
+#include "../../Include/xrRender/LoadingScreenLayout.h"
+#include "../../xrEngine/x_ray.h"
 
 class dxApplicationRender : public IApplicationRender
 {
@@ -17,13 +18,17 @@ public:
 	//	?????
 	virtual void KillHW();
 private:
+	shared_str level_logo;
+	bool loading = false;
 	ref_shader hLevelLogo;
 	ref_shader hLevelLogo_Add;
 	ref_geom ll_hGeom;
 	ref_geom ll_hGeom2;
 
 	ref_shader sh_progress;
-	void draw_face(ref_shader& sh, Frect& coords, Frect& tex_coords, const Fvector2& tex_size);
+	void load_dx_resources();
+	void load_dx_logo();
+	void draw_face(ref_shader& shader, xray::render::loading_screen_quad const& quad);
 };
 
 #endif	//	ApplicationRender_included

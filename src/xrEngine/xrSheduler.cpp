@@ -1,13 +1,94 @@
 #include "stdafx.h"
 #include "xrSheduler.h"
 #include "xr_object.h"
+#include <chrono>
+#include <cstring>
+#include <algorithm>
 
 //#define DEBUG_SCHEDULER
 
-float psShedulerCurrent = 10.f;
-float psShedulerTarget = 10.f;
+float psShedulerCurrent = 1.5f;
+float psShedulerTarget = 1.5f;
 const float psShedulerReaction = 0.1f;
 BOOL g_bSheduleInProgress = FALSE;
+
+ENGINE_API char g_r5_hot_shd[256] = {};
+ENGINE_API char g_r5_hot_stk[200] = {};
+ENGINE_API bool g_r5_stk_sample = false;
+ENGINE_API double g_r5_stk_ms[12] = {};
+ENGINE_API u32 g_r5_stk_count = 0;
+ENGINE_API char g_r5_hot_lua[300] = {};
+namespace
+{
+struct LuaNameSlot
+{
+	char name[40];
+	double ms;
+	u32 n;
+	u32 kind;
+};
+LuaNameSlot g_lua_slots[32] = {};
+u32 g_lua_used = 0;
+}
+ENGINE_API void r5_lua_note(u32 kind, char const* name, double ms)
+{
+	if (!name) name = "?";
+	for (u32 i = 0; i < g_lua_used; ++i)
+		if (g_lua_slots[i].kind == kind && std::strncmp(g_lua_slots[i].name, name, sizeof(g_lua_slots[i].name) - 1) == 0)
+		{
+			g_lua_slots[i].ms += ms;
+			++g_lua_slots[i].n;
+			return;
+		}
+	if (g_lua_used < 32u)
+	{
+		LuaNameSlot& s = g_lua_slots[g_lua_used++];
+		std::strncpy(s.name, name, sizeof(s.name) - 1);
+		s.name[sizeof(s.name) - 1] = '\0';
+		s.ms = ms; s.n = 1; s.kind = kind;
+	}
+}
+
+namespace
+{
+struct HotSlot
+{
+	char const* name;
+	double ms;
+	u32 count;
+};
+
+void accumulate_hot(HotSlot* slots, u32& used, u32 cap, char const* name, double dt_ms)
+{
+	if (!name)
+		name = "?";
+	for (u32 i = 0; i < used; ++i)
+	{
+		if (slots[i].name == name || std::strcmp(slots[i].name, name) == 0)
+		{
+			slots[i].ms += dt_ms;
+			slots[i].count++;
+			return;
+		}
+	}
+	if (used < cap)
+	{
+		slots[used++] = {name, dt_ms, 1u};
+	}
+	else
+	{
+		u32 min_i = 0;
+		for (u32 i = 1; i < cap; ++i)
+			if (slots[i].ms < slots[min_i].ms)
+				min_i = i;
+		if (dt_ms > slots[min_i].ms)
+			slots[min_i] = {name, dt_ms, 1u};
+	}
+}
+	HotSlot g_shd_slots[16] = {};
+	u32 g_shd_used = 0;
+	double g_shd_step_ms = 0.0;
+} // namespace
 
 //-------------------------------------------------------------------------------------
 void CSheduler::Initialize()
@@ -363,9 +444,19 @@ void CSheduler::ProcessStep()
 		clamp(dwUpdate, u32(_max(dwMin, u32(20))), dwMax);
 
 
+		static const bool s_probe_step = (Core.Params && strstr(Core.Params, "-parity-probe") != nullptr);
+		bool const do_sample = s_probe_step && ((Device.dwFrame % 15u) == 0u);
+		auto const st0 = do_sample ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+		char const* sample_name = do_sample ? T.scheduled_name.c_str() : nullptr;
+
 		m_current_step_obj = T.Object;
-		// try {
 		T.Object->shedule_Update(clampr(Elapsed, u32(1), u32(_max(u32(T.Object->shedule.t_max), u32(1000)))));
+		if (do_sample)
+		{
+			double const dt_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - st0).count();
+			g_shd_step_ms += dt_ms;
+			accumulate_hot(g_shd_slots, g_shd_used, 16u, sample_name, dt_ms);
+		}
 		if (!m_current_step_obj)
 		{
 #ifdef DEBUG_SCHEDULER
@@ -373,17 +464,7 @@ void CSheduler::ProcessStep()
 #endif // DEBUG_SCHEDULER
 			continue;
 		}
-		// } catch (...) {
-#ifdef DEBUG
-		// Msg ("! xrSheduler: object '%s' raised an exception", _obj_name);
-		// throw ;
-#endif // DEBUG
-		// }
 		m_current_step_obj = NULL;
-
-#ifdef DEBUG
-		// u32 execTime = eTimer.GetElapsed_ms ();
-#endif // DEBUG
 
 		// Fill item structure
 		Item TNext;
@@ -393,27 +474,12 @@ void CSheduler::ProcessStep()
 		TNext.scheduled_name = T.Object->shedule_Name();
 		ItemsProcessed.push_back(TNext);
 
-
-#ifdef DEBUG
-		// u32 execTime = eTimer.GetElapsed_ms ();
-        // VERIFY3 (T.Object->dbg_update_shedule == T.Object->dbg_startframe, "Broken sequence of calls to 'shedule_Update'", _obj_name );
-        if (delta_ms > 3 * dwUpdate)
-        {
-            //Msg ("! xrSheduler: failed to shedule object [%s] (%dms)", _obj_name, delta_ms );
-        }
-        // if (execTime> 15) {
-		// Msg ("* xrSheduler: too much time consumed by object [%s] (%dms)", _obj_name, execTime );
-		// }
-#endif // DEBUG
-
-		//
-		if ((i % 3) != (3 - 1))
-			continue;
-
 		if (Device.dwPrecacheFrame == 0 && CPU::QPC() > cycles_limit)
 		{
-			// we have maxed out the load - increase heap
-			psShedulerTarget += (psShedulerReaction * 3);
+			// Only ratchet up the budget when items are genuinely overdue (> 30 ms),
+			// preventing momentary multi-stalker convoys from locking the floor high.
+			if (!Items.empty() && Top().dwTimeForExecute < dwTime && (dwTime - Top().dwTimeForExecute) > 30u)
+				psShedulerTarget += (psShedulerReaction * 3);
 			break;
 		}
 	}
@@ -444,49 +510,95 @@ void CSheduler::Update()
 	R_ASSERT(Device.Statistic);
 	// Initialize
 	Device.Statistic->Sheduler.Begin();
-	cycles_start = CPU::QPC();
-	cycles_limit = CPU::qpc_freq * u64(iCeil(psShedulerCurrent)) / 1000ll + cycles_start;
 	internal_Registration();
 	g_bSheduleInProgress = TRUE;
 
 #ifdef DEBUG_SCHEDULER
     Msg("SCHEDULER: PROCESS STEP %d", Device.dwFrame);
 #endif // DEBUG_SCHEDULER
+	static const bool s_probe_upd = (Core.Params && strstr(Core.Params, "-parity-probe") != nullptr);
+	bool const do_sample = s_probe_upd && ((Device.dwFrame % 15u) == 0u);
+	double rt_ms = 0.0;
+	if (do_sample)
+	{
+		g_shd_used = 0;
+		g_shd_step_ms = 0.0;
+		std::memset(g_r5_stk_ms, 0, sizeof(g_r5_stk_ms));
+		g_lua_used = 0;
+		g_r5_stk_count = 0;
+	}
+	g_r5_stk_sample = do_sample;
+
 	// Realtime priority
 	m_processing_now = true;
 	u32 dwTime = Device.dwTimeGlobal;
-	for (u32 it = 0; it < ItemsRT.size(); it++)
+	for (u32 it = 0; it < ItemsRT.size(); )
 	{
 		Item& T = ItemsRT[it];
-		R_ASSERT(T.Object);
+		ISheduled* obj = T.Object;
+		R_ASSERT(obj);
 #ifdef DEBUG_SCHEDULER
-        Msg("SCHEDULER: process step [%s][%x][true]", *T.Object->shedule_Name(), T.Object);
+        Msg("SCHEDULER: process step [%s][%x][true]", *obj->shedule_Name(), obj);
 #endif // DEBUG_SCHEDULER
-		if (!T.Object->shedule_Needed())
+		if (!obj->shedule_Needed())
 		{
 #ifdef DEBUG_SCHEDULER
-            Msg("SCHEDULER: process unregister [%s][%x][%s]", *T.Object->shedule_Name(), T.Object, "false");
+            Msg("SCHEDULER: process unregister [%s][%x][%s]", *obj->shedule_Name(), obj, "false");
 #endif // DEBUG_SCHEDULER
 			T.dwTimeOfLastExecute = dwTime;
+			++it;
 			continue;
 		}
 
 		u32 Elapsed = dwTime - T.dwTimeOfLastExecute;
 #ifdef DEBUG
-        VERIFY(T.Object->dbg_startframe != Device.dwFrame);
-        T.Object->dbg_startframe = Device.dwFrame;
+        VERIFY(obj->dbg_startframe != Device.dwFrame);
+        obj->dbg_startframe = Device.dwFrame;
 #endif
-		T.Object->shedule_Update(Elapsed);
-		T.dwTimeOfLastExecute = dwTime;
+		auto const rt0 = do_sample ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+		char const* rname = do_sample ? obj->shedule_Name().c_str() : nullptr;
+		obj->shedule_Update(Elapsed);
+		if (do_sample)
+		{
+			double const d = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - rt0).count();
+			rt_ms += d;
+			accumulate_hot(g_shd_slots, g_shd_used, 16u, rname, d);
+		}
+		// obj may have unregistered itself during shedule_Update (erasing ItemsRT[it]).
+		if (it < ItemsRT.size() && ItemsRT[it].Object == obj)
+		{
+			ItemsRT[it].dwTimeOfLastExecute = dwTime;
+			++it;
+		}
 	}
+
+	// Budget ProcessStep() independently of ItemsRT so realtime objects never starve AI ticks.
+	cycles_start = CPU::QPC();
+	cycles_limit = cycles_start + static_cast<u64>(static_cast<double>(CPU::qpc_freq) * static_cast<double>(psShedulerCurrent) * 1e-3);
 
 	// Normal (sheduled)
 	ProcessStep();
 	m_processing_now = false;
+	g_r5_stk_sample = false;
+	if (do_sample)
+	{
+		std::sort(g_lua_slots, g_lua_slots + g_lua_used, [](LuaNameSlot const& a, LuaNameSlot const& b) { return a.ms > b.ms; });
+		int lp = 0;
+		g_r5_hot_lua[0] = '\0';
+		for (u32 k = 0; k < g_lua_used && k < 6u && lp < static_cast<int>(sizeof(g_r5_hot_lua)) - 1; ++k)
+			lp += std::snprintf(g_r5_hot_lua + lp, sizeof(g_r5_hot_lua) - lp, "%s%s:%s=%.2f(%u)", k ? " " : "", g_lua_slots[k].kind ? "A" : "E", g_lua_slots[k].name, g_lua_slots[k].ms, g_lua_slots[k].n);
+		std::snprintf(g_r5_hot_stk, sizeof(g_r5_hot_stk),
+			"n=%u vis=%.2f mem=%.2f inh=%.2f think=%.2f lua_look=%.2f inv=%.2f phys=%.2f touch=%.2f | binder=%.2f act_lua=%.2f eval_lua=%.2f",
+			g_r5_stk_count, g_r5_stk_ms[0], g_r5_stk_ms[1], g_r5_stk_ms[2], g_r5_stk_ms[3], g_r5_stk_ms[4], g_r5_stk_ms[5], g_r5_stk_ms[6], g_r5_stk_ms[7], g_r5_stk_ms[8], g_r5_stk_ms[9], g_r5_stk_ms[10]);
+		std::sort(g_shd_slots, g_shd_slots + g_shd_used, [](HotSlot const& a, HotSlot const& b) { return a.ms > b.ms; });
+		int pos = std::snprintf(g_r5_hot_shd, sizeof(g_r5_hot_shd), "rt=%.2f step=%.2f", rt_ms, g_shd_step_ms);
+		for (u32 k = 0; k < g_shd_used && k < 5u && pos > 0 && pos < static_cast<int>(sizeof(g_r5_hot_shd) - 1); ++k)
+			pos += std::snprintf(g_r5_hot_shd + pos, sizeof(g_r5_hot_shd) - pos, " %s=%.2f(%u)", g_shd_slots[k].name, g_shd_slots[k].ms, g_shd_slots[k].count);
+	}
 #ifdef DEBUG_SCHEDULER
     Msg("SCHEDULER: PROCESS STEP FINISHED %d", Device.dwFrame);
 #endif // DEBUG_SCHEDULER
-	clamp(psShedulerTarget, 3.f, 66.f);
+	clamp(psShedulerTarget, 1.2f, 33.f);
 	psShedulerCurrent = 0.9f * psShedulerCurrent + 0.1f * psShedulerTarget;
 	Device.Statistic->fShedulerLoad = psShedulerCurrent;
 

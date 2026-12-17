@@ -3,26 +3,26 @@
 //	Last updated: 13/08/2015
 ////////////////////////////////////////////////////////////////////////////
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "Weapon.h"
 #include "ParticlesObject.h"
 #include "entity_alive.h"
 #include "inventory_item_impl.h"
-#include "inventory.h"
-#include "xrserver_objects_alife_items.h"
-#include "actor.h"
+#include "Inventory.h"
+#include "xrServer_Objects_ALife_Items.h"
+#include "Actor.h"
 #include "../xrEngine/CameraBase.h"
-#include "actoreffector.h"
-#include "level.h"
+#include "ActorEffector.h"
+#include "Level.h"
 #include "xr_level_controller.h"
 #include "game_cl_base.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "ai_object_location.h"
-#include "../xrphysics/mathutils.h"
+#include "../xrPhysics/MathUtils.h"
 #include "object_broker.h"
 #include "player_hud.h"
-#include "gamepersistent.h"
-#include "effectorFall.h"
+#include "GamePersistent.h"
+#include "EffectorFall.h"
 #include "debug_renderer.h"
 #include "static_cast_checked.hpp"
 #include "clsid_game.h"
@@ -56,6 +56,11 @@ float hud_fov_aim_multiplier = 1.0f;
 extern int g_nearwall;
 
 BOOL g_use_non_linear_inertia = TRUE;
+
+BOOL CWeapon::net_SaveRelevant()
+{
+	return inherited::net_SaveRelevant();
+}
 
 float CWeapon::SDS_Radius(bool alt) {
 	// hack for GL to always return 0, fix later

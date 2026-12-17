@@ -1,7 +1,7 @@
 #pragma once
-#include "missile.h"
-#include "explosive.h"
-#include "../xrEngine/feel_touch.h"
+#include "Missile.h"
+#include "Explosive.h"
+#include "../xrEngine/Feel_Touch.h"
 
 #ifdef EXPLOSIVE_CHANGE
 struct SGrenadeContact
@@ -89,8 +89,8 @@ public:
 	virtual CExplosive* cast_explosive() { return this; }
 	virtual CMissile* cast_missile() { return this; }
 	virtual CHudItem* cast_hud_item() { return this; }
-	virtual CGameObject* cast_game_object() { return this; }
-	virtual IDamageSource* cast_IDamageSource() { return CExplosive::cast_IDamageSource(); }
+	virtual CGameObject* cast_game_object();
+	virtual IDamageSource* cast_IDamageSource();
 
 	typedef fastdelegate::FastDelegate<void (CGrenade*)> destroy_callback;
 

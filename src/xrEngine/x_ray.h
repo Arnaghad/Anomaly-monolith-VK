@@ -13,6 +13,7 @@ class ENGINE_API CApplication :
 	public IEventReceiver
 {
 	friend class dxApplicationRender;
+	friend class vkApplicationRender;
 
 	// levels
 	struct sLevelInfo
@@ -73,6 +74,7 @@ public:
 
 	virtual void _BCL OnFrame();
 	void load_draw_internal();
+	void draw_loading_text(float x, float y, float width);
 	void destroy_loading_shaders();
 };
 

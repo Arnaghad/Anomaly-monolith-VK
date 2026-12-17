@@ -16,23 +16,31 @@ class IParticleCustom;
 struct IRender_Mesh
 {
 	// format
+#ifndef XRAY_NATIVE_R5
 	ref_geom rm_geom;
+#endif
 
 	// verts
+#ifndef XRAY_NATIVE_R5
 	ID3DVertexBuffer* p_rm_Vertices;
+#endif
 	u32 vBase;
 	u32 vCount;
 
 	// indices
+#ifndef XRAY_NATIVE_R5
 	ID3DIndexBuffer* p_rm_Indices;
+#endif
 	u32 iBase;
 	u32 iCount;
 	u32 dwPrimitives;
 
 	IRender_Mesh()
 	{
+#ifndef XRAY_NATIVE_R5
 		p_rm_Vertices = 0;
 		p_rm_Indices = 0;
+#endif
 	}
 
 	virtual ~IRender_Mesh();
@@ -42,7 +50,7 @@ private:
 };
 
 // The class itself
-class ECORE_API dxRender_Visual : public IRenderVisual
+class ECORE_API iRender_Visual : public IRenderVisual
 {
 public:
 #ifdef _EDITOR
@@ -65,7 +73,9 @@ public:
 	// Common data for rendering
 	u32 Type; // visual's type
 	vis_data vis; // visibility-data
+#ifndef XRAY_NATIVE_R5
 	ref_shader shader; // pipe state, shared
+#endif
 	s32 skinning;
     bool hud;
 
@@ -74,7 +84,7 @@ public:
 	}; // LOD - Level Of Detail  [0..1], Ignored
 	virtual void Load(const char* N, IReader* data, u32 dwFlags);
 	virtual void Release(); // Shared memory release
-	virtual void Copy(dxRender_Visual* from);
+	virtual void Copy(iRender_Visual* from);
 
 	virtual void Spawn()
 	{
@@ -94,12 +104,14 @@ public:
 	virtual vis_data& _BCL getVisData() { return vis; }
 	virtual u32 getType() { return Type; }
 	
+#ifndef XRAY_NATIVE_R5
 	CTexture* GetTexture();							//--DSR--
 	virtual void MarkAsHot(bool is_hot);			//--DSR-- HeatVision
 	virtual void MarkAsGlowing(bool is_glowing);	//--DSR-- SilencerOverheat
+#endif
 
-	dxRender_Visual();
-	virtual ~dxRender_Visual();
+	iRender_Visual();
+	virtual ~iRender_Visual();
 };
 
 #endif // !FBasicVisualH

@@ -1,6 +1,4 @@
 add_library(xrSound STATIC
-    guids.cpp
-    NotificationClient.cpp
     OpenALDeviceList.cpp
     sound.cpp
     SoundRender_Cache.cpp
@@ -32,10 +30,16 @@ target_compile_definitions(xrSound PRIVATE XRSOUND_EXPORTS)
 target_link_libraries(xrSound PUBLIC
     xrCore
     xrCDB
-    OpenAL-new
     "${VORBISFILE_LIBRARY}"
     "${VORBIS_LIBRARY}"
     "${OGG_LIBRARY}"
-    ole32
-    uuid
 )
+
+if(WIN32)
+    target_sources(xrSound PRIVATE guids.cpp NotificationClient.cpp)
+    target_link_libraries(xrSound PUBLIC OpenAL-new ole32 uuid)
+else()
+    find_library(XRAY_OPENAL_LIBRARY NAMES openal libopenal.so.1 REQUIRED)
+    target_include_directories(xrSound PUBLIC "${MONOLITH_SRC_ROOT}/3rd party/OpenAL-new/include")
+    target_link_libraries(xrSound PUBLIC "${XRAY_OPENAL_LIBRARY}")
+endif()

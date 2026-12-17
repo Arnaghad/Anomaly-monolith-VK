@@ -4,9 +4,9 @@
 
 #include 	"SkeletonCustom.h"
 #include	"SkeletonX.h"
-#include	"../../xrEngine/fmesh.h"
+#include	"../../xrEngine/Fmesh.h"
 #ifndef _EDITOR
-#include	"../../xrEngine/Render.h"
+#include	"../../xrEngine/IRender.h"
 #endif
 int psSkeletonUpdate = 32;
 xrCriticalSection UCalc_Mutex
@@ -58,7 +58,7 @@ LPCSTR CKinematics::LL_BoneName_dbg(u16 ID)
 	return 0;
 }
 
-#ifdef DEBUG
+#if defined(DEBUG) && !defined(XRAY_NATIVE_R5)
 void CKinematics::DebugRender(Fmatrix& XFORM)
 {
 	CalculateBones	();
@@ -94,6 +94,8 @@ void CKinematics::DebugRender(Fmatrix& XFORM)
 		RCache.dbg_DrawOBB(W,obb.m_halfsize,D3DCOLOR_XRGB(0,0,255));
 	}
 }
+#elif defined(DEBUG)
+void CKinematics::DebugRender(Fmatrix&) {}
 #endif
 
 CKinematics::CKinematics()
@@ -182,7 +184,7 @@ void CKinematics::Load(const char* N, IReader* data, u32 dwFlags)
 			string_path lod_name;
 			LD->r_string(lod_name, sizeof(lod_name));
 			//.         strconcat		(sizeof(name_load),name_load, short_name, ":lod:", lod_name.c_str());
-			m_lod = (dxRender_Visual*)::Render->model_CreateChild(lod_name, NULL);
+			m_lod = (iRender_Visual*)::Render->model_CreateChild(lod_name, NULL);
 
 			if (CKinematics* lod_kinematics = fast_dynamic_cast<CKinematics*>(m_lod))
 			{
@@ -223,8 +225,7 @@ void CKinematics::Load(const char* N, IReader* data, u32 dwFlags)
 	visimask.zero();
 	int dwCount = data->r_u32();
 	// Msg				("!!! %d bones",dwCount);
-	// if (dwCount >= 64)	Msg			("!!! More than 64 bones is a crazy thing! (%d), %s",dwCount,N);
-	VERIFY3(dwCount <= 64, "More than 64 bones is a crazy thing!", N);
+	R_ASSERT3(dwCount >= 0 && dwCount <= MAX_BONES_128, "More than 128 bones is not supported!", N);
 	for (; dwCount; dwCount--)
 	{
 		string256 buf;
@@ -246,8 +247,8 @@ void CKinematics::Load(const char* N, IReader* data, u32 dwFlags)
 		L_parents.push_back(buf);
 
 		data->r(&pBone->obb, sizeof(Fobb));
-		visimask.set(u64(1) << ID, TRUE);
-		hidden_bones.set(u64(1) << ID, TRUE);
+		visimask.set(ID, true);
+		hidden_bones.set(ID, true);
 	}
 	std::sort(bone_map_N->begin(), bone_map_N->end(), pred_sort_N);
 	std::sort(bone_map_P->begin(), bone_map_P->end(), pred_sort_P);
@@ -420,7 +421,7 @@ void CKinematics::LL_Validate()
 	}
 }
 
-void CKinematics::Copy(dxRender_Visual* P)
+void CKinematics::Copy(iRender_Visual* P)
 {
 	inherited::Copy(P);
 
@@ -441,12 +442,12 @@ void CKinematics::Copy(dxRender_Visual* P)
 
 	CalculateBones_Invalidate();
 
-	m_lod = (pFrom->m_lod) ? (dxRender_Visual*)::Render->model_Duplicate(pFrom->m_lod) : 0;
+	m_lod = (pFrom->m_lod) ? (iRender_Visual*)::Render->model_Duplicate(pFrom->m_lod) : 0;
 }
 
 void CKinematics::CalculateBones_Invalidate()
 {
-	UCalc_Time = 0x0;
+	UCalc_Time.store(0x0, std::memory_order_release);
 	UCalc_Visibox = psSkeletonUpdate;
 }
 
@@ -477,10 +478,11 @@ void CKinematics::Depart()
 	{
 		u32 count = bones->size();
 #ifdef DEBUG
-		if (count > 64)
+		if (count > MAX_BONES_128)
 			Msg("ahtung !!! %d", count);
 #endif // #ifdef DEBUG
-		for (u32 b = 0; b < count; b++) { visimask.set((u64(1) << b), TRUE); hidden_bones.set((u64(1) << b), TRUE); }
+		visimask.set_all(u16(count));
+		hidden_bones.set_all(u16(count));
 	}
 	// visibility
 	children.insert(children.end(), children_invisible.begin(), children_invisible.end());
@@ -510,9 +512,8 @@ void CKinematics::LL_SetBoneVisible(u16 bone_id, BOOL val, BOOL bRecursive)
 	VERIFY(bone_id < LL_BoneCount());
 	if (bone_id >= LL_BoneCount())
 		return;
-	u64 mask = u64(1) << bone_id;
-	visimask.set(mask, val);
-	if (!visimask.is(mask))
+	visimask.set(bone_id, val != FALSE);
+	if (!visimask.is(bone_id))
 	{
 		bone_instances[bone_id].mTransformHidden = bone_instances[bone_id].mTransform;
 		bone_instances[bone_id].mTransform.scale(0.f, 0.f, 0.f);
@@ -540,17 +541,27 @@ void CKinematics::LL_SetBoneVisible(u16 bone_id, BOOL val, BOOL bRecursive)
 
 void CKinematics::LL_SetBonesVisible(u64 mask)
 {
-	visimask.assign(0);
+	BoneVisMask128 mask128 = visimask;
+	mask128.words[0] = mask;
+	LL_SetBonesVisible128(mask128);
+}
+
+void CKinematics::LL_SetBonesVisible128(BoneVisMask128 const& mask)
+{
+	auto const previous_visibility = visimask;
+	visimask.zero();
 	for (u32 bone_id = 0; bone_id < bones->size(); bone_id++)
 	{
-		u64 bm = u64(1) << bone_id;
-		if (mask & bm)
+		if (mask.is(u16(bone_id)))
 		{
-			visimask.set(bm, TRUE);
+			visimask.set(u16(bone_id), true);
+			if (!previous_visibility.is(u16(bone_id)))
+				bone_instances[bone_id].mTransform = bone_instances[bone_id].mTransformHidden;
 		}
 		else
 		{
-			bone_instances[bone_id].mTransformHidden = bone_instances[bone_id].mTransform;
+			if (previous_visibility.is(u16(bone_id)))
+				bone_instances[bone_id].mTransformHidden = bone_instances[bone_id].mTransform;
 			bone_instances[bone_id].mTransform.scale(0.f, 0.f, 0.f);
 
 			u16 parent_id = LL_GetData(bone_id).GetParentID();
@@ -611,6 +622,7 @@ bool CKinematics::CopyBonesFrom(IKinematics* _from)
 	// Bounds of the copied pose
 	vis.box = from->vis.box;
 	vis.sphere = from->vis.sphere;
+	UCalc_Serial.fetch_add(1u, std::memory_order_release);
 
 	return true;
 }
@@ -626,7 +638,7 @@ void CKinematics::Visibility_Update()
 		if (!_c->has_visible_bones())
 		{
 			// move into invisible list
-			children_invisible.push_back((dxRender_Visual*)children[c_it]);
+			children_invisible.push_back((iRender_Visual*)children[c_it]);
 			swap(children[c_it], children.back());
 			children.pop_back();
 			Update_Visibility = TRUE;
@@ -711,6 +723,7 @@ bool CKinematics::PickBone(const Fmatrix& parent_xform, IKinematics::pick_result
 	return false;
 }
 
+#ifndef XRAY_NATIVE_R5
 void CKinematics::AddWallmark(const Fmatrix* parent_xform, const Fvector3& start, const Fvector3& dir,
                               ref_shader shader, float size, float ttl)
 {
@@ -830,7 +843,7 @@ void CKinematics::CalculateWallmarks()
 			if (w < 1.f)
 			{
 				// append wm to WallmarkEngine
-				if (::Render->ViewBase.testSphere_dirty(wm->m_Bounds.P, wm->m_Bounds.R))
+				if (HW.pDevice && ::Render->ViewBase.testSphere_dirty(wm->m_Bounds.P, wm->m_Bounds.R))
 					//::Render->add_SkeletonWallmark	(wm);
 					::RImplementation.add_SkeletonWallmark(wm);
 			}
@@ -932,6 +945,8 @@ void CKinematics::RenderWallmark(intrusive_ptr<CSkeletonWallmark> wm, FVF::LIT* 
 	}
 	wm->XFORM()->transform_tiny(wm->m_Bounds.P, wm->m_LocalBounds.P);
 }
+
+#endif
 
 void CKinematics::ClearWallmarks()
 {

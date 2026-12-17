@@ -1,7 +1,8 @@
 #pragma once
 
 #include "inventory_item_object.h"
-#include "hudsound.h"
+#include "HudSound.h"
+#include "npc_torch_motion.h"
 #include "script_export_space.h"
 
 class CLAItem;
@@ -36,6 +37,7 @@ protected:
 	bool m_bUseInertion;
 private:
 	inline bool can_use_dynamic_lights();
+	npc_torch_motion m_npc_motion;
 	bool isFlickering;
 	bool lightRenderState;
 	float lastFlicker;

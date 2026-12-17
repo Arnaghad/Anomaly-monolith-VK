@@ -3,12 +3,345 @@
 
 #include "xrMemory_align.h"
 #include "xrMemory_pure.h"
+#include <atomic>
 #include <malloc.h>
 #ifdef XRAY_USE_MIMALLOC
 # include <mimalloc.h>
 #endif
 
 #ifndef __BORLANDC__
+
+#define PURE_MEMORY_FILL_ZERO
+#define PURE_MEMORY_ALIGNMENT (1 << 4)
+
+#if defined(PURE_ALLOC) && !defined(XRAY_USE_MIMALLOC)
+namespace
+{
+constexpr u32 k_slab_magic = 0x5852534Cu;
+constexpr u32 k_large_magic = 0x58524C47u;
+constexpr size_t k_slab_bytes = 64u * 1024u;
+constexpr size_t k_num_classes = 16u;
+constexpr size_t k_max_small_size = 4096u;
+constexpr size_t k_class_sizes[k_num_classes] = {
+	16, 32, 48, 64, 96, 128, 192, 256,
+	384, 512, 768, 1024, 1536, 2048, 3072, 4096
+};
+
+struct alignas(16) FastAllocHeader
+{
+	u32 magic;
+	u32 requested_size;
+	u64 meta;
+};
+static_assert(sizeof(FastAllocHeader) == 16);
+
+struct alignas(64) SlabPage
+{
+	SlabPage* next_in_bin;
+	void* local_free;
+	std::atomic<void*> remote_free;
+	std::atomic<u32> owner_tid;
+	u16 size_class;
+	u16 capacity;
+	u16 used_bump;
+	u16 stride;
+	SlabPage* orphan_next;
+};
+constexpr size_t k_slab_header_bytes = (sizeof(SlabPage) + 15u) & ~size_t(15u);
+
+ICF u32 size_to_class(size_t sz) noexcept
+{
+	if (sz <= 64u)
+		return static_cast<u32>((sz - 1u) >> 4u);
+	if (sz <= 128u)
+		return sz <= 96u ? 4u : 5u;
+	if (sz <= 256u)
+		return sz <= 192u ? 6u : 7u;
+	if (sz <= 512u)
+		return sz <= 384u ? 8u : 9u;
+	if (sz <= 1024u)
+		return sz <= 768u ? 10u : 11u;
+	if (sz <= 2048u)
+		return sz <= 1536u ? 12u : 13u;
+	return sz <= 3072u ? 14u : 15u;
+}
+
+ICF u32 current_thread_id() noexcept
+{
+#ifdef _WIN32
+	u32 tid = static_cast<u32>(GetCurrentThreadId());
+	return tid ? tid : 1u;
+#else
+	static std::atomic<u32> s_next_tid{1u};
+	thread_local u32 tl_tid = s_next_tid.fetch_add(1u, std::memory_order_relaxed);
+	return tl_tid ? tl_tid : 1u;
+#endif
+}
+
+struct OrphanPool
+{
+	std::atomic_flag lock = ATOMIC_FLAG_INIT;
+	SlabPage* heads[k_num_classes] = {};
+
+	void push(u32 cls, SlabPage* page) noexcept
+	{
+		while (lock.test_and_set(std::memory_order_acquire)) {}
+		page->orphan_next = heads[cls];
+		heads[cls] = page;
+		lock.clear(std::memory_order_release);
+	}
+
+	SlabPage* pop(u32 cls) noexcept
+	{
+		while (lock.test_and_set(std::memory_order_acquire)) {}
+		SlabPage* p = heads[cls];
+		if (p)
+		{
+			heads[cls] = p->orphan_next;
+			p->orphan_next = nullptr;
+		}
+		lock.clear(std::memory_order_release);
+		return p;
+	}
+};
+
+OrphanPool g_orphans;
+
+SlabPage* alloc_new_slab(u32 cls, u32 tid) noexcept
+{
+#ifdef _WIN32
+	void* mem = VirtualAlloc(nullptr, k_slab_bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+#else
+	void* mem = _aligned_malloc(k_slab_bytes, 4096u);
+#endif
+	if (!mem)
+		return nullptr;
+	auto* page = static_cast<SlabPage*>(mem);
+	u16 const stride = static_cast<u16>(sizeof(FastAllocHeader) + k_class_sizes[cls]);
+	page->next_in_bin = nullptr;
+	page->local_free = nullptr;
+	page->remote_free.store(nullptr, std::memory_order_relaxed);
+	page->owner_tid.store(tid, std::memory_order_relaxed);
+	page->size_class = static_cast<u16>(cls);
+	page->stride = stride;
+	page->capacity = static_cast<u16>((k_slab_bytes - k_slab_header_bytes) / stride);
+	page->used_bump = 0;
+	page->orphan_next = nullptr;
+	return page;
+}
+
+struct ThreadHeap
+{
+	struct Bin
+	{
+		SlabPage* active = nullptr;
+		SlabPage* all = nullptr;
+	};
+
+	Bin bins[k_num_classes] = {};
+	u32 tid = 0;
+	bool destroyed = false;
+
+	~ThreadHeap()
+	{
+		destroyed = true;
+		for (u32 c = 0; c < k_num_classes; ++c)
+		{
+			SlabPage* cur = bins[c].all;
+			while (cur)
+			{
+				SlabPage* nxt = cur->next_in_bin;
+				cur->next_in_bin = nullptr;
+				cur->owner_tid.store(0u, std::memory_order_release);
+				g_orphans.push(c, cur);
+				cur = nxt;
+			}
+			bins[c].all = nullptr;
+			bins[c].active = nullptr;
+		}
+	}
+
+	ICF void* pop_from_slab(SlabPage* page, size_t req_size) noexcept
+	{
+		if (void* p = page->local_free)
+		{
+			page->local_free = *reinterpret_cast<void**>(p);
+			auto* hdr = reinterpret_cast<FastAllocHeader*>(p) - 1;
+			hdr->requested_size = static_cast<u32>(req_size);
+			return p;
+		}
+		if (page->used_bump < page->capacity)
+		{
+			u8* base = reinterpret_cast<u8*>(page) + k_slab_header_bytes;
+			u8* slot = base + size_t(page->used_bump++) * page->stride;
+			auto* hdr = reinterpret_cast<FastAllocHeader*>(slot);
+			hdr->magic = k_slab_magic;
+			hdr->requested_size = static_cast<u32>(req_size);
+			hdr->meta = reinterpret_cast<u64>(page);
+			return hdr + 1;
+		}
+		return nullptr;
+	}
+
+	void* alloc_small_slow(u32 cls, size_t req_size) noexcept
+	{
+		if (!tid)
+			tid = current_thread_id();
+		Bin& bin = bins[cls];
+
+		// 1. Scan owned slabs for local free, bump space, or drained remote frees.
+		for (SlabPage* s = bin.all; s; s = s->next_in_bin)
+		{
+			if (!s->local_free && s->used_bump >= s->capacity)
+			{
+				if (s->remote_free.load(std::memory_order_relaxed) != nullptr)
+					s->local_free = s->remote_free.exchange(nullptr, std::memory_order_acquire);
+			}
+			if (void* p = pop_from_slab(s, req_size))
+			{
+				bin.active = s;
+				return p;
+			}
+		}
+
+		// 2. Adopt an orphaned slab from an exited thread if available.
+		while (SlabPage* orphan = g_orphans.pop(cls))
+		{
+			orphan->owner_tid.store(tid, std::memory_order_release);
+			orphan->next_in_bin = bin.all;
+			bin.all = orphan;
+			if (!orphan->local_free && orphan->remote_free.load(std::memory_order_relaxed) != nullptr)
+				orphan->local_free = orphan->remote_free.exchange(nullptr, std::memory_order_acquire);
+			if (void* p = pop_from_slab(orphan, req_size))
+			{
+				bin.active = orphan;
+				return p;
+			}
+		}
+
+		// 3. Allocate a fresh 64 KiB slab.
+		SlabPage* fresh = alloc_new_slab(cls, tid);
+		if (!fresh)
+			return nullptr;
+		fresh->next_in_bin = bin.all;
+		bin.all = fresh;
+		bin.active = fresh;
+		return pop_from_slab(fresh, req_size);
+	}
+};
+
+thread_local ThreadHeap tl_heap;
+
+void* fast_alloc(size_t alloc_size) noexcept
+{
+	if (alloc_size <= k_max_small_size && !tl_heap.destroyed)
+	{
+		u32 const cls = size_to_class(alloc_size);
+		auto& bin = tl_heap.bins[cls];
+		void* p = bin.active ? tl_heap.pop_from_slab(bin.active, alloc_size) : nullptr;
+		if (!p)
+			p = tl_heap.alloc_small_slow(cls, alloc_size);
+		if (p)
+		{
+#ifdef PURE_MEMORY_FILL_ZERO
+			memset(p, 0, alloc_size);
+#endif
+			return p;
+		}
+	}
+	auto* hdr = static_cast<FastAllocHeader*>(_aligned_malloc(alloc_size + sizeof(FastAllocHeader), 16u));
+	if (!hdr)
+		return nullptr;
+	hdr->magic = k_large_magic;
+	hdr->requested_size = 0;
+	hdr->meta = alloc_size;
+	void* p = hdr + 1;
+#ifdef PURE_MEMORY_FILL_ZERO
+	memset(p, 0, alloc_size);
+#endif
+	return p;
+}
+
+void fast_free(void* P) noexcept
+{
+	if (!P)
+		return;
+	auto* hdr = reinterpret_cast<FastAllocHeader*>(P) - 1;
+	if (hdr->magic == k_slab_magic && (hdr->meta & 0xFFFull) == 0 && hdr->meta != 0)
+	{
+		auto* page = reinterpret_cast<SlabPage*>(hdr->meta);
+		u32 const owner = page->owner_tid.load(std::memory_order_relaxed);
+		if (!tl_heap.destroyed && owner != 0u && owner == tl_heap.tid)
+		{
+			*reinterpret_cast<void**>(P) = page->local_free;
+			page->local_free = P;
+			auto& bin = tl_heap.bins[page->size_class];
+			if (!bin.active)
+				bin.active = page;
+			return;
+		}
+		void* head = page->remote_free.load(std::memory_order_relaxed);
+		do
+		{
+			*reinterpret_cast<void**>(P) = head;
+		} while (!page->remote_free.compare_exchange_weak(
+			head, P, std::memory_order_release, std::memory_order_relaxed));
+		return;
+	}
+	if (hdr->magic == k_large_magic)
+	{
+		_aligned_free(hdr);
+		return;
+	}
+	_aligned_free(P);
+}
+
+void* fast_realloc(void* P, size_t alloc_size) noexcept
+{
+	auto* hdr = reinterpret_cast<FastAllocHeader*>(P) - 1;
+	if (hdr->magic == k_slab_magic && (hdr->meta & 0xFFFull) == 0 && hdr->meta != 0)
+	{
+		auto* page = reinterpret_cast<SlabPage*>(hdr->meta);
+		size_t const old_cap = k_class_sizes[page->size_class];
+		size_t const old_req = hdr->requested_size;
+		if (alloc_size <= old_cap)
+		{
+#ifdef PURE_MEMORY_FILL_ZERO
+			if (alloc_size > old_req)
+				memset(static_cast<u8*>(P) + old_req, 0, alloc_size - old_req);
+#endif
+			hdr->requested_size = static_cast<u32>(alloc_size);
+			return P;
+		}
+		void* dst = fast_alloc(alloc_size);
+		if (!dst)
+			return nullptr;
+		size_t const copy_len = old_req < alloc_size ? old_req : alloc_size;
+		if (copy_len)
+			memcpy(dst, P, copy_len);
+		fast_free(P);
+		return dst;
+	}
+	if (hdr->magic == k_large_magic)
+	{
+		size_t const old_size = static_cast<size_t>(hdr->meta);
+		auto* new_hdr = static_cast<FastAllocHeader*>(_aligned_realloc(hdr, alloc_size + sizeof(FastAllocHeader), 16u));
+		if (!new_hdr)
+			return nullptr;
+		new_hdr->magic = k_large_magic;
+		new_hdr->requested_size = 0;
+		new_hdr->meta = alloc_size;
+		void* dst = new_hdr + 1;
+#ifdef PURE_MEMORY_FILL_ZERO
+		if (alloc_size > old_size)
+			memset(static_cast<u8*>(dst) + old_size, 0, alloc_size - old_size);
+#endif
+		return dst;
+	}
+	return _aligned_realloc(P, alloc_size, 16u);
+}
+} // namespace
+#endif // PURE_ALLOC && !XRAY_USE_MIMALLOC
 
 #ifndef DEBUG_MEMORY_MANAGER
 # define debug_mode 0
@@ -43,9 +376,6 @@ ICF u32 get_pool(size_t size)
 const bool g_use_pure_alloc = true;
 #endif // PURE_ALLOC
 
-#define PURE_MEMORY_FILL_ZERO
-#define PURE_MEMORY_ALIGNMENT (1 << 4)
-
 void* xrMemory::mem_alloc(size_t size
 # ifdef DEBUG_MEMORY_NAME
                           , const char* _name
@@ -60,13 +390,8 @@ void* xrMemory::mem_alloc(size_t size
 #ifdef XRAY_USE_MIMALLOC
 		void* result = mi_zalloc_aligned(size ? size : 1, PURE_MEMORY_ALIGNMENT);
 #else
-		//void* result = malloc(size);
 		const size_t alloc_size = size ? size : 1;
-		void* result = _aligned_malloc(alloc_size, PURE_MEMORY_ALIGNMENT);
-#ifdef PURE_MEMORY_FILL_ZERO
-		if (result)
-			memset(result, 0, alloc_size);
-#endif // PURE_MEMORY_FILL_ZERO
+		void* result = fast_alloc(alloc_size);
 #endif // XRAY_USE_MIMALLOC
 
 #ifdef USE_MEMORY_MONITOR
@@ -166,9 +491,8 @@ void xrMemory::mem_free(void* P)
 			}
 		}
 #else
-		//free(P);
 		if (P)
-			_aligned_free(P);
+			fast_free(P);
 #endif
 		return;
 	}
@@ -250,17 +574,7 @@ void* xrMemory::mem_realloc(void* P, size_t size
 		}
 #else
 		const size_t alloc_size = size ? size : 1;
-#ifdef PURE_MEMORY_FILL_ZERO
-		size_t old_size = P ? _aligned_msize(P, PURE_MEMORY_ALIGNMENT, 0) : 0;
-#endif // PURE_MEMORY_FILL_ZERO
-
-		//void* result = realloc(P, size);
-		void* result = _aligned_realloc(P, alloc_size, PURE_MEMORY_ALIGNMENT);
-
-#ifdef PURE_MEMORY_FILL_ZERO
-		if (result && alloc_size > old_size)
-			memset((u8*)result + old_size, 0, alloc_size - old_size);
-#endif // PURE_MEMORY_FILL_ZERO
+		void* result = fast_realloc(P, alloc_size);
 #endif // XRAY_USE_MIMALLOC
 
 # ifdef USE_MEMORY_MONITOR

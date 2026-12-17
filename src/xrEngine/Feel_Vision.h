@@ -1,7 +1,7 @@
 #pragma once
 
-#include "../xrcdb/xr_collide_defs.h"
-#include "render.h"
+#include "../xrCDB/xr_collide_defs.h"
+#include "IRender.h"
 #include "pure_relcase.h"
 
 class IRender_Sector;
@@ -25,6 +25,7 @@ namespace Feel
 		collide::rq_results RQR;
 		xr_vector<ISpatial*> r_spatial;
 		CObject const* m_owner;
+		u32 m_trace_cursor = 0;
 
 		void o_new(CObject* E);
 		void o_delete(CObject* E);
@@ -44,6 +45,7 @@ namespace Feel
 			float fuzzy; // note range: (-1[no]..1[yes])
 			float Cache_vis;
 			u16 bone_id;
+			u8 cache_ttl;
 		};
 
 		xr_vector<feel_visible_Item> feel_visible;

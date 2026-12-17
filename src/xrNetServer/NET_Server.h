@@ -1,6 +1,6 @@
 #pragma once
 
-#include "net_shared.h"
+#include "NET_Shared.h"
 #include "ip_filter.h"
 #include "NET_Common.h"
 #include "NET_PlayersMonitor.h"
@@ -22,6 +22,7 @@ struct SClientConnectData
 // -----------------------------------------------------
 
 class IPureServer;
+class IPureClient;
 
 struct XRNETSERVER_API ip_address
 {
@@ -164,8 +165,21 @@ public:
 
 protected:
 	shared_str connect_options;
+#ifdef _WIN32
 	IDirectPlay8Server* NET;
 	IDirectPlay8Address* net_Address_device;
+#else
+	friend class IPureClient;
+	IPureClient* loopbackClient = nullptr;
+	IClient* loopbackPeer = nullptr;
+	bool ownsLoopbackPeer = false;
+	GameDescriptionData loopbackDescription{};
+	NetConnectionInfo loopbackStatistics{};
+	xr_deque<NET_Packet> loopbackToServer;
+	bool loopbackDelivering = false;
+	void DetachLoopbackClient(bool destroyPeer);
+	void CloseLoopback(bool destroyPeer);
+#endif
 
 	NET_Compressor net_Compressor;
 
@@ -195,7 +209,9 @@ protected:
 	IClient* ID_to_client(ClientID ID, bool ScanAll = false);
 
 	virtual IClient* new_client(SClientConnectData* cl_data) =0;
+#ifdef _WIN32
 	bool GetClientAddress(IDirectPlay8Address* pClientAddress, ip_address& Address, DWORD* pPort = NULL);
+#endif
 
 	IBannedClient* GetBannedClient(const ip_address& Address);
 	void BannedList_Save();
@@ -208,7 +224,9 @@ protected:
 public:
 	IPureServer(CTimer* timer, BOOL Dedicated = FALSE);
 	virtual ~IPureServer();
+#ifdef _WIN32
 	HRESULT net_Handler(u32 dwMessageType, PVOID pMessage);
+#endif
 
 	virtual EConnect Connect(LPCSTR session_name, GameDescriptionData& game_descr);
 	virtual void Disconnect();

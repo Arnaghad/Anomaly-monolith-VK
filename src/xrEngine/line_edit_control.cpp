@@ -7,6 +7,9 @@
 
 #include "stdafx.h"
 #include "line_edit_control.h"
+#ifndef _WIN32
+#include <SDL3/SDL_keyboard.h>
+#endif
 
 #include "../xrCore/os_clipboard.h"
 #include "../xrServerEntities/object_broker.h"
@@ -108,13 +111,21 @@ namespace text_editor
 
 	static inline bool get_caps_lock_state()
 	{
+#ifdef _WIN32
 		return (GetKeyState(VK_CAPITAL) & 1) != 0;
+#else
+		return (SDL_GetModState() & SDL_KMOD_CAPS) != 0;
+#endif
 	}
 
     // demonized: use DISABLED numlock for scrolling, like in normal apps
     bool line_edit_control::get_num_lock_state()
     {
+#ifdef _WIN32
         return (GetKeyState(VK_NUMLOCK) & 1) == 0;
+#else
+        return (SDL_GetModState() & SDL_KMOD_NUM) == 0;
+#endif
     }
 
 	void line_edit_control::update_key_states()
@@ -801,7 +812,9 @@ namespace text_editor
 
 	void line_edit_control::SwitchKL()
 	{
+#ifdef _WIN32
 		ActivateKeyboardLayout((HKL)HKL_NEXT, 0);
+#endif
 	}
 
 	// -------------------------------------------------------------------------------------------------

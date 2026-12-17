@@ -13,7 +13,7 @@
 
 XRSOUND_API extern float psSoundCull;
 
-inline u32 calc_cursor(const float& fTimeStarted, float& fTime, const float& fTimeTotal, const WAVEFORMATEX& wfx)
+inline u32 calc_cursor(const float& fTimeStarted, float& fTime, const float& fTimeTotal, const CSoundRender_Source::PcmFormat& wfx)
 {
 	if (fTime < fTimeStarted)
 		fTime = fTimeStarted; // Андрюха посоветовал, ассерт что ниже вылетел из за паузы как то хитро
@@ -344,7 +344,7 @@ IC void volume_lerp(float& c, float t, float s, float dt)
 	c += (diff / diff_a) * mot;
 }
 
-#include "..\xrServerEntities\ai_sounds.h"
+#include "../xrServerEntities/ai_sounds.h"
 
 BOOL CSoundRender_Emitter::update_culling(float dt)
 {

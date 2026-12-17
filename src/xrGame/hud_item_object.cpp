@@ -1,4 +1,4 @@
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "hud_item_object.h"
 
 CHudItemObject::CHudItemObject()
@@ -7,6 +7,11 @@ CHudItemObject::CHudItemObject()
 
 CHudItemObject::~CHudItemObject()
 {
+}
+
+CHudItem* CHudItemObject::cast_hud_item()
+{
+	return this;
 }
 
 DLL_Pure* CHudItemObject::_construct()

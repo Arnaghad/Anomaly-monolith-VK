@@ -1,4 +1,4 @@
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "UIServerInfo.h"
 
 #include "UIStatic.h"
@@ -7,9 +7,9 @@
 #include "UIXmlInit.h"
 #include "UI3tButton.h"
 #include "UIGameCustom.h"
-#include "../level.h"
+#include "../Level.h"
 #include "../game_cl_mp.h"
-#include <dinput.h>
+#include <xr_input_keys.h>
 #include "ximage.h"
 #include "xmemfile.h"
 

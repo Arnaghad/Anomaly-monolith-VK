@@ -6,18 +6,20 @@
 #pragma hdrstop
 
 #pragma warning(disable:4995)
+#ifndef XRAY_NATIVE_R5
 #include <d3dx9.h>
+#endif
 #pragma warning(default:4995)
 
 #ifndef _EDITOR
-#include	"../../xrEngine/Render.h"
+#include	"../../xrEngine/IRender.h"
 #else
 	#include "../../Include/xrAPI/xrAPI.h"
 #endif
 
 #include "SkeletonX.h"
 #include "SkeletonCustom.h"
-#include "../../xrEngine/fmesh.h"
+#include "../../xrEngine/Fmesh.h"
 #include "../../xrCPU_Pipe/xrCPU_Pipe.h"
 
 shared_str s_bones_array_const;
@@ -50,12 +52,13 @@ void CSkeletonX::_Copy(CSkeletonX* B)
 	RMS_boneid = B->RMS_boneid;
 	RMS_bonecount = B->RMS_bonecount;
 
-#if defined(USE_DX10) || defined(USE_DX11)
+#if defined(USE_DX10) || defined(USE_DX11) || defined(XRAY_NATIVE_R5)
 	m_Indices = B->m_Indices;
 #endif	//	USE_DX10
 }
 
 //////////////////////////////////////////////////////////////////////
+#ifndef XRAY_NATIVE_R5
 void CSkeletonX::_Render(ref_geom& hGeom, u32 vCount, u32 iOffset, u32 pCount)
 {
 	Fmatrix p_WV, p_WVP;
@@ -225,15 +228,19 @@ void CSkeletonX::_Render_soft(ref_geom& hGeom, u32 vCount, u32 iOffset, u32 pCou
 	RCache.Render(D3DPT_TRIANGLELIST, vOffset, 0, vCount, iOffset, pCount);
 }
 
+#endif
+
 void CSkeletonX::_Load(const char* N, IReader* data, u32& dwVertCount)
 {
 	s_bones_array_const = "sbones_array";
 	s_bones_array_prev_const = "sbones_array_prev";
 	xr_vector<u16> bids;
+	u16 sw_bones_cnt = 0;
 
 	// Load vertices
 	R_ASSERT(data->find_chunk(OGF_VERTICES));
 
+#ifndef XRAY_NATIVE_R5
 	//u16			hw_bones_cnt		= u16((HW.Caps.geometry.dwRegisters-22)/3);
 	//	Igor: some shaders in r1 need more free constant registers
 	u16 hw_bones_cnt = u16((HW.Caps.geometry.dwRegisters - 22 - 3) / 3);
@@ -243,9 +250,10 @@ void CSkeletonX::_Load(const char* N, IReader* data, u32& dwVertCount)
 		hw_bones_cnt = 0;
 #endif // RENDER == R_R1
 
-	u16 sw_bones_cnt = 0;
 #ifdef _EDITOR
 	hw_bones_cnt					= 0;
+#endif
+
 #endif
 
 	u32 dwVertType, size, it, crc;
@@ -273,7 +281,7 @@ void CSkeletonX::_Load(const char* N, IReader* data, u32& dwVertCount)
 
 				sw_bones_cnt = _max(sw_bones_cnt, mid);
 			}
-#ifdef _EDITOR
+#if defined(_EDITOR) || defined(XRAY_NATIVE_R5)
 			// software
 			crc						= crc32	(data->pointer(),size);
 			Vertices1W.create		(crc,dwVertCount,(vertBoned1W*)data->pointer());
@@ -321,6 +329,7 @@ void CSkeletonX::_Load(const char* N, IReader* data, u32& dwVertCount)
 					bids.push_back(VB.matrix1);
 			}
 			//.			R_ASSERT(sw_bones_cnt<=hw_bones_cnt);
+#ifndef XRAY_NATIVE_R5
 			if (sw_bones_cnt <= hw_bones_cnt)
 			{
 				// HW- two weights
@@ -329,6 +338,7 @@ void CSkeletonX::_Load(const char* N, IReader* data, u32& dwVertCount)
 				Render->shader_option_skinning(2);
 			}
 			else
+#endif
 			{
 				// software
 				crc = crc32(data->pointer(), size);
@@ -355,6 +365,7 @@ void CSkeletonX::_Load(const char* N, IReader* data, u32& dwVertCount)
 				}
 			}
 			//.			R_ASSERT(sw_bones_cnt<=hw_bones_cnt);
+#ifndef XRAY_NATIVE_R5
 			if ((sw_bones_cnt <= hw_bones_cnt))
 			{
 				RenderMode = RM_SKINNING_3B;
@@ -362,6 +373,7 @@ void CSkeletonX::_Load(const char* N, IReader* data, u32& dwVertCount)
 				Render->shader_option_skinning(3);
 			}
 			else
+#endif
 			{
 				crc = crc32(data->pointer(), size);
 				Vertices3W.create(crc, dwVertCount, (vertBoned3W*)data->pointer());
@@ -388,6 +400,7 @@ void CSkeletonX::_Load(const char* N, IReader* data, u32& dwVertCount)
 				}
 			}
 			//.			R_ASSERT(sw_bones_cnt<=hw_bones_cnt);
+#ifndef XRAY_NATIVE_R5
 			if (sw_bones_cnt <= hw_bones_cnt)
 			{
 				RenderMode = RM_SKINNING_4B;
@@ -395,6 +408,7 @@ void CSkeletonX::_Load(const char* N, IReader* data, u32& dwVertCount)
 				Render->shader_option_skinning(4);
 			}
 			else
+#endif
 			{
 				crc = crc32(data->pointer(), size);
 				Vertices4W.create(crc, dwVertCount, (vertBoned4W*)data->pointer());
@@ -742,7 +756,7 @@ void CSkeletonX::_FillVerticesSoft4W(const Fmatrix& view, CSkeletonWallmark& wm,
 	}
 }
 
-#if defined(USE_DX10) || defined(USE_DX11)
+#if defined(USE_DX10) || defined(USE_DX11) || defined(XRAY_NATIVE_R5)
 void CSkeletonX::_DuplicateIndices(const char* N, IReader* data)
 {
 	//	We will have trouble with container since don't know were to take readable indices

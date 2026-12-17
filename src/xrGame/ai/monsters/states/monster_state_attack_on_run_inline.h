@@ -607,14 +607,14 @@ void ATTACK_ON_RUN_STATE::execute()
 TEMPLATE_SIGNATURE
 void ATTACK_ON_RUN_STATE::finalize()
 {
-	object->anim().set_override_animation();
+	object->anim().clear_override_animation();
 	inherited::finalize();
 }
 
 TEMPLATE_SIGNATURE
 void ATTACK_ON_RUN_STATE::critical_finalize()
 {
-	object->anim().set_override_animation();
+	object->anim().clear_override_animation();
 	inherited::critical_finalize();
 }
 

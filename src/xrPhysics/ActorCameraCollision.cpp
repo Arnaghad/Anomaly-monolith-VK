@@ -1,17 +1,17 @@
 #include "stdafx.h"
 
 //#include "Actor.h"
-#include "actorcameracollision.h"
+#include "ActorCameraCollision.h"
 
 #include "../xrEngine/CameraBase.h"
-#include "../xrEngine/gamemtllib.h"
+#include "../xrEngine/GameMtlLib.h"
 
-#include "phworld.h"
-#include "phcollidevalidator.h"
+#include "PHWorld.h"
+#include "PHCollideValidator.h"
 #include "PHShell.h"
 #include "matrix_utils.h"
-#include "iphysicsshellholder.h"
-#include "../xrGame/Iscript_attachment.h"
+#include "IPhysicsShellHolder.h"
+#include "../xrGame/iscript_attachment.h"
 
 //#include "ai/stalker/ai_stalker.h"
 #include "GeometryBits.h"
@@ -27,6 +27,8 @@ BOOL dbg_draw_camera_collision = FALSE;
 // See set_camera_collision() below for the rationale.
 XRPHYSICS_API BOOL g_clamp_actor_camera_collision = FALSE;
 static bool cam_collided = false;
+static bool cam_world_collided = false;
+static bool cam_ignore_characters = false;
 static bool cam_step = false;
 extern dJointGroupID ContactGroup;
 static const float camera_collision_sckin_depth = 0.04f;
@@ -35,7 +37,7 @@ float camera_collision_character_shift_z = 0.3f;
 static const float camera_collision_character_gl_shift_y = 0.8f;
 
 static void cammera_shell_collide_callback_common(bool& do_collide, bool bo1, dContact& c, SGameMtl* material_1,
-                                                  SGameMtl* material_2)
+                                                  SGameMtl* material_2, bool is_world_contact)
 {
 	if (!do_collide)
 		return;
@@ -58,7 +60,11 @@ static void cammera_shell_collide_callback_common(bool& do_collide, bool bo1, dC
     }
    
 	if (c.geom.depth > camera_collision_sckin_depth / 2.f)
+	{
 		cam_collided = true;
+		if (is_world_contact)
+			cam_world_collided = true;
+	}
 
 	if (!cam_step)
 		return;
@@ -80,7 +86,7 @@ static void cammera_shell_collide_callback_common(bool& do_collide, bool bo1, dC
 		dJointAttach(contact_joint, 0, dGeomGetBody(c.geom.g2));
 }
 
-static const float soft_cfm_for_geometry = 0.01f;
+static const float soft_cfm_for_geometry = 0.001f;
 static const float soft_cfm_for_controllers = 0.05f;
 
 static void cammera_shell_collide_callback(bool& do_collide, bool bo1, dContact& c, SGameMtl* material_1,
@@ -90,10 +96,18 @@ static void cammera_shell_collide_callback(bool& do_collide, bool bo1, dContact&
 
 	dxGeomUserData* oposite_data = retrieveGeomUserData(bo1 ? c.geom.g2 : c.geom.g1);
 
-	if (oposite_data && oposite_data->ph_object && oposite_data->ph_object->CastType() == CPHObject::tpCharacter)
+	bool const is_character = (oposite_data && oposite_data->ph_object && oposite_data->ph_object->CastType() == CPHObject::tpCharacter);
+	if (is_character)
+	{
+		if (cam_ignore_characters)
+		{
+			do_collide = false;
+			return;
+		}
 		c.surface.soft_cfm = soft_cfm_for_controllers;
+	}
 
-	cammera_shell_collide_callback_common(do_collide, bo1, c, material_1, material_2);
+	cammera_shell_collide_callback_common(do_collide, bo1, c, material_1, material_2, !is_character);
 }
 
 static void cammera_shell_character_collide_callback(bool& do_collide, bool bo1, dContact& c, SGameMtl* material_1,
@@ -101,6 +115,8 @@ static void cammera_shell_character_collide_callback(bool& do_collide, bool bo1,
 {
 	dxGeomUserData* oposite_data = retrieveGeomUserData(bo1 ? c.geom.g2 : c.geom.g1);
 	do_collide = false;
+	if (cam_ignore_characters)
+		return;
 	if (!oposite_data || !oposite_data->ph_object || oposite_data->ph_object->CastType() != CPHObject::tpCharacter)
 		return;
 
@@ -109,7 +125,7 @@ static void cammera_shell_character_collide_callback(bool& do_collide, bool bo1,
 
 	do_collide = true;
 	c.surface.soft_cfm = soft_cfm_for_controllers;
-	cammera_shell_collide_callback_common(do_collide, bo1, c, material_1, material_2);
+	cammera_shell_collide_callback_common(do_collide, bo1, c, material_1, material_2, false);
 }
 
 
@@ -210,6 +226,8 @@ void get_old_camera_box(Fvector& old_box_size, Fmatrix& old_form, const CPhysics
 {
 	roote->GetGlobalTransformDynamic(&old_form);
 	box->get_size(old_box_size);
+	old_box_size.z *= 0.5f;
+	old_box_size.y /= 1.5f;
 }
 
 void set_camera_collision(const Fvector& box_size, const Fmatrix& xform, CPhysicsElement* roote, CBoxGeom* box)
@@ -242,15 +260,9 @@ void set_camera_collision(const Fvector& box_size, const Fmatrix& xform, CPhysic
 	//CBoxGeom* character_collision_geom = smart_cast<CBoxGeom*>( roote->geometry( 1 ) );
 	CCylinderGeom* character_collision_geom = smart_cast<CCylinderGeom*>(roote->geometry(1));
 	VERIFY(character_collision_geom);
-	const Fvector character_collision_box_size =
-		Fvector().add(box_size,
-		              Fvector().set(camera_collision_character_skin_depth,
-		                            camera_collision_character_skin_depth,
-		                            camera_collision_character_skin_depth
-		              )
-		);
-	//character_collision_geom->set_size( character_collision_box_size );
-	character_collision_geom->set_radius(character_collision_box_size.x);
+	// Cap wide-FOV box_size.x contribution so NPC avoidance does not bloat into walls in narrow corridors.
+	const float char_box_x = _min(box_size.x, 0.35f);
+	character_collision_geom->set_radius(char_box_x + camera_collision_character_skin_depth);
 	VERIFY(_valid(xform));
 	Fmatrix character_collision_geom_local_xform(Fmatrix().invert(xform));
 	Fvector shift_fv = Fvector().mul(xform.k, camera_collision_character_shift_z);
@@ -276,6 +288,8 @@ void do_collide_and_move(const Fmatrix& xform, IPhysicsShellHolder* l_actor, CPh
 	VERIFY(ph_world);
 	VERIFY(!ph_world->Processing());
 	cam_collided = false;
+	cam_world_collided = false;
+	cam_ignore_characters = false;
 	cam_step = false;
 	VERIFY(l_actor);
 	//VERIFY( l_actor->character_physics_support() );
@@ -298,9 +312,27 @@ void do_collide_and_move(const Fmatrix& xform, IPhysicsShellHolder* l_actor, CPh
 			shell->set_AngularVel(Fvector().set(0, 0, 0));
 			roote->setQuaternion(Fquaternion().set(xform));
 			cam_collided = false;
+			cam_world_collided = false;
 			shell->PureStep();
 			if (!cam_collided)
 				break;
+		}
+		// Never allow an NPC character cylinder to pin the camera inside solid world geometry.
+		if (cam_world_collided)
+		{
+			cam_ignore_characters = true;
+			for (u16 i = 0; i < cam_correction_steps_num; ++i)
+			{
+				shell->set_LinearVel(Fvector().set(0, 0, 0));
+				shell->set_AngularVel(Fvector().set(0, 0, 0));
+				roote->setQuaternion(Fquaternion().set(xform));
+				cam_collided = false;
+				cam_world_collided = false;
+				shell->PureStep();
+				if (!cam_world_collided)
+					break;
+			}
+			cam_ignore_characters = false;
 		}
 		cam_step = false;
 #ifdef	DEBUG

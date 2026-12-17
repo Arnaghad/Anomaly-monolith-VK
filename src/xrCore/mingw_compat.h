@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstring>
 #include <cerrno>
+#ifdef _WIN32
 #include <float.h>
 #ifndef MCW_RC
 #define MCW_RC _MCW_RC
@@ -23,6 +24,7 @@
 #endif
 #include <malloc.h>
 #include <intrin.h>
+#endif
 
 #ifndef __forceinline
 #define __forceinline inline __attribute__((always_inline))

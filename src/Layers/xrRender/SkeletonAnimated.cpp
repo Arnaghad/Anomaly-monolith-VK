@@ -6,9 +6,9 @@
 
 #include	"AnimationKeyCalculate.h"
 #include	"SkeletonX.h"
-#include	"../../xrEngine/fmesh.h"
+#include	"../../xrEngine/Fmesh.h"
 #ifdef DEBUG
-#include	"../../xrcore/dump_string.h"
+#include	"../../xrCore/dump_string.h"
 #endif
 extern int psSkeletonUpdate;
 extern shared_str current_player_hud_sect;
@@ -697,7 +697,7 @@ void CKinematicsAnimated::IBoneInstances_Destroy()
 
 #define PCOPY(a)	a = pFrom->a
 
-void CKinematicsAnimated::Copy(dxRender_Visual* P)
+void CKinematicsAnimated::Copy(iRender_Visual* P)
 {
 	inherited::Copy(P);
 
@@ -1091,6 +1091,21 @@ void CKinematicsAnimated::BuildBoneMatrix(const CBoneData* bd, CBoneInstance& bi
 void CKinematicsAnimated::OnCalculateBones()
 {
 	UpdateTracks();
+}
+
+bool CKinematicsAnimated::CanCalculateBonesParallel()
+{
+	if (m_update_tracks_callback != nullptr || m_blend_destroy_callback != nullptr)
+		return false;
+	return inherited::CanCalculateBonesParallel();
+}
+
+void CKinematicsAnimated::PreCalculateBones_MainThread()
+{
+	if (RDEVICE.dwTimeGlobal == UCalc_Time.load(std::memory_order_acquire))
+		return;
+	if (Update_LastTime != RDEVICE.dwTimeGlobal)
+		UpdateTracks();
 }
 
 IBlendDestroyCallback* CKinematicsAnimated::GetBlendDestroyCallback()

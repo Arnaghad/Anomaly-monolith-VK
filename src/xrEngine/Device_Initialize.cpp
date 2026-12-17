@@ -1,6 +1,12 @@
 #include "stdafx.h"
 #include "resource.h"
 #include "dedicated_server_only.h"
+#if defined(XRAY_USE_SDL3)
+#include "pal_window_sdl3.h"
+#ifdef _WIN32
+#include "stalker_icon_ico.h"
+#endif
+#endif
 
 #ifdef INGAME_EDITOR
 # include "../include/editor/ide.hpp"
@@ -46,8 +52,27 @@ PROTECT_API void CRenderDevice::Initialize()
 #endif // #ifdef INGAME_EDITOR
 
 	// Unless a substitute hWnd has been specified, create a window to render into
-	if (m_hWnd == NULL)
+	if (m_hWnd == NULL && !m_surface.valid())
 	{
+#if defined(XRAY_USE_SDL3)
+		m_sdl_window = xr_new<xray::pal::SdlWindow>();
+#ifndef _WIN32
+		// Input and monitor enumeration need SDL now. The output is known only after user.ltx.
+		R_ASSERT2(m_sdl_window->initialize_video(), "Failed to initialize SDL3 video");
+#else
+		xray::pal::SdlWindowConfig cfg;
+		cfg.title = "S.T.A.L.K.E.R.: Anomaly";
+		cfg.width = 640;
+		cfg.height = 480;
+		cfg.mode = xray::pal::WindowMode::Windowed;
+		cfg.resizable = false;
+		cfg.hidden = false;
+		R_ASSERT2(m_sdl_window->create(cfg), "Failed to create SDL3 render window");
+		m_sdl_window->set_icon_from_ico(kStalkerIconIco, sizeof(kStalkerIconIco));
+		m_surface = m_sdl_window->surface_handle();
+		m_hWnd = static_cast<HWND>(m_sdl_window->win32_hwnd());
+#endif
+#else
 		const char* wndclass = "_XRAY_1.5";
 
 		// Register the windows class
@@ -75,12 +100,30 @@ PROTECT_API void CRenderDevice::Initialize()
 		                        /*rc.left, rc.top, */CW_USEDEFAULT, CW_USEDEFAULT,
 		                        (rc.right - rc.left), (rc.bottom - rc.top), 0L,
 		                        0, hInstance, 0L);
+		m_surface = xray::pal::native_surface_handle::from_win32_hwnd(m_hWnd, hInstance);
+#endif
 	}
+#ifdef _WIN32
+	else if (m_hWnd != NULL && !m_surface.valid())
+	{
+		m_surface = xray::pal::native_surface_handle::from_win32_hwnd(m_hWnd, GetModuleHandle(0));
+	}
+#endif
 
 	// Save window properties
-	m_dwWindowStyle = GetWindowLong(m_hWnd, GWL_STYLE);
-	GetWindowRect(m_hWnd, &m_rcWindowBounds);
-	GetClientRect(m_hWnd, &m_rcWindowClient);
+#ifdef _WIN32
+	if (m_hWnd)
+	{
+		m_dwWindowStyle = GetWindowLong(m_hWnd, GWL_STYLE);
+		GetWindowRect(m_hWnd, &m_rcWindowBounds);
+		GetClientRect(m_hWnd, &m_rcWindowClient);
+	}
+	else
+#endif
+	if (m_sdl_window)
+	{
+		m_sdl_window->get_client_size(clientWidth, clientHeight);
+	}
 
 	/*
 	if (strstr(lpCmdLine,"-gpu_sw")!=NULL) HW.Caps.bForceGPU_SW = TRUE;

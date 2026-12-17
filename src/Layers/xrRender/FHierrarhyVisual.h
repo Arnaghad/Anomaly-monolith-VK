@@ -7,9 +7,9 @@
 
 #pragma once
 
-#include "fbasicvisual.h"
+#include "FBasicVisual.h"
 
-class FHierrarhyVisual : public dxRender_Visual
+class FHierrarhyVisual : public iRender_Visual
 {
 public:
 	xr_vector<IRenderVisual*> children;
@@ -20,7 +20,7 @@ public:
 	virtual ~FHierrarhyVisual();
 
 	virtual void Load(const char* N, IReader* data, u32 dwFlags);
-	virtual void Copy(dxRender_Visual* pFrom);
+	virtual void Copy(iRender_Visual* pFrom);
 	virtual void Release();
 
 	//--DSR-- HeatVision_start

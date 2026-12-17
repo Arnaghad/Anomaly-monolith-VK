@@ -21,7 +21,9 @@ struct SEnumVerticesCallback;
 class CSkeletonX
 {
 protected:
+#ifndef XRAY_NATIVE_R5
 	enum { vertRenderFVF = D3DFVF_XYZ | D3DFVF_NORMAL | D3DFVF_TEX1 };
+#endif
 
 	enum { RM_SKINNING_SOFT, RM_SINGLE, RM_SKINNING_1B, RM_SKINNING_2B, RM_SKINNING_3B, RM_SKINNING_4B };
 
@@ -51,11 +53,17 @@ protected:
 	};
 
 	void _Copy(CSkeletonX* V);
+#ifndef XRAY_NATIVE_R5
 	void _Render_soft(ref_geom& hGeom, u32 vCount, u32 iOffset, u32 pCount);
 	void _Render(ref_geom& hGeom, u32 vCount, u32 iOffset, u32 pCount);
+#endif
 	void _Load(const char* N, IReader* data, u32& dwVertCount);
 
+#ifndef XRAY_NATIVE_R5
+#ifndef XRAY_NATIVE_R5
 	virtual void _Load_hw(Fvisual& V, void* data) = 0;
+#endif
+#endif
 	virtual void _CollectBoneFaces(Fvisual* V, u32 iBase, u32 iCount) = 0;
 
 	void _FillVerticesSoft1W(const Fmatrix& view, CSkeletonWallmark& wm, const Fvector& normal, float size,
@@ -67,14 +75,22 @@ protected:
 	void _FillVerticesSoft4W(const Fmatrix& view, CSkeletonWallmark& wm, const Fvector& normal, float size,
 	                         u16* indices, CBoneData::FacesVec& faces);
 
+#ifndef XRAY_NATIVE_R5
 	virtual void _FillVerticesHW1W(const Fmatrix& view, CSkeletonWallmark& wm, const Fvector& normal, float size,
 	                               Fvisual* V, u16* indices, CBoneData::FacesVec& faces) =0;
+#endif
+#ifndef XRAY_NATIVE_R5
 	virtual void _FillVerticesHW2W(const Fmatrix& view, CSkeletonWallmark& wm, const Fvector& normal, float size,
 	                               Fvisual* V, u16* indices, CBoneData::FacesVec& faces) =0;
+#endif
+#ifndef XRAY_NATIVE_R5
 	virtual void _FillVerticesHW3W(const Fmatrix& view, CSkeletonWallmark& wm, const Fvector& normal, float size,
 	                               Fvisual* V, u16* indices, CBoneData::FacesVec& faces) =0;
+#endif
+#ifndef XRAY_NATIVE_R5
 	virtual void _FillVerticesHW4W(const Fmatrix& view, CSkeletonWallmark& wm, const Fvector& normal, float size,
 	                               Fvisual* V, u16* indices, CBoneData::FacesVec& faces) =0;
+#endif
 	virtual void _FillVertices(const Fmatrix& view, CSkeletonWallmark& wm, const Fvector& normal, float size,
 	                           Fvisual* V, u16 bone_id, u32 iBase, u32 iCount) =0;
 
@@ -87,14 +103,22 @@ protected:
 	BOOL _PickBoneSoft4W(IKinematics::pick_result& r, float range, const Fvector& S, const Fvector& D, u16* indices,
 	                     CBoneData::FacesVec& faces);
 
+#ifndef XRAY_NATIVE_R5
 	virtual BOOL _PickBoneHW1W(IKinematics::pick_result& r, float range, const Fvector& S, const Fvector& D, Fvisual* V,
 	                           u16* indices, CBoneData::FacesVec& faces) =0;
+#endif
+#ifndef XRAY_NATIVE_R5
 	virtual BOOL _PickBoneHW2W(IKinematics::pick_result& r, float range, const Fvector& S, const Fvector& D, Fvisual* V,
 	                           u16* indices, CBoneData::FacesVec& faces) =0;
+#endif
+#ifndef XRAY_NATIVE_R5
 	virtual BOOL _PickBoneHW3W(IKinematics::pick_result& r, float range, const Fvector& S, const Fvector& D, Fvisual* V,
 	                           u16* indices, CBoneData::FacesVec& faces) =0;
+#endif
+#ifndef XRAY_NATIVE_R5
 	virtual BOOL _PickBoneHW4W(IKinematics::pick_result& r, float range, const Fvector& S, const Fvector& D, Fvisual* V,
 	                           u16* indices, CBoneData::FacesVec& faces) =0;
+#endif
 
 	virtual BOOL _PickBone(IKinematics::pick_result& r, float range, const Fvector& S, const Fvector& D, Fvisual* V,
 	                       u16 bone_id, u32 iBase, u32 iCount) =0;
@@ -127,7 +151,7 @@ public:
 	virtual void FillVertices(const Fmatrix& view, CSkeletonWallmark& wm, const Fvector& normal, float size,
 	                          u16 bone_id) =0;
 
-#if defined(USE_DX10) || defined(USE_DX11)
+#if defined(USE_DX10) || defined(USE_DX11) || defined(XRAY_NATIVE_R5)
 protected:
 	void _DuplicateIndices(const char* N, IReader* data);
 
@@ -159,7 +183,7 @@ BOOL pick_bone(T_buffer vertices, CKinematics* Parent, IKinematics::pick_result&
 	return FALSE;
 }
 
-#if defined(USE_DX10) || defined(USE_DX11)
+#if defined(USE_DX10) || defined(USE_DX11) || defined(XRAY_NATIVE_R5)
 template <typename T>
 BOOL pick_bone(CKinematics* Parent, IKinematics::pick_result& r, float dist, const Fvector& S, const Fvector& D,
                Fvisual* V, u16* indices, CBoneData::FacesVec& faces)

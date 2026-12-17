@@ -10,7 +10,7 @@
 
 #ifndef _EDITOR
 
-#include "..\..\Include\xrRender\RenderDeviceRender.h"
+#include "../../Include/xrRender/RenderDeviceRender.h"
 #include "xr_effgamma.h"
 
 class CResourceManager;
@@ -36,11 +36,11 @@ public:
 	virtual void OnDeviceDestroy(BOOL bKeepTextures);
 	virtual void ValidateHW();
 	virtual void DestroyHW();
-	virtual void Reset(HWND hWnd, u32& dwWidth, u32& dwHeight, float& fWidth_2, float& fHeight_2);
+	virtual void Reset(const xray::pal::native_surface_handle& surface, u32& dwWidth, u32& dwHeight, float& fWidth_2, float& fHeight_2);
 	//	Init
 	virtual void SetupStates();
 	virtual void OnDeviceCreate(LPCSTR shName);
-	virtual void Create(HWND hWnd, u32& dwWidth, u32& dwHeight, float& fWidth_2, float& fHeight_2, bool);
+	virtual void Create(const xray::pal::native_surface_handle& surface, u32& dwWidth, u32& dwHeight, float& fWidth_2, float& fHeight_2, bool);
 	virtual void SetupGPU(BOOL bForceGPU_SW, BOOL bForceGPU_NonPure, BOOL bForceGPU_REF);
 	//	Overdraw
 	virtual void overdrawBegin();
@@ -70,7 +70,7 @@ public:
 	virtual void SetCacheXform(Fmatrix& mView, Fmatrix& mProject);
 	virtual void SetCacheXform_prev(Fmatrix& mView, Fmatrix& mProject);
 	virtual void OnAssetsChanged();
-	virtual bool SwitchOutputMonitor(HMONITOR hTargetMon, HWND hWnd, u32 g_screenmode, u32& vidModeW, u32& vidModeH);
+	virtual bool SwitchOutputMonitor(u64 targetMonitorHandle, const xray::pal::native_surface_handle& surface, u32 g_screenmode, u32& vidModeW, u32& vidModeH);
 
 public:
 	CResourceManager* Resources;

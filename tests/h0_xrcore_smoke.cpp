@@ -32,11 +32,17 @@ static std::string make_readonly_fsgame(const fs::path& work_dir, const fs::path
     std::ofstream out(dst_fsgame, std::ios::trunc);
     std::string line;
     std::string root_str = anomaly_dir.string();
+#ifdef _WIN32
     std::replace(root_str.begin(), root_str.end(), '/', '\\');
     if (!root_str.empty() && root_str.back() != '\\')
         root_str.push_back('\\');
     std::string appdata_str = (work_dir / "appdata").string() + "\\";
     std::replace(appdata_str.begin(), appdata_str.end(), '/', '\\');
+#else
+    if (!root_str.empty() && root_str.back() != '/')
+        root_str.push_back('/');
+    std::string appdata_str = (work_dir / "appdata").string() + "/";
+#endif
 
     std::string out_path = dst_fsgame.string();
     out << "$fs_root$               = false \t| false\t| " << root_str << "\n";
@@ -55,7 +61,9 @@ static std::string make_readonly_fsgame(const fs::path& work_dir, const fs::path
             out << line << "\n";
         }
     }
+#ifdef _WIN32
     std::replace(out_path.begin(), out_path.end(), '/', '\\');
+#endif
     return out_path;
 }
 

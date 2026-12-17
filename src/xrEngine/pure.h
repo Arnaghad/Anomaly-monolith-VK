@@ -2,11 +2,11 @@
 #define _PURE_H_AAA_
 
 // messages
-#define REG_PRIORITY_LOW 0x11111111ul
-#define REG_PRIORITY_NORMAL 0x22222222ul
-#define REG_PRIORITY_HIGH 0x33333333ul
-#define REG_PRIORITY_CAPTURE 0x7ffffffful
-#define REG_PRIORITY_INVALID 0xfffffffful
+#define REG_PRIORITY_LOW 0x11111111
+#define REG_PRIORITY_NORMAL 0x22222222
+#define REG_PRIORITY_HIGH 0x33333333
+#define REG_PRIORITY_CAPTURE 0x7fffffff
+#define REG_PRIORITY_INVALID static_cast<int>(0xffffffffu)
 
 typedef void __fastcall RP_FUNC(void* obj);
 #define DECLARE_MESSAGE_CL(name,calling) extern ENGINE_API RP_FUNC rp_##name; class ENGINE_API pure##name { public: virtual void calling On##name(void)=0; }
@@ -47,9 +47,13 @@ class CRegistrator // the registrator itself
 	// friend ENGINE_API int __cdecl _REG_Compare(const void *, const void *);
 	static int __cdecl _REG_Compare(const void* e1, const void* e2)
 	{
-		_REG_INFO* p1 = (_REG_INFO*)e1;
-		_REG_INFO* p2 = (_REG_INFO*)e2;
-		return (p2->Prio - p1->Prio);
+		const _REG_INFO* p1 = static_cast<const _REG_INFO*>(e1);
+		const _REG_INFO* p2 = static_cast<const _REG_INFO*>(e2);
+		if (p1->Prio == REG_PRIORITY_INVALID) return (p2->Prio == REG_PRIORITY_INVALID) ? 0 : 1;
+		if (p2->Prio == REG_PRIORITY_INVALID) return -1;
+		if (p2->Prio > p1->Prio) return 1;
+		if (p2->Prio < p1->Prio) return -1;
+		return 0;
 	}
 
 public:
@@ -99,7 +103,11 @@ public:
 	void Process(RP_FUNC* f)
 	{
 		in_process = true;
-		if (R.empty()) return;
+		if (R.empty())
+		{
+			in_process = false;
+			return;
+		}
 		if (R[0].Prio == REG_PRIORITY_CAPTURE) f(R[0].Object);
 		else
 		{

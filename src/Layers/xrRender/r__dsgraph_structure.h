@@ -1,7 +1,7 @@
 #pragma once
 
-#include "../../xrEngine/render.h"
-#include "../../xrcdb/ispatial.h"
+#include "../../xrEngine/IRender.h"
+#include "../../xrCDB/ISpatial.h"
 #include "r__dsgraph_types.h"
 #include "r__sector.h"
 
@@ -11,7 +11,7 @@
 class R_feedback
 {
 public:
-	virtual void rfeedback_static(dxRender_Visual* V) = 0;
+	virtual void rfeedback_static(iRender_Visual* V) = 0;
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -21,6 +21,7 @@ class R_dsgraph_structure : public IRender_interface, public pureFrame
 {
 public:
 	IRenderable* val_pObject;
+	const IRenderable* val_pShadowIgnore;
 	Fmatrix* val_pTransform;
 	BOOL val_bHUD;
 	BOOL val_bUI3D;
@@ -99,9 +100,9 @@ public:
 	xr_vector<int,render_alloc<int>> lstLODgroups;
 	xr_vector<ISpatial* /**,render_alloc<ISpatial*>/**/> lstRenderables;
 	xr_vector<ISpatial* /**,render_alloc<ISpatial*>/**/> lstSpatial;
-	xr_vector<dxRender_Visual*,render_alloc<dxRender_Visual*>> lstVisuals;
+	xr_vector<iRender_Visual*,render_alloc<iRender_Visual*>> lstVisuals;
 
-	xr_vector<dxRender_Visual*,render_alloc<dxRender_Visual*>> lstRecorded;
+	xr_vector<iRender_Visual*,render_alloc<iRender_Visual*>> lstRecorded;
 
 	u32 counter_S;
 	u32 counter_D;
@@ -146,6 +147,7 @@ public:
 	R_dsgraph_structure()
 	{
 		val_pObject = NULL;
+		val_pShadowIgnore = NULL;
 		val_pTransform = NULL;
 		val_bHUD = FALSE;
 		val_bUI3D = FALSE;
@@ -231,8 +233,8 @@ public:
 		pmask_wmark = _wm;
 	}
 
-	void r_dsgraph_insert_dynamic(dxRender_Visual* pVisual, Fvector& Center);
-	void r_dsgraph_insert_static(dxRender_Visual* pVisual);
+	void r_dsgraph_insert_dynamic(iRender_Visual* pVisual, Fvector& Center);
+	void r_dsgraph_insert_static(iRender_Visual* pVisual);
 
 	void r_dsgraph_render_graph(u32 _priority, bool _clear = true);
 	void r_dsgraph_render_hud(bool NoPS = false);

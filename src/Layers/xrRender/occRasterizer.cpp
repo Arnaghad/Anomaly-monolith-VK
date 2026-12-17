@@ -6,7 +6,9 @@
 #include "occRasterizer.h"
 
 #if DEBUG
+#ifndef XRAY_NATIVE_R5
 #include "dxRenderDeviceRender.h"
+#endif
 #include "xrRender_console.h"
 #endif
 
@@ -140,7 +142,7 @@ void occRasterizer::propagade()
 
 void occRasterizer::on_dbg_render()
 {
-#if DEBUG
+#if defined(DEBUG) && !defined(XRAY_NATIVE_R5)
 	if( !ps_r2_ls_flags_ext.is(R_FLAGEXT_HOM_DEPTH_DRAW) )
 	{
 		dbg_HOM_draw_initialized = false;
@@ -208,8 +210,8 @@ IC BOOL test_Level(occD* depth, int dim, float _x0, float _y0, float _x1, float 
 	int y1 = iFloor(_y1 * dim + .5f);
 	clamp(y1, y0, dim - 1);
 
-	// MT-Sync (delayed as possible)
-	RImplementation.HOM.MT_SYNC();
+	// MT-Sync is performed by CHOM::visible() on the owning CHOM instance
+	// before reading m_xform_01 / Raster so both R4 and Vulkan -r5 synchronize properly.
 
 	for (int y = y0; y <= y1; y++)
 	{

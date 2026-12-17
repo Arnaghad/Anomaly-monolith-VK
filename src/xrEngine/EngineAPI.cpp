@@ -3,8 +3,11 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#if defined(XRAY_ENABLE_R5_BRIDGE) || defined(XRAY_NATIVE_R5)
+#include "../Layers/xrRenderPC_R4/r5_vulkan_render.h"
+#endif
 #include "EngineAPI.h"
-#include "../xrcdb/xrXRC.h"
+#include "../xrCDB/xrXRC.h"
 
 //#include "securom_api.h"
 
@@ -46,8 +49,8 @@ void __cdecl dummy(void)
 #pragma comment(lib, "vfw32.lib")
 #pragma comment(lib, "nvapi.lib")
 
-#if !defined(STATIC_RENDERER_R1) && !defined(STATIC_RENDERER_R2) && !defined(STATIC_RENDERER_R3) && !defined(STATIC_RENDERER_R4)
-	#error Select one of the renderers R1, R2, R3, or R4
+#if !defined(STATIC_RENDERER_R1) && !defined(STATIC_RENDERER_R2) && !defined(STATIC_RENDERER_R3) && !defined(STATIC_RENDERER_R4) && !defined(XRAY_NATIVE_R5)
+	#error Select one of the renderers R1, R2, R3, R4, or R5
 #endif
 
 #ifdef STATIC_RENDERER_R1
@@ -126,6 +129,21 @@ extern BOOL DllMainXrRenderR2(HANDLE hModule, DWORD ul_reason_for_call, LPVOID l
 extern BOOL DllMainXrRenderR3(HANDLE hModule, DWORD ul_reason_for_call, LPVOID lpReserved);
 extern BOOL DllMainXrRenderR4(HANDLE hModule, DWORD ul_reason_for_call, LPVOID lpReserved);
 
+static bool s_renderer_attached = false;
+#if defined(STATIC_RENDERER_R4) && defined(XRAY_ENABLE_R5_BRIDGE)
+static bool s_r5_bridge_attached = false;
+#endif
+
+static LPCSTR find_selected_renderer_token_name()
+{
+	for (auto token = vid_quality_token; token && token->name; ++token)
+	{
+		if (token->id == static_cast<int>(renderer_value))
+			return token->name;
+	}
+	return "";
+}
+
 #ifdef STATIC_RENDERER_R1
 	#define DLL_MAIN_RENDERER DllMainXrRenderR1
 #endif
@@ -133,7 +151,7 @@ extern BOOL DllMainXrRenderR4(HANDLE hModule, DWORD ul_reason_for_call, LPVOID l
 	#define DLL_MAIN_RENDERER DllMainXrRenderR2
 #endif
 #ifdef STATIC_RENDERER_R3
-#define DLL_MAIN_RENDERER DllMainXrRenderR3
+	#define DLL_MAIN_RENDERER DllMainXrRenderR3
 #endif
 #ifdef STATIC_RENDERER_R4
 	#define DLL_MAIN_RENDERER DllMainXrRenderR4
@@ -144,61 +162,88 @@ void CEngineAPI::InitializeNotDedicated()
 	LPCSTR r2_name = "xrRender_R2.dll";
 	LPCSTR r3_name = "xrRender_R3.dll";
 	LPCSTR r4_name = "xrRender_R4.dll";
-#ifdef STATIC_RENDERER_R4
-	//if (psDeviceFlags.test(rsR4))
-    {
-        // try to initialize R4
+	LPCSTR selected_token = find_selected_renderer_token_name();
+#ifdef XRAY_NATIVE_R5
+	{
 		psDeviceFlags.set(rsR2, FALSE);
 		psDeviceFlags.set(rsR3, FALSE);
-		Log("Loading DLL:", r4_name);
-		DllMainXrRenderR4(NULL, DLL_PROCESS_ATTACH, NULL);
-        //hRender = LoadLibrary(r4_name);
-	//if (0 == hRender)
-	//{
-	//    // try to load R1
-	//    Msg("! ...Failed - incompatible hardware/pre-Vista OS.");
-	//    psDeviceFlags.set(rsR2, TRUE);
-        //}
+		psDeviceFlags.set(rsR4, TRUE);
+		Log("Loading renderer:", "xrRender_R5 (Vulkan)");
+		Msg("* Renderer init: static=XRAY_NATIVE_R5 token=%s api=Vulkan 1.4",
+		    selected_token[0] ? selected_token : "renderer_r5");
+		xrRender_R5_Connect();
+		g_current_renderer = 0;
+	}
+#endif
+#ifdef STATIC_RENDERER_R4
+    {
+        // try to initialize R4 or R5
+		psDeviceFlags.set(rsR2, FALSE);
+		psDeviceFlags.set(rsR3, FALSE);
+#ifdef XRAY_ENABLE_R5_BRIDGE
+        const bool use_r5 = (strcmp(selected_token, "renderer_r5") == 0);
+        if (use_r5)
+        {
+            psDeviceFlags.set(rsR4, TRUE);
+            Log("Loading DLL:", "xrRender_R5 (Vulkan)");
+            Msg("* Renderer init: static=STATIC_RENDERER_R4 token=%s api=Vulkan 1.4", selected_token);
+            if (!s_renderer_attached)
+            {
+                DllMainXrRenderR5(NULL, DLL_PROCESS_ATTACH, NULL);
+                s_renderer_attached = true;
+                s_r5_bridge_attached = true;
+            }
+        }
+        else
+#endif
+        {
+            Log("Loading DLL:", r4_name);
+            Msg("* Renderer init: static=STATIC_RENDERER_R4 token=%s api=Direct3D 11",
+                selected_token[0] ? selected_token : "renderer_r4");
+            if (!s_renderer_attached)
+            {
+                DllMainXrRenderR4(NULL, DLL_PROCESS_ATTACH, NULL);
+                s_renderer_attached = true;
+#ifdef XRAY_ENABLE_R5_BRIDGE
+                s_r5_bridge_attached = false;
+#endif
+            }
+        }
 		g_current_renderer = 0;
     }
 #endif
 
 #ifdef STATIC_RENDERER_R3
-	//if (psDeviceFlags.test(rsR3))
 	{
 		// try to initialize R3
 		psDeviceFlags.set(rsR2, FALSE);
 		psDeviceFlags.set(rsR4, FALSE);
 		Log("Loading DLL:", r3_name);
-		DllMainXrRenderR3(NULL, DLL_PROCESS_ATTACH, NULL);
-		//hRender = LoadLibrary(r3_name);
-		//if (0 == hRender)
-		//{
-		//    // try to load R1
-		//    Msg("! ...Failed - incompatible hardware/pre-Vista OS.");
-		//    psDeviceFlags.set(rsR2, TRUE);
-		//}
-		//else
+		Msg("* Renderer init: static=STATIC_RENDERER_R3 token=%s api=Direct3D 10",
+		    selected_token[0] ? selected_token : "renderer_r3");
+		if (!s_renderer_attached)
+		{
+			DllMainXrRenderR3(NULL, DLL_PROCESS_ATTACH, NULL);
+			s_renderer_attached = true;
+		}
 		g_current_renderer = 3;
 	}
 #endif
 
 #ifdef STATIC_RENDERER_R2
-	//if (psDeviceFlags.test(rsR2))
     {
         // try to initialize R2
         psDeviceFlags.set(rsR3, FALSE);
 		psDeviceFlags.set(rsR4, FALSE);
 		Log("Loading DLL:", r2_name);
-		DllMainXrRenderR2(NULL, DLL_PROCESS_ATTACH, NULL);
-		//hRender = LoadLibrary(r2_name);
-	//if (0 == hRender)
-	//{
-	//    // try to load R1
-	//    Msg("! ...Failed - incompatible hardware.");
-	//}
-        //else
-            g_current_renderer = 2;
+		Msg("* Renderer init: static=STATIC_RENDERER_R2 token=%s api=Direct3D 9 (Deferred)",
+		    selected_token[0] ? selected_token : "renderer_r2");
+		if (!s_renderer_attached)
+		{
+			DllMainXrRenderR2(NULL, DLL_PROCESS_ATTACH, NULL);
+			s_renderer_attached = true;
+		}
+        g_current_renderer = 2;
     }
 #endif
 }
@@ -223,7 +268,6 @@ void CEngineAPI::Initialize(void)
 #endif // DEDICATED_SERVER
 
 #ifdef STATIC_RENDERER_R1
-	//if (0 == hRender)
     {
         // try to load R1
         psDeviceFlags.set(rsR4, FALSE);
@@ -232,10 +276,12 @@ void CEngineAPI::Initialize(void)
         renderer_value = 0; //con cmd
 
         Log("Loading DLL:", r1_name);
-		DllMainXrRenderR1(NULL, DLL_PROCESS_ATTACH, NULL);
-		//hRender = LoadLibrary(r1_name);
-	//if (0 == hRender) R_CHK(GetLastError());
-        //R_ASSERT(hRender);
+        Msg("* Renderer init: static=STATIC_RENDERER_R1 token=renderer_r1 api=Direct3D 9 (Static)");
+        if (!s_renderer_attached)
+        {
+            DllMainXrRenderR1(NULL, DLL_PROCESS_ATTACH, NULL);
+            s_renderer_attached = true;
+        }
         g_current_renderer = 1;
     }
 #endif
@@ -261,6 +307,7 @@ void CEngineAPI::Initialize(void)
 	//////////////////////////////////////////////////////////////////////////
 	// vTune
 	tune_enabled = FALSE;
+#ifdef _WIN32
 	if (strstr(Core.Params, "-tune"))
 	{
 		LPCSTR g_name = "vTuneAPI.dll";
@@ -275,14 +322,31 @@ void CEngineAPI::Initialize(void)
 		tune_resume = (VTResume*)GetProcAddress(hTuner, "VTResume");
 		R_ASSERT(tune_resume);
 	}
+#endif
 }
 
 void CEngineAPI::Destroy(void)
 {
-	//if (hGame) { FreeLibrary(hGame); hGame = 0; }
 	DllMainXrGame(NULL, DLL_PROCESS_DETACH, NULL);
-	//if (hRender) { FreeLibrary(hRender); hRender = 0; }
-	DLL_MAIN_RENDERER(NULL, DLL_PROCESS_DETACH, NULL);
+#ifndef DEDICATED_SERVER
+	if (s_renderer_attached)
+	{
+#if defined(STATIC_RENDERER_R4) && defined(XRAY_ENABLE_R5_BRIDGE)
+		if (s_r5_bridge_attached)
+		{
+			DllMainXrRenderR5(NULL, DLL_PROCESS_DETACH, NULL);
+			s_r5_bridge_attached = false;
+		}
+		else
+#endif
+		{
+#ifdef DLL_MAIN_RENDERER
+			DLL_MAIN_RENDERER(NULL, DLL_PROCESS_DETACH, NULL);
+#endif
+		}
+		s_renderer_attached = false;
+	}
+#endif
 	pCreate = 0;
 	pDestroy = 0;
 	Engine.Event._destroy();
@@ -297,6 +361,7 @@ typedef bool /*_declspec(dllexport)*/ SupportsDX11RenderingREF();
 
 extern "C" {
 #ifdef STATIC_RENDERER_R2
+	bool /*_declspec(dllexport)*/ SupportsBaseR2Rendering();
 	bool /*_declspec(dllexport)*/ SupportsAdvancedRendering();
 #endif
 #ifdef STATIC_RENDERER_R3
@@ -323,14 +388,15 @@ void CEngineAPI::CreateRendererList()
 #else
 	// TODO: ask renderers if they are supported!
 	if (vid_quality_token != NULL) return;
+	xr_vector<LPCSTR> _tmp;
+#ifdef XRAY_NATIVE_R5
+	if (SupportsVulkanRendering())
+		_tmp.push_back("renderer_r5");
+#else
 	bool bSupports_r2 = false;
 	bool bSupports_r2_5 = false;
 	bool bSupports_r3 = false;
 	bool bSupports_r4 = false;
-
-	LPCSTR r2_name = "xrRender_R2.dll";
-	LPCSTR r3_name = "xrRender_R3.dll";
-	LPCSTR r4_name = "xrRender_R4.dll";
 
 	if (strstr(Core.Params, "-perfhud_hack"))
 	{
@@ -342,63 +408,31 @@ void CEngineAPI::CreateRendererList()
 	else
 	{
 #ifdef STATIC_RENDERER_R2
-		// try to initialize R2
-        Log("Loading DLL:", r2_name);
-        //hRender = LoadLibrary(r2_name);
-		DllMainXrRenderR2(NULL, DLL_PROCESS_ATTACH, NULL);
-        //if (hRender)
-        {
-            bSupports_r2 = true;
-            //SupportsAdvancedRenderingREF* test_rendering = (SupportsAdvancedRenderingREF*)GetProcAddress(hRender, "SupportsAdvancedRendering");
-            SupportsAdvancedRenderingREF* test_rendering = SupportsAdvancedRendering;
-            R_ASSERT(test_rendering);
-            bSupports_r2_5 = test_rendering();
-            //FreeLibrary(hRender);
-        }
+        bSupports_r2 = SupportsBaseR2Rendering();
+        bSupports_r2_5 = bSupports_r2 && SupportsAdvancedRendering();
+        if (!bSupports_r2)
+            Msg("! Direct3D 9 deferred (R2) hardware capability check failed.");
+        else if (!bSupports_r2_5)
+            Msg("! Direct3D 9 advanced (R2.5, PS 3.0) unsupported; exposing R2a/R2 only.");
 #endif
 
 #ifdef STATIC_RENDERER_R3
-		// try to initialize R3
-		Log("Loading DLL:", r3_name);
 		// Hide "d3d10.dll not found" message box for XP
 		SetErrorMode(SEM_FAILCRITICALERRORS);
-		//hRender = LoadLibrary(r3_name);
-		DllMainXrRenderR3(NULL, DLL_PROCESS_ATTACH, NULL);
-		// Restore error handling
+		bSupports_r3 = SupportsDX10Rendering();
 		SetErrorMode(0);
-		//if (hRender)
-		{
-			//SupportsDX10RenderingREF* test_dx10_rendering = (SupportsDX10RenderingREF*)GetProcAddress(hRender, "SupportsDX10Rendering");
-			SupportsDX10RenderingREF* test_dx10_rendering = SupportsDX10Rendering;
-			R_ASSERT(test_dx10_rendering);
-			bSupports_r3 = test_dx10_rendering();
-			//FreeLibrary(hRender);
-		}
+		if (!bSupports_r3)
+			Msg("! DirectX 10 (R3) hardware/driver support check failed.");
 #endif
 
 #ifdef STATIC_RENDERER_R4
-		// try to initialize R4
-        Log("Loading DLL:", r4_name);
-        // Hide "d3d10.dll not found" message box for XP
         SetErrorMode(SEM_FAILCRITICALERRORS);
-        //hRender = LoadLibrary(r4_name);
-		DllMainXrRenderR4(NULL, DLL_PROCESS_ATTACH, NULL);
-        // Restore error handling
+        bSupports_r4 = SupportsDX11Rendering();
         SetErrorMode(0);
-        //if (hRender)
-        {
-            //SupportsDX11RenderingREF* test_dx11_rendering = (SupportsDX11RenderingREF*)GetProcAddress(hRender, "SupportsDX11Rendering");
-            SupportsDX11RenderingREF* test_dx11_rendering = SupportsDX11Rendering;
-            R_ASSERT(test_dx11_rendering);
-            bSupports_r4 = test_dx11_rendering();
-            //FreeLibrary(hRender);
-        }
 #endif
 	}
 
-	//hRender = 0;
 	bool proceed = true;
-	xr_vector<LPCSTR> _tmp;
 #ifdef STATIC_RENDERER_R1
 	_tmp.push_back("renderer_r1");
 #endif
@@ -417,9 +451,26 @@ void CEngineAPI::CreateRendererList()
 #endif
 #ifdef STATIC_RENDERER_R4
 	if (proceed &= bSupports_r4, proceed)
-        _tmp.push_back("renderer_r4");
+	{
+		_tmp.push_back("renderer_r4");
+	}
 #endif
+#ifdef XRAY_ENABLE_R5_BRIDGE
+	if (SupportsVulkanRendering())
+		_tmp.push_back("renderer_r5");
+#endif
+#endif // XRAY_NATIVE_R5
 
+#ifdef STATIC_RENDERER_R3
+	if (_tmp.empty())
+	{
+		FlushLog();
+		MessageBoxA(NULL,
+		            "DirectX 10 hardware/driver is not supported on this system.\n"
+		            "Please choose another renderer (DX9/DX11/Vulkan) in AnomalyLauncher.",
+		            "Anomaly DX10 (R3)", MB_OK | MB_ICONERROR);
+	}
+#endif
 	R_ASSERT2(_tmp.size() != 0, "No valid renderer found, please use a render system that's supported by your PC");
 
 	u32 _cnt = _tmp.size() + 1;

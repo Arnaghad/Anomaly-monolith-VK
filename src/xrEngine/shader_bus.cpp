@@ -483,12 +483,18 @@ u32 ShaderBus::register_lane(LPCSTR id, LPCSTR owner, LPCSTR description, LPCSTR
 			xr_strcpy(held_by, l->owner.c_str());
 			xr_strcpy(held_from, l->source.c_str());
 			if (l->shared)
-				for (u32 i = 0; i < l->shared->writers.size(); ++i)
+			{
+				size_t used = 0;
+				for (const auto& writer : l->shared->writers)
 				{
-					if (i)
-						strncat_s(shared_by, sizeof(shared_by), ", ", _TRUNCATE);
-					strncat_s(shared_by, sizeof(shared_by), l->shared->writers[i].owner.c_str(), _TRUNCATE);
+					const LPCSTR separator = used ? ", " : "";
+					const size_t remaining = sizeof(shared_by) - used;
+					const int length = std::snprintf(shared_by + used, remaining, "%s%s", separator, writer.owner.c_str());
+					if (length < 0 || static_cast<size_t>(length) >= remaining)
+						break;
+					used += static_cast<size_t>(length);
 				}
+			}
 		}
 	}
 

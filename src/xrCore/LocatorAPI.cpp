@@ -6,12 +6,16 @@
 #pragma hdrstop
 
 #pragma warning(disable:4995)
+#ifdef _WIN32
 #include <direct.h>
+#endif
 #include <fcntl.h>
-#include <sys\stat.h>
+#include <sys/stat.h>
+#include "pal/platform.h"
+#include "pal/case_insensitive_path.h"
 #ifdef _MSC_VER
 #define _SILENCE_EXPERIMENTAL_FILESYSTEM_DEPRECATION_WARNING
-#include <experimental\filesystem>
+#include <experimental/filesystem>
 namespace xr_fs_compat = std::experimental::filesystem;
 #else
 #include <filesystem>
@@ -608,7 +612,11 @@ bool CLocatorAPI::Recurse(const char* path)
 	xr_strcpy(scanPath, sizeof(scanPath), path);
 	xr_strcat(scanPath, ".xrignore");
 	struct stat buffer;
+#ifdef _WIN32
 	if (!stat(scanPath, &buffer))
+#else
+	if (!xr_posix_stat(scanPath, &buffer))
+#endif
 		return true;
 	xr_strcpy(scanPath, sizeof(scanPath), path);
 	xr_strcat(scanPath, "*.*");
@@ -683,23 +691,43 @@ static void searchForFsltx(const char* fs_name, string_path& fsltxPath)
 		realFsltxName = FSLTX;
 	}
 
-	//try in working dir
+	//try in working dir or explicit path
+#ifdef _WIN32
 	if (xr_fs_compat::exists(realFsltxName))
 	{
 		xr_strcpy(fsltxPath, realFsltxName);
 		return;
 	}
+#else
+	{
+		std::string resolved = xr_posix_resolve_existing_path(realFsltxName);
+		if (xr_fs_compat::exists(resolved))
+		{
+			xr_strcpy(fsltxPath, resolved.c_str());
+			return;
+		}
+	}
+#endif
 
 	auto tryPathFunc = [realFsltxName](xr_fs_compat::path possibleLocationFsltx,
 	                                   string_path& fsltxPath) -> bool
 	{
 		possibleLocationFsltx.append(realFsltxName);
 
+#ifdef _WIN32
 		if (xr_fs_compat::exists(possibleLocationFsltx))
 		{
 			xr_strcpy(fsltxPath, possibleLocationFsltx.generic_string().c_str());
 			return true;
 		}
+#else
+		std::string resolved = xr_posix_resolve_existing_path(possibleLocationFsltx.generic_string().c_str());
+		if (xr_fs_compat::exists(resolved))
+		{
+			xr_strcpy(fsltxPath, resolved.c_str());
+			return true;
+		}
+#endif
 		return false;
 	};
 
@@ -724,10 +752,15 @@ IReader* CLocatorAPI::setup_fs_ltx(LPCSTR fs_name)
 	searchForFsltx(fs_name, fs_path);
 	CHECK_OR_EXIT(fs_path[0] != 0,
 	              make_string("Cannot find fsltx file: \"%s\"\nCheck your working directory", fs_name));
+#ifdef _WIN32
 	xr_strlwr(fs_path);
 	fsRoot = fs_path;
 	fsRoot = xr_fs_compat::absolute(fsRoot);
 	fsRoot = fsRoot.parent_path();
+#else
+	fsRoot = xr_fs_compat::absolute(xr_fs_compat::path(xr_posix_resolve_existing_path(fs_path))).parent_path();
+	xr_strlwr(fs_path);
+#endif
 
 	Msg("using fs-ltx %s", fs_path);
 
@@ -1338,14 +1371,26 @@ bool CLocatorAPI::check_for_file(LPCSTR path, LPCSTR _fname, string_path& fname,
 
 	files_it I = m_files.find(desc_f);
 	if (I == m_files.end())
-		return (false);
+	{
+#if !XRAY_PLATFORM_WINDOWS
+		std::filesystem::path resolved;
+		if (xray::pal::resolve_path_case_insensitive(fname, resolved))
+		{
+			xr_strcpy(fname, sizeof(fname), resolved.string().c_str());
+			desc_f.name = fname;
+			I = m_files.find(desc_f);
+		}
+#endif
+		if (I == m_files.end())
+			return (false);
+	}
 
 	++dwOpenCounter;
 	desc = &*I;
 	return (true);
 }
 
-#include "..\xrGame\Actor_Flags.h"
+#include "../xrGame/Actor_Flags.h"
 
 template <typename T>
 T* CLocatorAPI::r_open_impl(LPCSTR path, LPCSTR _fname)
@@ -1444,7 +1489,11 @@ void CLocatorAPI::w_close(IWriter*& S)
 		if (bReg)
 		{
 			struct _stat st;
+#ifdef _WIN32
 			_stat(fname, &st);
+#else
+			xr_posix_stat(fname, &st);
+#endif
 			Register(fname, 0xffffffff, 0, 0, st.st_size, st.st_size, (u32)st.st_mtime);
 		}
 	}
@@ -1524,7 +1573,11 @@ void CLocatorAPI::file_delete(LPCSTR path, LPCSTR nm)
 	if (I != m_files.end())
 	{
 		// remove file
+#ifdef _WIN32
 		unlink(I->name);
+#else
+		_unlink(I->name);
+#endif
 		char* str = LPSTR(I->name);
 		xr_free(str);
 		m_files.erase(I);
@@ -1558,7 +1611,11 @@ void CLocatorAPI::file_rename(LPCSTR src, LPCSTR dest, bool bOwerwrite)
 		if (D != m_files.end())
 		{
 			if (!bOwerwrite) return;
+#ifdef _WIN32
 			unlink(D->name);
+#else
+			_unlink(D->name);
+#endif
 			char* str = LPSTR(D->name);
 			xr_free(str);
 			m_files.erase(D);
@@ -1575,7 +1632,11 @@ void CLocatorAPI::file_rename(LPCSTR src, LPCSTR dest, bool bOwerwrite)
 
 		// physically rename file
 		VerifyPath(dest);
+#ifdef _WIN32
 		rename(src, dest);
+#else
+		MoveFileA(src, dest);
+#endif
 	}
 }
 
@@ -1641,7 +1702,7 @@ void CLocatorAPI::set_file_age(LPCSTR nm, u32 age)
 	int res = _utime(nm, &tm);
 	if (0 != res)
 	{
-		Msg("!Can't set file age: '%s'. Error: '%s'", nm, _sys_errlist[errno]);
+		Msg("!Can't set file age: '%s'. Error: '%s'", nm, strerror(errno));
 	}
 	else
 	{

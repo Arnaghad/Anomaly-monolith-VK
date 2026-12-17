@@ -1,6 +1,6 @@
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "screenshot_manager.h"
-#include "level.h"
+#include "Level.h"
 #include "game_cl_mp.h"
 #include "xrCore/ppmd_compressor.h"
 #include "screenshots_writer.h"
@@ -9,7 +9,9 @@
 	#define CXIMAGE_AS_SHARED_LIBRARY
 #endif
 
+#ifdef _WIN32
 #include <ddraw.h>
+#endif
 #include "ximage.h"
 #include "xmemfile.h"
 #include "profiler.h"
@@ -17,6 +19,7 @@
 #pragma comment(lib,"cximage.lib")
 #pragma comment(lib,"libjpeg.lib")
 
+#ifdef _WIN32
 void* cxalloc(size_t size)
 {
 	return xr_malloc(size);
@@ -31,6 +34,8 @@ void* cxrealloc(void* ptr, size_t size)
 {
 	return xr_realloc(ptr, size);
 }
+
+#endif
 
 /*
 void jpeg_encode_callback(long progress)
@@ -213,6 +218,7 @@ void screenshot_manager::shedule_Update(u32 dt)
 					}
 				}
 		#endif //#ifdef DEBUG*/
+#ifdef _WIN32
 		DWORD_PTR process_affinity_mask;
 		DWORD_PTR tmp_dword;
 		GetProcessAffinityMask(
@@ -222,6 +228,9 @@ void screenshot_manager::shedule_Update(u32 dt)
 		process_screenshot(
 			btwCount1(static_cast<u32>(process_affinity_mask)) == 1
 		);
+#else
+		process_screenshot(sysconf(_SC_NPROCESSORS_ONLN) <= 1);
+#endif
 	}
 	if (is_drawing_downloads())
 	{

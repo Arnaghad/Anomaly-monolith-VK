@@ -2,7 +2,9 @@
 
 #ifdef USE_MEMORY_MONITOR
 # include <time.h>
+#ifdef _WIN32
 # include <direct.h>
+#endif
 
 #define STATIC
 //#define STATIC static

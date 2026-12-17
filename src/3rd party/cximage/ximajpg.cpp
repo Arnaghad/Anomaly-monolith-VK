@@ -9,11 +9,13 @@
 
 #if CXIMAGE_SUPPORT_JPG
 
+#ifdef _WIN32
 #define XMD_H
 #define HAVE_BOOLEAN
 #include <jpeg/jmorecfg.h>
 #undef HAVE_BOOLEAN
 #undef XMD_H
+#endif
 
 #include "ximaiter.h"
          
@@ -149,7 +151,8 @@ bool CxImageJPG::Decode(CxFile * hFile)
  */ //</DP>
 
 	// Set the scale <ignacio>
-	cinfo.scale_denom = GetJpegScale();
+	const auto scale = GetJpegScale();
+	cinfo.scale_denom = scale ? scale : 1;
 
 	// Borrowed the idea from GIF implementation <ignacio>
 	if (info.nEscape == -1) {

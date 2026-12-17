@@ -1,15 +1,13 @@
 #include "stdafx.h"
 #pragma hdrstop
 
-#include <msacm.h>
-
 #include "SoundRender_Core.h"
 #include "SoundRender_Source.h"
 
 //	SEEK_SET	0	File beginning
 //	SEEK_CUR	1	Current file pointer position
 //	SEEK_END	2	End-of-file
-int ov_seek_func(void* datasource, s64 offset, int whence)
+int ov_seek_func(void* datasource, ogg_int64_t offset, int whence)
 {
 	switch (whence)
 	{
@@ -26,7 +24,9 @@ int ov_seek_func(void* datasource, s64 offset, int whence)
 size_t ov_read_func(void* ptr, size_t size, size_t nmemb, void* datasource)
 {
 	IReader* F = (IReader*)datasource;
-	size_t exist_block = _max(0ul, iFloor(F->elapsed() / (float)size));
+	if (!size)
+		return 0;
+	size_t exist_block = F->elapsed() / size;
 	size_t read_block = _min(exist_block, nmemb);
 	F->r(ptr, (int)(read_block * size));
 	return read_block;
@@ -91,10 +91,7 @@ bool CSoundRender_Source::LoadWave(LPCSTR pName)
     }
 #endif // #ifdef DEBUG
 
-	ZeroMemory(&m_wformat, sizeof( WAVEFORMATEX ));
-
 	m_wformat.nSamplesPerSec = (ovi->rate); //44100;
-	m_wformat.wFormatTag = WAVE_FORMAT_PCM;
 	m_wformat.nChannels = u16(ovi->channels);
 	m_wformat.wBitsPerSample = 16;
 

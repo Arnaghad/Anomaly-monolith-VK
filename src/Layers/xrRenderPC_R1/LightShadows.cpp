@@ -6,7 +6,7 @@
 #include "LightShadows.h"
 #include "../xrRender/LightTrack.h"
 #include "../../xrEngine/xr_object.h"
-#include "../xrRender/fbasicvisual.h"
+#include "../xrRender/FBasicVisual.h"
 #include "../../xrEngine/CustomHUD.h"
 
 #ifndef _EDITOR
@@ -275,7 +275,7 @@ void CLightShadows::calculate()
 			for (u32 n_it = 0; n_it < C.nodes.size(); n_it++)
 			{
 				NODE& N = C.nodes[n_it];
-				dxRender_Visual* V = N.pVisual;
+				iRender_Visual* V = N.pVisual;
 				RCache.set_Element(V->shader->E[SE_R1_LMODELS]);
 				RCache.set_xform_world(N.Matrix);
 				V->Render(-1.0f);

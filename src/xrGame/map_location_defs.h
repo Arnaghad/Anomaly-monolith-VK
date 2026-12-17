@@ -18,6 +18,10 @@ struct SLocationKey : public IPureSerializeObject<IReader, IWriter>, public IPur
 	{
 	};
 
+	SLocationKey(const SLocationKey&) = default;
+	SLocationKey& operator=(const SLocationKey&) = default;
+	virtual ~SLocationKey();
+
 	bool operator <(const SLocationKey& key) const
 	{
 		if (actual == key.actual)

@@ -1,13 +1,13 @@
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "xr_level_controller.h"
 #include "map_manager.h"
 #include "map_location.h"
-#include "actor.h"
+#include "Actor.h"
 #include "ActorCondition.h"
 #include "Artefact.h"
 #include "ui/UIMainIngameWnd.h"
 #include "ui/UISkinSelector.h"
-#include "ui/UIPDAWnd.h"
+#include "ui/UIPdaWnd.h"
 #include "ui/UIMapDesc.h"
 #include "ui/UIVote.h"
 #include "ui/TeamInfo.h"
@@ -15,8 +15,8 @@
 #include "string_table.h"
 #include "game_cl_capture_the_artefact.h"
 #include "clsid_game.h"
-#include "actor.h"
-#include "weapon.h"
+#include "Actor.h"
+#include "Weapon.h"
 #include "game_cl_base_weapon_usage_statistic.h"
 
 #include "../xrEngine/IGame_Persistent.h"
@@ -1655,7 +1655,7 @@ void game_cl_CaptureTheArtefact::OnRender()
 				VERIFY(ps->getName());
 				string64 upper_name;
 				xr_strcpy(upper_name, ps->getName());
-				_strupr_s(upper_name);
+				_strupr_s(upper_name, sizeof(upper_name));
 				pActor->RenderText(upper_name, IPos, &dup, PLAYER_NAME_COLOR);
 			}
 			if (m_bFriendlyIndicators)

@@ -8,6 +8,7 @@
 #include "malloc.h"
 #endif
 
+#include <atomic>
 #include <chrono>
 #include <ctime>
 #include <iomanip>
@@ -19,7 +20,7 @@
 extern BOOL LogExecCB = TRUE;
 static string_path logFName = "engine.log";
 static string_path log_file_name = "engine.log";
-static BOOL no_log = TRUE;
+static std::atomic<bool> no_log{true};
 #ifdef PROFILE_CRITICAL_SECTIONS
 static xrCriticalSection logCS(MUTEX_PROFILE_ID(log));
 #else // PROFILE_CRITICAL_SECTIONS
@@ -27,12 +28,14 @@ static xrCriticalSection logCS;
 #endif // PROFILE_CRITICAL_SECTIONS
 xr_vector<xr_string> LogFile;
 static LogCallback LogCB = 0;
+static shared_str s_last_log_str;
+static int s_last_log_items_count = 0;
 
 void FlushLog()
 {
 	PROF_EVENT();
 
-	if (!no_log)
+	if (!no_log.load(std::memory_order_acquire))
 	{
 		PROF_EVENT("Flushing");
 		logCS.Enter();
@@ -63,8 +66,13 @@ std::string getCurrentTimeStamp(LPCSTR format = "%d.%m.%Y %H:%M:%S") {
 	// convert to std::time_t in order to convert to std::tm (broken time)
 	auto timer = system_clock::to_time_t(now);
 
-	// convert to broken time
-	std::tm bt = *std::localtime(&timer);
+	// convert to broken time (thread-safe)
+	std::tm bt{};
+#ifdef _WIN32
+	localtime_s(&bt, &timer);
+#else
+	localtime_r(&timer, &bt);
+#endif
 
 	std::ostringstream oss;
 
@@ -90,6 +98,7 @@ extern bool is_console_mark(Console_mark type);
 
 void AddOne(const char* split)
 {
+	LogCallback cb_to_exec = nullptr;
 
 	logCS.Enter();
 
@@ -112,38 +121,39 @@ void AddOne(const char* split)
 			t = c + "[" + timeInHMSMMM() + "] " + t;
 		}
 		auto temp = shared_str(t.c_str());
-		static shared_str last_str;
-		static int items_count;
 
-		if (last_str.equal(temp))
+		if (!LogFile.empty() && s_last_log_str.equal(temp))
 		{
 			xr_string tmp = temp.c_str();
 
-			if (items_count == 0)
-				items_count = 2;
+			if (s_last_log_items_count == 0)
+				s_last_log_items_count = 2;
 			else
-				items_count++;
+				s_last_log_items_count++;
 
 			tmp += " [";
-			tmp += std::to_string(items_count).c_str();
+			tmp += std::to_string(s_last_log_items_count).c_str();
 			tmp += "]";
 
-			LogFile.erase(LogFile.end()-1);
-			LogFile.push_back(xr_string(tmp.c_str()));
+			LogFile.back() = xr_string(tmp.c_str());
 		}
 		else
 		{
 			// DUMP_PHASE;
 			LogFile.push_back(xr_string(temp.c_str()));
-			last_str = temp;
-			items_count = 0;
+			s_last_log_str = temp;
+			s_last_log_items_count = 0;
 		}
 	}
 
-	//exec CallBack
-	if (LogExecCB && LogCB)LogCB(split);
+	if (LogExecCB && LogCB)
+		cb_to_exec = LogCB;
 
 	logCS.Leave();
+
+	// Execute callback outside logCS to prevent recursive-log deadlocks.
+	if (cb_to_exec)
+		cb_to_exec(split);
 }
 
 void Log(const char* s)
@@ -263,8 +273,10 @@ void LogWinErr(const char* msg, long err_code)
 
 LogCallback SetLogCB(LogCallback cb)
 {
+	logCS.Enter();
 	LogCallback result = LogCB;
 	LogCB = cb;
+	logCS.Leave();
 	return (result);
 }
 
@@ -275,16 +287,19 @@ LPCSTR log_name()
 
 void InitLog()
 {
+	logCS.Enter();
 	LogFile.reserve(10000);
+	logCS.Leave();
 }
 
 void CreateLog(BOOL nl)
 {
-	no_log = nl;
+	logCS.Enter();
+	no_log.store(nl != FALSE, std::memory_order_release);
 	strconcat(sizeof(log_file_name), log_file_name, Core.ApplicationName, "_", Core.UserName, ".log");
 	if (FS.path_exist("$logs$"))
 		FS.update_path(logFName, "$logs$", log_file_name);
-	if (!no_log)
+	if (!no_log.load(std::memory_order_acquire))
 	{
 		//Alun: Backup existing log
 		xr_string backup_logFName = EFS.ChangeFileExt(logFName, ".bkp");
@@ -293,17 +308,24 @@ void CreateLog(BOOL nl)
 		IWriter* f = FS.w_open(logFName);
 		if (f == NULL)
 		{
+			logCS.Leave();
 			MessageBox(NULL, "Can't create log file.", "Error", MB_ICONERROR);
 			abort();
 		}
 		FS.w_close(f);
 	}
+	logCS.Leave();
 }
 
 void CloseLog(void)
 {
 	FlushLog();
+	logCS.Enter();
+	no_log.store(true, std::memory_order_release);
 	LogFile.clear();
+	s_last_log_str = nullptr;
+	s_last_log_items_count = 0;
+	logCS.Leave();
 }
 
 xr_string FormatString(LPCSTR fmt, ...)

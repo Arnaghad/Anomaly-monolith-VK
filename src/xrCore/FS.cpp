@@ -1,13 +1,17 @@
 #include "stdafx.h"
 #pragma hdrstop
 
-#include "fs_internal.h"
+#include "FS_internal.h"
 
 #pragma warning(disable:4995)
+#ifdef _WIN32
 #include <io.h>
 #include <direct.h>
+#endif
 #include <fcntl.h>
-#include <sys\stat.h>
+#include <sys/stat.h>
+#include "pal/platform.h"
+#include "pal/case_insensitive_path.h"
 #pragma warning(default:4995)
 
 //typedef void DUMMY_STUFF (const void*,const u32&,void*);
@@ -82,7 +86,7 @@ void VerifyPath(LPCSTR path)
 	string1024 tmp;
 	for (int i = 0; path[i]; i++)
 	{
-		if (path[i] != '\\' || i == 0)
+		if ((path[i] != '\\' && path[i] != '/') || i == 0)
 			continue;
 		CopyMemory(tmp, path, i);
 		tmp[i] = 0;
@@ -123,6 +127,17 @@ bool file_handle_internal(LPCSTR file_name, u32& size, int& file_handle)
 {
 	if (open_internal(file_name, file_handle))
 	{
+#if !XRAY_PLATFORM_WINDOWS
+		std::filesystem::path resolved;
+		if (xray::pal::resolve_path_case_insensitive(file_name, resolved))
+		{
+			if (!open_internal(resolved.string().c_str(), file_handle))
+			{
+				size = _filelength(file_handle);
+				return (true);
+			}
+		}
+#endif
 		Sleep(1);
 		if (open_internal(file_name, file_handle))
 			return (false);

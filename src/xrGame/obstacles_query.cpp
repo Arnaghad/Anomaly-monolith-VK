@@ -6,9 +6,11 @@
 //	Description : obstacles query
 ////////////////////////////////////////////////////////////////////////////
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "obstacles_query.h"
 #include "GameObject.h"
+#include "ai/stalker/ai_stalker.h"
+#include "stalker_movement_manager_smart_cover.h"
 #include "ai_obstacle.h"
 #include "ai_space.h"
 #include "level_graph.h"
@@ -105,12 +107,30 @@ bool obstacles_query::merge(const Fvector& position, const float& radius, const 
 	return (crc() != crc_before);
 }
 
+static IC bool is_moving_or_dead_stalker(const CGameObject* object)
+{
+	const CAI_Stalker* stalker = smart_cast<const CAI_Stalker*>(object);
+	if (!stalker)
+		return (false);
+
+	if (!stalker->g_Alive())
+		return (true);
+
+	const stalker_movement_manager_smart_cover& mov = stalker->movement();
+	return (mov.enabled() &&
+		mov.target_movement_type() != MonsterSpace::eMovementTypeStand &&
+		!mov.path_completed());
+}
+
 bool obstacles_query::objects_changed(const Fvector& position, const float& radius) const
 {
 	OBSTACLES::const_iterator I = obstacles().begin();
 	OBSTACLES::const_iterator E = obstacles().end();
 	for (; I != E; ++I)
 	{
+		if (is_moving_or_dead_stalker((*I).first))
+			continue;
+
 		if ((*I).first->obstacle().crc() == (*I).second)
 			continue;
 
@@ -136,6 +156,9 @@ struct too_far_predicate
 
 	IC bool operator()(const std::pair<const CGameObject*, u32>& object) const
 	{
+		if (is_moving_or_dead_stalker(object.first))
+			return (true);
+
 		typedef obstacles_query::AREA AREA;
 		const AREA& area = object.first->obstacle().area();
 		AREA::const_iterator I = area.begin();

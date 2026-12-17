@@ -1,4 +1,4 @@
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "dog.h"
 #include "dog_state_manager.h"
 #include "../monster_velocity_space.h"
@@ -14,10 +14,10 @@
 #include "../../../level_graph.h"
 #include "../../../ai_space.h"
 #include "../../../ai_object_location.h"
-#include "../../../actor.h"
+#include "../../../Actor.h"
 
 #ifdef _DEBUG
-#	include <dinput.h>
+#include <xr_input_keys.h>
 #endif
 
 CAI_Dog::CAI_Dog()

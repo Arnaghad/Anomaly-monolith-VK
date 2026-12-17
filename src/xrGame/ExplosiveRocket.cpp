@@ -3,11 +3,11 @@
 //						взрывается при столкновении
 //////////////////////////////////////////////////////////////////////
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "ExplosiveRocket.h"
-#include "physicsshellholder.h"
-#include "../xrphysics/physicsshell.h"
+#include "PhysicsShellHolder.h"
+#include "../xrPhysics/PhysicsShell.h"
 
 
 CExplosiveRocket::CExplosiveRocket()
@@ -16,6 +16,11 @@ CExplosiveRocket::CExplosiveRocket()
 
 CExplosiveRocket::~CExplosiveRocket()
 {
+}
+
+CGameObject* CExplosiveRocket::cast_game_object()
+{
+	return this;
 }
 
 DLL_Pure* CExplosiveRocket::_construct()

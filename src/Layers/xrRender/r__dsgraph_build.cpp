@@ -1,12 +1,12 @@
 ﻿#include "stdafx.h"
 
-#include "fhierrarhyvisual.h"
+#include "FHierrarhyVisual.h"
 #include "SkeletonCustom.h"
-#include "../../xrEngine/fmesh.h"
-#include "../../xrEngine/irenderable.h"
+#include "../../xrEngine/Fmesh.h"
+#include "../../xrEngine/IRenderable.h"
 
-#include "flod.h"
-#include "particlegroup.h"
+#include "FLOD.h"
+#include "ParticleGroup.h"
 #include "FTreeVisual.h"
 
 using namespace R_dsgraph;
@@ -20,7 +20,7 @@ float r_ssaLOD_A, r_ssaLOD_B;
 float r_ssaGLOD_start, r_ssaGLOD_end;
 float r_ssaHZBvsTEX;
 
-ICF float CalcSSA(float& distSQ, Fvector& C, dxRender_Visual* V)
+ICF float CalcSSA(float& distSQ, Fvector& C, iRender_Visual* V)
 {
 	float R = V->vis.sphere.R + 0;
 	distSQ = Device.vCameraPosition.distance_to_sqr(C) + EPS;
@@ -33,7 +33,7 @@ ICF float CalcSSA(float& distSQ, Fvector& C, float R)
 	return R / distSQ;
 }
 
-void R_dsgraph_structure::r_dsgraph_insert_dynamic(dxRender_Visual* pVisual, Fvector& Center)
+void R_dsgraph_structure::r_dsgraph_insert_dynamic(iRender_Visual* pVisual, Fvector& Center)
 {
 	CRender& RI = RImplementation;
 
@@ -385,7 +385,7 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(dxRender_Visual* pVisual, Fve
 #endif
 }
 
-void R_dsgraph_structure::r_dsgraph_insert_static(dxRender_Visual* pVisual)
+void R_dsgraph_structure::r_dsgraph_insert_static(iRender_Visual* pVisual)
 {
 	CRender& RI = RImplementation;
 
@@ -704,7 +704,7 @@ IC float GetDistFromCamera(const Fvector& from_position)
 	return adjusted_distane;
 }
 
-IC bool IsValuableToRender(dxRender_Visual* pVisual, bool isStatic, bool sm, Fmatrix& transform_matrix)
+IC bool IsValuableToRender(iRender_Visual* pVisual, bool isStatic, bool sm, Fmatrix& transform_matrix)
 {
 	if ((isStatic && opt_static >= 1) || (!isStatic && opt_dynamic >= 1))
 	{
@@ -873,7 +873,7 @@ IC bool IsValuableToRender(dxRender_Visual* pVisual, bool isStatic, bool sm, Fma
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-void CRender::add_leafs_Dynamic(dxRender_Visual* pVisual)
+void CRender::add_leafs_Dynamic(iRender_Visual* pVisual)
 {
 	if (!pVisual)
 		return;
@@ -899,11 +899,11 @@ void CRender::add_leafs_Dynamic(dxRender_Visual* pVisual)
 			{
 				PS::CParticleGroup::SItem& I = *i_it;
 				if (I._effect) add_leafs_Dynamic(I._effect);
-				for (xr_vector<dxRender_Visual*>::iterator pit = I._children_related.begin(); pit != I
+				for (xr_vector<iRender_Visual*>::iterator pit = I._children_related.begin(); pit != I
 				                                                                                     ._children_related.
 				                                                                                     end(); ++pit)
 					add_leafs_Dynamic(*pit);
-				for (xr_vector<dxRender_Visual*>::iterator pit = I._children_free.begin(); pit != I._children_free.end()
+				for (xr_vector<iRender_Visual*>::iterator pit = I._children_free.begin(); pit != I._children_free.end()
 				     ; ++pit)
 					add_leafs_Dynamic(*pit);
 			}
@@ -915,7 +915,7 @@ void CRender::add_leafs_Dynamic(dxRender_Visual* pVisual)
 			FHierrarhyVisual* pV = (FHierrarhyVisual*)pVisual;
 			I = pV->children.begin();
 			E = pV->children.end();
-			for (; I != E; ++I) add_leafs_Dynamic((dxRender_Visual*)*I);
+			for (; I != E; ++I) add_leafs_Dynamic((iRender_Visual*)*I);
 		}
 		return;
 	case MT_SKELETON_ANIM:
@@ -942,7 +942,7 @@ void CRender::add_leafs_Dynamic(dxRender_Visual* pVisual)
 				if (!get_UI3D()) pV->CalculateWallmarks();
 				I = pV->children.begin();
 				E = pV->children.end();
-				for (; I != E; ++I) add_leafs_Dynamic((dxRender_Visual*)*I);
+				for (; I != E; ++I) add_leafs_Dynamic((iRender_Visual*)*I);
 			}
 		}
 		return;
@@ -958,7 +958,7 @@ void CRender::add_leafs_Dynamic(dxRender_Visual* pVisual)
 	}
 }
 
-void CRender::add_leafs_Static(dxRender_Visual* pVisual)
+void CRender::add_leafs_Static(iRender_Visual* pVisual)
 {
 	if (!HOM.visible(pVisual->vis))
 		return;
@@ -984,11 +984,11 @@ void CRender::add_leafs_Static(dxRender_Visual* pVisual)
 			{
 				PS::CParticleGroup::SItem& I = *i_it;
 				if (I._effect) add_leafs_Dynamic(I._effect);
-				for (xr_vector<dxRender_Visual*>::iterator pit = I._children_related.begin(); pit != I
+				for (xr_vector<iRender_Visual*>::iterator pit = I._children_related.begin(); pit != I
 				                                                                                     ._children_related.
 				                                                                                     end(); ++pit)
 					add_leafs_Dynamic(*pit);
-				for (xr_vector<dxRender_Visual*>::iterator pit = I._children_free.begin(); pit != I._children_free.end()
+				for (xr_vector<iRender_Visual*>::iterator pit = I._children_free.begin(); pit != I._children_free.end()
 				     ; ++pit)
 					add_leafs_Dynamic(*pit);
 			}
@@ -1000,7 +1000,7 @@ void CRender::add_leafs_Static(dxRender_Visual* pVisual)
 			FHierrarhyVisual* pV = (FHierrarhyVisual*)pVisual;
 			I = pV->children.begin();
 			E = pV->children.end();
-			for (; I != E; ++I) add_leafs_Static((dxRender_Visual*)*I);
+			for (; I != E; ++I) add_leafs_Static((iRender_Visual*)*I);
 		}
 		return;
 	case MT_SKELETON_ANIM:
@@ -1011,7 +1011,7 @@ void CRender::add_leafs_Static(dxRender_Visual* pVisual)
 			pV->CalculateBones(TRUE);
 			I = pV->children.begin();
 			E = pV->children.end();
-			for (; I != E; ++I) add_leafs_Static((dxRender_Visual*)*I);
+			for (; I != E; ++I) add_leafs_Static((iRender_Visual*)*I);
 		}
 		return;
 	case MT_LOD:
@@ -1036,7 +1036,7 @@ void CRender::add_leafs_Static(dxRender_Visual* pVisual)
 				// Add all children, doesn't perform any tests
 				I = pV->children.begin();
 				E = pV->children.end();
-				for (; I != E; ++I) add_leafs_Static((dxRender_Visual*)*I);
+				for (; I != E; ++I) add_leafs_Static((iRender_Visual*)*I);
 			}
 		}
 		return;
@@ -1059,7 +1059,7 @@ void CRender::add_leafs_Static(dxRender_Visual* pVisual)
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-BOOL CRender::add_Dynamic(dxRender_Visual* pVisual, u32 planes)
+BOOL CRender::add_Dynamic(iRender_Visual* pVisual, u32 planes)
 {
 	Flags16& flags = pVisual->dcast_RenderVisual()->flags;
 
@@ -1092,12 +1092,12 @@ BOOL CRender::add_Dynamic(dxRender_Visual* pVisual, u32 planes)
 				if (fcvPartial == VIS)
 				{
 					if (I._effect) add_Dynamic(I._effect, planes);
-					for (xr_vector<dxRender_Visual*>::iterator pit = I._children_related.begin(); pit != I
+					for (xr_vector<iRender_Visual*>::iterator pit = I._children_related.begin(); pit != I
 					                                                                                     .
 					                                                                                     _children_related
 					                                                                                     .end(); ++pit)
 						add_Dynamic(*pit, planes);
-					for (xr_vector<dxRender_Visual*>::iterator pit = I._children_free.begin(); pit != I
+					for (xr_vector<iRender_Visual*>::iterator pit = I._children_free.begin(); pit != I
 					                                                                                  ._children_free.
 					                                                                                  end(); ++pit)
 						add_Dynamic(*pit, planes);
@@ -1105,12 +1105,12 @@ BOOL CRender::add_Dynamic(dxRender_Visual* pVisual, u32 planes)
 				else
 				{
 					if (I._effect) add_leafs_Dynamic(I._effect);
-					for (xr_vector<dxRender_Visual*>::iterator pit = I._children_related.begin(); pit != I
+					for (xr_vector<iRender_Visual*>::iterator pit = I._children_related.begin(); pit != I
 					                                                                                     .
 					                                                                                     _children_related
 					                                                                                     .end(); ++pit)
 						add_leafs_Dynamic(*pit);
-					for (xr_vector<dxRender_Visual*>::iterator pit = I._children_free.begin(); pit != I
+					for (xr_vector<iRender_Visual*>::iterator pit = I._children_free.begin(); pit != I
 					                                                                                  ._children_free.
 					                                                                                  end(); ++pit)
 						add_leafs_Dynamic(*pit);
@@ -1126,11 +1126,11 @@ BOOL CRender::add_Dynamic(dxRender_Visual* pVisual, u32 planes)
 			E = pV->children.end();
 			if (fcvPartial == VIS)
 			{
-				for (; I != E; ++I) add_Dynamic((dxRender_Visual*)*I, planes);
+				for (; I != E; ++I) add_Dynamic((iRender_Visual*)*I, planes);
 			}
 			else
 			{
-				for (; I != E; ++I) add_leafs_Dynamic((dxRender_Visual*)*I);
+				for (; I != E; ++I) add_leafs_Dynamic((iRender_Visual*)*I);
 			}
 		}
 		break;
@@ -1158,7 +1158,7 @@ BOOL CRender::add_Dynamic(dxRender_Visual* pVisual, u32 planes)
 				pV->CalculateWallmarks(); //. bug?
 				I = pV->children.begin();
 				E = pV->children.end();
-				for (; I != E; ++I) add_leafs_Dynamic((dxRender_Visual*)*I);
+				for (; I != E; ++I) add_leafs_Dynamic((iRender_Visual*)*I);
 			}
 			/*
 			I = pV->children.begin		();
@@ -1181,7 +1181,7 @@ BOOL CRender::add_Dynamic(dxRender_Visual* pVisual, u32 planes)
 	return TRUE;
 }
 
-void CRender::add_Static(dxRender_Visual* pVisual, u32 planes)
+void CRender::add_Static(iRender_Visual* pVisual, u32 planes)
 {
 	Flags16& flags = pVisual->dcast_RenderVisual()->flags;
 
@@ -1216,12 +1216,12 @@ void CRender::add_Static(dxRender_Visual* pVisual, u32 planes)
 				{
 					if (I._effect) add_Dynamic(I._effect, planes);
 
-					for (dxRender_Visual* childRelated : I._children_related)
+					for (iRender_Visual* childRelated : I._children_related)
 					{
 						add_Dynamic(childRelated, planes);
 					}
 
-					for (dxRender_Visual* childFree : I._children_free)
+					for (iRender_Visual* childFree : I._children_free)
 					{
 						add_Dynamic(childFree, planes);
 					}
@@ -1230,12 +1230,12 @@ void CRender::add_Static(dxRender_Visual* pVisual, u32 planes)
 				{
 					if (I._effect) add_leafs_Dynamic(I._effect);
 
-					for (dxRender_Visual* childRelated : I._children_related)
+					for (iRender_Visual* childRelated : I._children_related)
 					{
 						add_leafs_Dynamic(childRelated);
 					}
 
-					for (dxRender_Visual* childFree : I._children_free)
+					for (iRender_Visual* childFree : I._children_free)
 					{
 						add_leafs_Dynamic(childFree);
 					}
@@ -1251,14 +1251,14 @@ void CRender::add_Static(dxRender_Visual* pVisual, u32 planes)
 			{
 				for (IRenderVisual* childRenderable : pV->children)
 				{
-					add_Static((dxRender_Visual*)childRenderable, planes);
+					add_Static((iRender_Visual*)childRenderable, planes);
 				}
 			}
 			else
 			{
 				for (IRenderVisual* childRenderable : pV->children)
 				{
-					add_leafs_Static((dxRender_Visual*)childRenderable);
+					add_leafs_Static((iRender_Visual*)childRenderable);
 				}
 			}
 		}
@@ -1273,14 +1273,14 @@ void CRender::add_Static(dxRender_Visual* pVisual, u32 planes)
 			{
 				for (IRenderVisual* childRenderable : pV->children)
 				{
-					add_Static((dxRender_Visual*)childRenderable, planes);
+					add_Static((iRender_Visual*)childRenderable, planes);
 				}
 			}
 			else
 			{
 				for (IRenderVisual* childRenderable : pV->children)
 				{
-					add_leafs_Static((dxRender_Visual*)childRenderable);
+					add_leafs_Static((iRender_Visual*)childRenderable);
 				}
 			}
 		}
@@ -1307,7 +1307,7 @@ void CRender::add_Static(dxRender_Visual* pVisual, u32 planes)
 				// Add all children, perform tests
 				for (IRenderVisual* childRenderable : pV->children)
 				{
-					add_leafs_Static((dxRender_Visual*)childRenderable);
+					add_leafs_Static((iRender_Visual*)childRenderable);
 				}
 			}
 		}

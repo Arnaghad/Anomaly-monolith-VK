@@ -1,7 +1,7 @@
 #ifndef xr_efflensflareH
 #define xr_efflensflareH
 
-#include "../xrcdb/xr_collide_defs.h"
+#include "../xrCDB/xr_collide_defs.h"
 
 #include "../Include/xrRender/FactoryPtr.h"
 #include "../Include/xrRender/LensFlareRender.h"
@@ -132,6 +132,7 @@ public:
 	void OnDeviceDestroy();
 
 	shared_str AppendDef(CEnvironment& environment, CInifile* pIni, LPCSTR sect);
+	CLensFlareDescriptor const* CurrentDescriptor() const noexcept { return m_Current; }
 
 	void Invalidate() { m_State = lfsNone; }
 };

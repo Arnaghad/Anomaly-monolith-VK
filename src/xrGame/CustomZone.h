@@ -1,7 +1,7 @@
 #pragma once
 
 #include "space_restrictor.h"
-#include "../xrEngine/feel_touch.h"
+#include "../xrEngine/Feel_Touch.h"
 #include "script_export_space.h"
 
 class CActor;
@@ -292,14 +292,19 @@ protected:
 	//подсветка idle состояния
 	ref_light m_pIdleLight;
 	Fcolor m_IdleLightColor;
+	bool m_bIdleLightColorValid;
+	u32 m_dwIdleLightLastFrame;
 	float m_fIdleLightRange;
 	float m_fIdleLightHeight;
 	CLAItem* m_pIdleLAnim;
 	CLAItem* m_pBlowLAnim;
 
+	virtual float GetIdleLightSmoothRate() const { return 6.0f; }
+	virtual bool HasExternalIdleLightScale() const { return false; }
+	Fcolor SampleIdleLightColor() const;
 	void StartIdleLight();
 	void StopIdleLight();
-	void UpdateIdleLight();
+	void UpdateIdleLight(u32 dt, float scale = 1.f);
 
 
 	//подсветка выброса

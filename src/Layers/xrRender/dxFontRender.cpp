@@ -15,6 +15,7 @@ dxFontRender::~dxFontRender()
 
 void dxFontRender::Initialize(LPCSTR cShader, LPCSTR cTexture)
 {
+	m_texture_name = cTexture;
 	pShader.create(cShader, cTexture);
 	pGeom.create(FVF::F_TL, RCache.Vertex.Buffer(), RCache.QuadIB);
 }

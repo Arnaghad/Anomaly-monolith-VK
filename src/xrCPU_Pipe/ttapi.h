@@ -1,7 +1,11 @@
 #ifndef _TTAPI_H_INCLUDED_
 #define _TTAPI_H_INCLUDED_
 
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include "../xrCore/pal/win32_compat.h"
+#endif
 
 /*
 	Trivial (and dumb) Threads API

@@ -10,6 +10,8 @@
 #include "script_zone.h"
 #include "smart_zone.h"
 
+CSmartZone::~CSmartZone() = default;
+
 using namespace luabind;
 
 #pragma optimize("s",on)

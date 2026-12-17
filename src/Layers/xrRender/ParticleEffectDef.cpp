@@ -26,7 +26,9 @@ CPEDef::CPEDef()
 	m_uStep = 33;
 	m_fStep = float(m_uStep) / 1000.f;
 	m_MaxParticles = 0;
+#ifndef XRAY_NATIVE_R5
 	m_CachedShader = 0;
+#endif
 	m_fTimeLimit = 0.f;
 	// collision
 	m_fCollideOneMinusFriction = 1.f;
@@ -59,13 +61,18 @@ float CPEDef::GetFStep()
 
 void CPEDef::CreateShader()
 {
-	if (*m_ShaderName && *m_TextureName)
+#ifndef XRAY_NATIVE_R5
+	if (HW.pDevice && *m_ShaderName && *m_TextureName)
 		m_CachedShader.create(*m_ShaderName, *m_TextureName);
+#endif
 }
 
 void CPEDef::DestroyShader()
 {
-	m_CachedShader.destroy();
+#ifndef XRAY_NATIVE_R5
+	if (HW.pDevice)
+		m_CachedShader.destroy();
+#endif
 }
 
 void CPEDef::SetName(LPCSTR name)

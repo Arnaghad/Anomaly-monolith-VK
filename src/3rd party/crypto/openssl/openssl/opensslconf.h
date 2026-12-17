@@ -2,7 +2,7 @@
 /* WARNING: Generated automatically from opensslconf.h.in by Configure. */
 
 /* OpenSSL was configured with the following options: */
-#ifndef OPENSSL_SYSNAME_WIN32
+#if defined(_WIN32) && !defined(OPENSSL_SYSNAME_WIN32)
 # define OPENSSL_SYSNAME_WIN32
 #endif
 #ifndef OPENSSL_DOING_MAKEDEPEND
@@ -169,9 +169,15 @@
 /* The prime number generation stuff may not work when
  * EIGHT_BIT but I don't care since I've only used this mode
  * for debuging the bignum libraries */
-#undef SIXTY_FOUR_BIT_LONG
 #undef SIXTY_FOUR_BIT
+#if defined(__LP64__) && !defined(_WIN32)
+#undef BN_LLONG
+#undef THIRTY_TWO_BIT
+#define SIXTY_FOUR_BIT_LONG
+#else
+#undef SIXTY_FOUR_BIT_LONG
 #define THIRTY_TWO_BIT
+#endif
 #undef SIXTEEN_BIT
 #undef EIGHT_BIT
 #endif

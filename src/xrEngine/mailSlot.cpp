@@ -1,7 +1,7 @@
 #include "stdafx.h"
 #pragma hdrstop
 
-#ifdef DEBUG
+#if defined(DEBUG) && defined(_WIN32)
 
 static HANDLE hLocalSlot = INVALID_HANDLE_VALUE;
 

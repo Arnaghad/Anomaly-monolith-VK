@@ -15,6 +15,8 @@ public:
 	CBlender_deffer_flat();
 	virtual ~CBlender_deffer_flat();
 
+	u32 tessellation_method() const noexcept { return oTessellation.IDselected; }
+
 private:
 	xrP_TOKEN oTessellation;
 };

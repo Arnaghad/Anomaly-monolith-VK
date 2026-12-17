@@ -65,7 +65,7 @@ add_library(xrRender_R4 STATIC
     ../xrRender/dxImGuiRender.cpp
     ../xrRender/dxLensFlareRender.cpp
     ../xrRender/dxObjectSpaceRender.cpp
-    ../xrRender/dxParticleCustom.cpp
+    ../xrRender/iParticleCustom.cpp
     ../xrRender/dxRainRender.cpp
     ../xrRender/dxRenderDeviceRender.cpp
     ../xrRender/dxRenderFactory.cpp
@@ -251,7 +251,7 @@ target_link_libraries(xrRender_R4 PUBLIC
     xrAPI
     xrCDB
     xrParticles
-    imgui
+    imgui_dx11
     luajit
     luabind
     NVTT

@@ -11,7 +11,7 @@ class r_pixel_calculator
 	IDirect3DSurface9* zb;
 public:
 	void begin();
-	r_aabb_ssa calculate(dxRender_Visual* V);
+	r_aabb_ssa calculate(iRender_Visual* V);
 	void end();
 
 	void run();

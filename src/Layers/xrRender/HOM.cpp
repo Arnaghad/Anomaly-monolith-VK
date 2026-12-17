@@ -7,7 +7,9 @@
 #include "occRasterizer.h"
 #include "../../xrEngine/GameFont.h"
 
+#ifndef XRAY_NATIVE_R5
 #include "dxRenderDeviceRender.h"
+#endif
 
 #ifdef _MSC_VER
 #include <tbb/blocked_range.h>
@@ -20,10 +22,12 @@ void __stdcall CHOM::MT_RENDER()
 {
 	MT.Enter();
 	bool b_main_menu_is_active = (g_pGamePersistent->m_pMainMenu && g_pGamePersistent->m_pMainMenu->IsActive());
-	if (MT_frame_rendered != Device.dwFrame && !b_main_menu_is_active)
+	if (MT_frame_rendered.load(std::memory_order_acquire) != Device.dwFrame && !b_main_menu_is_active)
 	{
+		m_render_xform = Device.mFullTransform;
+		m_render_cop = Device.vCameraPosition;
 		CFrustum ViewBase;
-		ViewBase.CreateFromMatrix(Device.mFullTransform, FRUSTUM_P_LRTB + FRUSTUM_P_FAR);
+		ViewBase.CreateFromMatrix(m_render_xform, FRUSTUM_P_LRTB + FRUSTUM_P_FAR);
 		Enable();
 		Render(ViewBase);
 	}
@@ -39,6 +43,10 @@ CHOM::CHOM()
 	bEnabled = FALSE;
 	m_pModel = 0;
 	m_pTris = 0;
+	m_render_xform.identity();
+	m_render_cop.set(0.f, 0.f, 0.f);
+	m_last_dir.set(0.f, 0.f, 1.f);
+	MT_frame_rendered.store(0, std::memory_order_release);
 #ifdef DEBUG
 	Device.seqRender.Add(this,REG_PRIORITY_LOW-1000);
 #endif
@@ -183,8 +191,9 @@ void CHOM::Render_DB(CFrustum& base)
 		0.0f, 0.0f, 1.0f, 0.0f,
 		1.f / 2.f + 0 + 0, 1.f / 2.f + 0 + 0, 0.0f, 1.0f
 	};
-	m_xform.mul(m_viewport, Device.mFullTransform);
-	m_xform_01.mul(m_viewport_01, Device.mFullTransform);
+	Fmatrix full_xform = m_render_xform;
+	m_xform.mul(m_viewport, full_xform);
+	m_xform_01.mul(m_viewport_01, full_xform);
 
 	// Query DB
 	xrc.frustum_options(0);
@@ -195,15 +204,19 @@ void CHOM::Render_DB(CFrustum& base)
 	CDB::RESULT* it = xrc.r_begin();
 	CDB::RESULT* end = xrc.r_end();
 
-	Fvector COP = Device.vCameraPosition;
-	end = std::remove_if(it, end, pred_fb(m_pTris));
+	Fvector COP = m_render_cop;
+	bool const sharp_turn = (m_last_dir.dotproduct(Device.vCameraDirection) < 0.985f);
+	m_last_dir = Device.vCameraDirection;
+	if (!sharp_turn)
+		end = std::remove_if(it, end, pred_fb(m_pTris));
 	std::sort(it, end, pred_fb(m_pTris, COP));
 
 	// Build frustum with near plane only
 	CFrustum clip;
-	clip.CreateFromMatrix(Device.mFullTransform,FRUSTUM_P_NEAR);
+	clip.CreateFromMatrix(full_xform, FRUSTUM_P_NEAR);
 	sPoly src, dst;
 	u32 _frame = Device.dwFrame;
+	thread_local CRandom tl_hom_rng(0x5A17C0DEu);
 #ifdef DEBUG
 	tris_in_frame				= xrc.r_count();
 	tris_in_frame_visible		= 0;
@@ -214,7 +227,7 @@ void CHOM::Render_DB(CFrustum& base)
 	{
 		// Control skipping
 		occTri& T = m_pTris[it->id];
-		u32 next = _frame + ::Random.randI(3, 10);
+		u32 next = _frame + tl_hom_rng.randI(3, 10);
 
 		// Test for good occluder - should be improved :)
 		if (!(T.flags || (T.plane.classify(COP) > 0)))
@@ -263,11 +276,13 @@ void CHOM::Render(CFrustum& base)
 {
 	if (!bEnabled) return;
 
+	m_render_xform = Device.mFullTransform;
+	m_render_cop = Device.vCameraPosition;
 	Device.Statistic->RenderCALC_HOM.Begin();
 	Raster.clear();
 	Render_DB(base);
 	Raster.propagade();
-	MT_frame_rendered = Device.dwFrame;
+	MT_frame_rendered.store(Device.dwFrame, std::memory_order_release);
 	Device.Statistic->RenderCALC_HOM.End();
 }
 
@@ -319,12 +334,14 @@ BOOL CHOM::visible(Fbox3& B)
 {
 	if (!bEnabled) return TRUE;
 	if (B.contains(Device.vCameraPosition)) return TRUE;
+	MT_SYNC();
 	return _visible(B, m_xform_01);
 }
 
 BOOL CHOM::visible(Fbox2& B, float depth)
 {
 	if (!bEnabled) return TRUE;
+	MT_SYNC();
 	return Raster.test(B.min.x, B.min.y, B.max.x, B.max.y, depth);
 }
 
@@ -332,6 +349,8 @@ BOOL CHOM::visible(vis_data& vis)
 {
 	if (Device.dwFrame < vis.hom_frame) return TRUE; // not at this time :)
 	if (!bEnabled) return TRUE; // return - everything visible
+	if (vis.box.contains(Device.vCameraPosition)) return TRUE;
+	MT_SYNC();
 
 	// Now, the test time comes
 	// 0. The object was hidden, and we must prove that each frame	- test		| frame-old, tested-new, hom_res = false;
@@ -348,7 +367,8 @@ BOOL CHOM::visible(vis_data& vis)
 	if (result)
 	{
 		// visible	- delay next test
-		delay = ::Random.randI(5 * 2, 5 * 5);
+		thread_local CRandom tl_vis_rng(0xC0FFEE42u);
+		delay = tl_vis_rng.randI(5 * 2, 5 * 5);
 	}
 	else
 	{
@@ -366,6 +386,7 @@ BOOL CHOM::visible(vis_data& vis)
 BOOL CHOM::visible(sPoly& P)
 {
 	if (!bEnabled) return TRUE;
+	MT_SYNC();
 
 	// Find min/max points of xformed-box
 	Fvector2 min, max;
@@ -390,6 +411,7 @@ void CHOM::Enable()
 #ifdef DEBUG
 void CHOM::OnRender	()
 {
+#ifndef XRAY_NATIVE_R5
 	Raster.on_dbg_render();
 
 	if (psDeviceFlags.is(rsOcclusionDraw)){
@@ -431,6 +453,7 @@ void CHOM::OnRender	()
 			}
 		}
 	}
+#endif
 }
 void CHOM::stats()
 {

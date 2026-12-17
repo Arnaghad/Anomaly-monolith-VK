@@ -1,4 +1,4 @@
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "UIMpTradeWnd.h"
 #include "UIMpItemsStoreWnd.h"
 
@@ -11,7 +11,7 @@
 #include "../inventory_item.h"
 #include "../PhysicsShellHolder.h"
 #include "object_broker.h"
-#include <dinput.h>
+#include <xr_input_keys.h>
 
 #include "UICellCustomItems.h"
 
@@ -113,7 +113,7 @@ void CUIMpTradeWnd::UpdateMoneyIndicator()
 void CUIMpTradeWnd::SetMoneyChangeString(int diff)
 {
 	string128 buff;
-	xr_sprintf(buff, "%+d RU", diff);
+	xr_sprintf(buff, "%+d K", diff);
 	m_static_money_change->SetText(buff);
 	u32 clr = (diff > 0) ? m_text_color_money_positive : m_text_color_money_negative;
 	m_static_money_change->SetTextColor(clr);

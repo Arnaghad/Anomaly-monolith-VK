@@ -19,6 +19,9 @@ target_compile_definitions(xrNetServer PRIVATE XR_NETSERVER_EXPORTS)
 
 target_link_libraries(xrNetServer PUBLIC
     xrCore
-    ws2_32
-    ole32
+    $<$<PLATFORM_ID:Windows>:ws2_32>
+    $<$<PLATFORM_ID:Windows>:ole32>
 )
+if(NOT WIN32)
+    target_sources(xrNetServer PRIVATE NET_Loopback.cpp)
+endif()

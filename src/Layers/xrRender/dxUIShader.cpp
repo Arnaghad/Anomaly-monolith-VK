@@ -28,6 +28,7 @@ void dxUIShader::Copy(IUIShader& _in)
 
 void dxUIShader::create(LPCSTR sh, LPCSTR tex, bool no_cache)
 {
+    m_texture_name = tex;
     if (no_cache)
     {
         hShader.create(sh, tex);

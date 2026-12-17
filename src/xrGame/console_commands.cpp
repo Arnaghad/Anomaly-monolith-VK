@@ -1,12 +1,12 @@
 #include "pch_script.h"
-#include "../xrEngine/xr_ioconsole.h"
+#include "../xrEngine/XR_IOConsole.h"
 #include "../xrEngine/xr_ioc_cmd.h"
-#include "../xrEngine/customhud.h"
-#include "../xrEngine/fdemorecord.h"
-#include "../xrEngine/fdemoplay.h"
+#include "../xrEngine/CustomHUD.h"
+#include "../xrEngine/FDemoRecord.h"
+#include "../xrEngine/FDemoPlay.h"
 #include "xrMessages.h"
-#include "xrserver.h"
-#include "level.h"
+#include "xrServer.h"
+#include "Level.h"
 #include "script_debugger.h"
 #include "ai_debug.h"
 #include "alife_simulator.h"
@@ -14,22 +14,22 @@
 #include "game_cl_base.h"
 #include "game_cl_single.h"
 #include "game_sv_single.h"
-#include "hit.h"
+#include "Hit.h"
 #include "PHDestroyable.h"
-#include "actor.h"
+#include "Actor.h"
 #include "Actor_Flags.h"
-#include "customzone.h"
+#include "CustomZone.h"
 #include "script_engine.h"
 #include "script_engine_space.h"
 #include "script_process.h"
 #include "xrServer_Objects.h"
 #include "ui/UIMainIngameWnd.h"
 //#include "../xrphysics/PhysicsGamePars.h"
-#include "../xrphysics/iphworld.h"
+#include "../xrPhysics/IPHWorld.h"
 #include "string_table.h"
 #include "autosave_manager.h"
 #include "ai_space.h"
-#include "ai/monsters/BaseMonster/base_monster.h"
+#include "ai/monsters/basemonster/base_monster.h"
 #include "date_time.h"
 #include "mt_config.h"
 #include "ui/UIOptConCom.h"
@@ -50,9 +50,9 @@
 #include "inventory_upgrade_manager.h"
 
 #include "ai_debug_variables.h"
-#include "../xrphysics/console_vars.h"
+#include "../xrPhysics/console_vars.h"
 #include <sstream>
-#include "..\xrCore\LocatorAPI.h"
+#include "../xrCore/LocatorAPI.h"
 #ifdef DEBUG
 #	include "PHDebug.h"
 #	include "ui/UIDebugFonts.h"
@@ -61,7 +61,7 @@
 #endif // DEBUG
 
 
-#include "..\..\xrEngine\x_ray.h"
+#include "../../xrEngine/x_ray.h"
 
 #include "NewZoomFlag.h"
 float n_zoom_step_count = 3.0f;
@@ -405,7 +405,7 @@ static void full_memory_stats()
 	Msg("* [x-ray]: DLTX Cache: Files Cached: %zu, Sections Total %zu, Usage: %.2f MB", DLTX_files_cached, DLTX_section_count, (double)DLTX_total_bytes / 1024 / 1024);
 	
 	size_t lua_mem = lua_gc(ai().script_engine().lua(), LUA_GCCOUNT, 0);
-	Msg("* [Lua]: Memory usage: %u K", lua_mem);
+	Msg("* [Lua]: Memory usage: %zu K", lua_mem);
 
 #ifdef FS_DEBUG
 	Msg("* [x-ray]: file mapping: memory[%d K], count[%d]", g_file_mapped_memory / 1024, g_file_mapped_count);
@@ -2744,6 +2744,7 @@ void CCC_RegisterCommands()
 	// Physics
 	CMD1(CCC_PHFps, "ph_frequency");
 	CMD1(CCC_PHIterations, "ph_iterations");
+	CMD4(CCC_Integer, "ph_use_bullet", &ph_console::ph_use_bullet, 0, 1);
 
 #ifdef DEBUG
 	CMD1(CCC_PHGravity, "ph_gravity");
@@ -2775,6 +2776,11 @@ void CCC_RegisterCommands()
 		CMD1(CCC_PHGravity, "ph_gravity");
 		CMD3(CCC_Mask, "log_missing_ini", &FS.m_Flags, FS.flPrintLTX);
 		CMD4(CCC_Float, "g_end_modif", &g_end_modif, 0.f, 10.f);
+	}
+	else if (0 != strstr(Core.Params, "-parity-probe"))
+	{
+		CMD1(CCC_JumpToLevel, "jump_to_level");
+		CMD1(CCC_ScriptCommand, "run_string");
 	}
 #endif // MASTER_GOLD
 	//#endif // MASTER_GOLD

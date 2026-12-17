@@ -1,8 +1,8 @@
 #include "pch_script.h"
 #include "helicopter.h"
-#include "xrserver_objects_alife.h"
-#include "../xrphysics/PhysicsShell.h"
-#include "level.h"
+#include "xrServer_Objects_ALife.h"
+#include "../xrPhysics/PhysicsShell.h"
+#include "Level.h"
 #include "ai_sounds.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "../Include/xrRender/KinematicsAnimated.h"
@@ -29,6 +29,8 @@ CHelicopter::CHelicopter()
 }
 
 CHelicopter::~CHelicopter(){}
+
+CPhysicsShellHolder* CHelicopter::PPhysicsShellHolder() { return PhysicsShellHolder(); }
 
 void CHelicopter::setState(CHelicopter::EHeliState s)
 {

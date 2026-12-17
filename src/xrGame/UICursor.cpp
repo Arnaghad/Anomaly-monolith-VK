@@ -1,9 +1,10 @@
-#include "stdafx.h"
-#include "uicursor.h"
+#include "StdAfx.h"
+#include "UICursor.h"
 
 #include "ui/UIStatic.h"
 #include "ui/UIBtnHint.h"
 #include "xrEngine/IInputReceiver.h"
+#include "xrEngine/xr_input.h"
 
 #define C_DEFAULT	D3DCOLOR_XRGB(0xff,0xff,0xff)
 
@@ -11,6 +12,8 @@ CUICursor::CUICursor()
 	: m_static(NULL), m_b_use_win_cursor(false)
 {
 	bVisible = false;
+	if (pInput)
+		pInput->set_ui_cursor_visible(false);
 	vPrevPos.set(0.0f, 0.0f);
 	vPos.set(0.f, 0.f);
 	InitInternal();
@@ -21,9 +24,25 @@ CUICursor::CUICursor()
 //--------------------------------------------------------------------
 CUICursor::~CUICursor()
 {
+	if (pInput)
+		pInput->set_ui_cursor_visible(false);
 	xr_delete(m_static);
 	Device.seqRender.Remove(this);
 	Device.seqResolutionChanged.Remove(this);
+}
+
+void CUICursor::Show()
+{
+	bVisible = true;
+	if (pInput)
+		pInput->set_ui_cursor_visible(true);
+}
+
+void CUICursor::Hide()
+{
+	bVisible = false;
+	if (pInput)
+		pInput->set_ui_cursor_visible(false);
 }
 
 void CUICursor::OnScreenResolutionChanged()
@@ -46,9 +65,13 @@ void CUICursor::InitInternal()
 	m_static->SetWndSize(sz);
 	m_static->SetStretchTexture(true);
 
+#ifdef _WIN32
 	u32 screen_size_x = GetSystemMetrics(SM_CXSCREEN);
 	u32 screen_size_y = GetSystemMetrics(SM_CYSCREEN);
 	m_b_use_win_cursor = (screen_size_y >= Device.dwHeight && screen_size_x >= Device.dwWidth);
+#else
+	m_b_use_win_cursor = true;
+#endif
 }
 
 //--------------------------------------------------------------------
@@ -125,10 +148,17 @@ void CUICursor::UpdateCursorPosition(int _dx, int _dy)
 void CUICursor::SetUICursorPosition(Fvector2 pos)
 {
 	vPos = pos;
-	POINT p;
-	p.x = iFloor(vPos.x / (UI_BASE_WIDTH / (float)Device.clientWidth));
-	p.y = iFloor(vPos.y / (UI_BASE_HEIGHT / (float)Device.clientHeight));
+	int px = iFloor(vPos.x / (UI_BASE_WIDTH / (float)Device.clientWidth));
+	int py = iFloor(vPos.y / (UI_BASE_HEIGHT / (float)Device.clientHeight));
+	if (Device.m_sdl_window)
+	{
+		Device.WarpMouseInWindow(px, py);
+		return;
+	}
+#ifdef _WIN32
+	POINT p{ px, py };
 	if (m_b_use_win_cursor)
 		ClientToScreen(Device.m_hWnd, (LPPOINT)&p);
 	SetCursorPos(p.x, p.y);
+#endif
 }

@@ -910,7 +910,7 @@
     <ClInclude Include="pure.h" />
     <ClInclude Include="pure_relcase.h" />
     <ClInclude Include="Rain.h" />
-    <ClInclude Include="Render.h" />
+    <ClInclude Include="IRender.h" />
     <ClInclude Include="resource.h" />
     <ClInclude Include="ShadersExternalData.h" />
     <ClInclude Include="shader_bus.h" />
@@ -1022,7 +1022,7 @@
     <ClCompile Include="pure.cpp" />
     <ClCompile Include="pure_relcase.cpp" />
     <ClCompile Include="Rain.cpp" />
-    <ClCompile Include="Render.cpp" />
+    <ClCompile Include="IRender.cpp" />
     <ClCompile Include="shader_bus.cpp" />
     <ClCompile Include="SkeletonMotions.cpp" />
     <ClCompile Include="StatGraph.cpp" />

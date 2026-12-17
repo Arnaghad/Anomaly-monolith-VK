@@ -1,6 +1,7 @@
 #include "stdafx.h"
-#include "../../xrEngine/igame_persistent.h"
-#include "../../xrEngine/environment.h"
+#include "../../xrEngine/IGame_Persistent.h"
+#include "../../xrEngine/Environment.h"
+#include "../../xrEngine/xr_object.h"
 
 #include "../xrRender/dxEnvironmentRender.h"
 
@@ -205,6 +206,21 @@ void CRenderTarget::phase_combine()
 		envclr.x *= 2 * ps_r2_sun_lumscale_hemi;
 		envclr.y *= 2 * ps_r2_sun_lumscale_hemi;
 		envclr.z *= 2 * ps_r2_sun_lumscale_hemi;
+
+		// HUD geometry follows the camera. Its ambient light uses the view entity's
+		// smoothed hemisphere visibility so the world cubemap cannot cut across the hands.
+		CObject* view_entity = hud_light_layers && g_pGameLevel ? g_pGameLevel->CurrentViewEntity() : nullptr;
+		auto* light_track = view_entity ? view_entity->ROS() : nullptr;
+		Fvector4 hud_ambient = ambclr;
+		const Fvector4 hud_env_color = {0.f, 0.f, 0.f, envclr.w};
+		if (light_track)
+		{
+			const float hemi = 2.f * ps_r2_sun_lumscale_hemi * clampr(light_track->get_luminocity_hemi(), 0.f, 1.f);
+			hud_ambient.x += envdesc.hemi_color.x * hemi;
+			hud_ambient.y += envdesc.hemi_color.y * hemi;
+			hud_ambient.z += envdesc.hemi_color.z * hemi;
+		}
+
 		Fvector4 sunclr, sundir;
 
 		float fSSAONoise = 2.0f;
@@ -284,28 +300,30 @@ void CRenderTarget::phase_combine()
 		RCache.set_Geometry(g_combine);
 
 		RCache.set_c("m_v2w", Device.mInvView);
-		RCache.set_c("L_ambient", ambclr);
-
 		RCache.set_c("Ldynamic_color", sunclr);
 		RCache.set_c("Ldynamic_dir", sundir);
 
-		RCache.set_c("env_color", envclr);
 		RCache.set_c("fog_color", fogclr);
 
 		RCache.set_c("ssao_noise_tile_factor", fSSAONoise);
 		RCache.set_c("ssao_kernel_size", fSSAOKernelSize);
 
-		if (!RImplementation.o.dx10_msaa)
+		const auto draw_combine = [&](u32 layer)
+		{
+			const bool use_hud_ambient = layer && light_track;
+			RCache.set_c("L_ambient", use_hud_ambient ? hud_ambient : ambclr);
+			RCache.set_c("env_color", use_hud_ambient ? hud_env_color : envclr);
 			RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
+		};
+		if (!RImplementation.o.dx10_msaa)
+			draw_gbuffer_layers(0x01, 0x01, draw_combine);
 		else
 		{
-			RCache.set_Stencil(TRUE, D3DCMP_EQUAL, 0x01, 0x81, 0);
-			RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
+			draw_gbuffer_layers(0x01, 0x81, draw_combine);
 			if (RImplementation.o.dx10_msaa_opt)
 			{
 				RCache.set_Element(s_combine_msaa[0]->E[0]);
-				RCache.set_Stencil(TRUE, D3DCMP_EQUAL, 0x81, 0x81, 0);
-				RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
+				draw_gbuffer_layers(0x81, 0x81, draw_combine);
 			}
 			else
 			{
@@ -313,12 +331,16 @@ void CRenderTarget::phase_combine()
 				{
 					RCache.set_Element(s_combine_msaa[i]->E[0]);
 					StateManager.SetSampleMask(u32(1) << i);
-					RCache.set_Stencil(TRUE, D3DCMP_EQUAL, 0x81, 0x81, 0);
-					RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
+					draw_gbuffer_layers(0x81, 0x81, draw_combine);
 				}
 				StateManager.SetSampleMask(0xffffffff);
 			}
-			RCache.set_Stencil(FALSE, D3DCMP_EQUAL, 0x01, 0xff, 0);
+		}
+		RCache.set_Stencil(FALSE, D3DCMP_EQUAL, 0x01, 0xff, 0);
+		if (light_track)
+		{
+			RCache.set_c("L_ambient", ambclr);
+			RCache.set_c("env_color", envclr);
 		}
 	}
 

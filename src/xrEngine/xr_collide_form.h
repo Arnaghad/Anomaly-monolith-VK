@@ -1,7 +1,8 @@
 #ifndef __XR_COLLIDE_FORM_H__
 #define __XR_COLLIDE_FORM_H__
 
-#include "../xrcdb/xr_collide_defs.h"
+#include "../xrCDB/xr_collide_defs.h"
+#include "../Include/xrRender/Kinematics.h"
 
 // refs
 class CObject;
@@ -158,7 +159,7 @@ public:
 
 	DEFINE_VECTOR(SElement, ElementVec, ElementVecIt);
 protected:
-	u64 vis_mask;
+	BoneVisMask128 vis_mask;
 	ElementVec elements;
 
 	u32 dwFrame; // The model itself

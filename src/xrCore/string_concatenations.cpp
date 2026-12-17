@@ -58,6 +58,7 @@ namespace xray
 				}
 			} // namespace strconcat_error
 
+#ifdef _MSC_VER
 			int stack_overflow_exception_filter(int exception_code)
 			{
 				if (exception_code == EXCEPTION_STACK_OVERFLOW)
@@ -71,6 +72,7 @@ namespace xray
 				else
 					return EXCEPTION_CONTINUE_SEARCH;
 			}
+#endif
 
 			void check_stack_overflow(u32 stack_increment)
 			{

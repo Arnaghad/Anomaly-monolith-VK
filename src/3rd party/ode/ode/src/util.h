@@ -39,6 +39,7 @@ void dxProcessIslands (dxWorld *world, dReal stepsize, dstepper_fn_t stepper);
 
 inline bool		dValid	(const float x)
 {
+#ifdef _WIN32
 	// check for: Signaling NaN, Quiet NaN, Negative infinity ( –INF), Positive infinity (+INF), Negative denormalized, Positive denormalized
 	int			cls			= _fpclass		(double(x));
 	if (cls&(_FPCLASS_SNAN+_FPCLASS_QNAN+_FPCLASS_NINF+_FPCLASS_PINF+_FPCLASS_ND+_FPCLASS_PD))	
@@ -51,5 +52,8 @@ inline bool		dValid	(const float x)
 	_FPCLASS_PN Positive normalized non-zero 
 	*/
 	return		true;
+#else
+	return std::isfinite(x) && std::fpclassify(double(x)) != FP_SUBNORMAL;
+#endif
 }
 #endif

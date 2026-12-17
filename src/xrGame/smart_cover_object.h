@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "gameobject.h"
+#include "GameObject.h"
 
 #include "script_export_space.h"
 
@@ -29,6 +29,7 @@ namespace smart_cover
 		float m_exit_min_enemy_distance;
 
 	public:
+		virtual ~object();
 		virtual bool feel_touch_on_contact(CObject*) { return FALSE; }
 		virtual bool use(CGameObject* who_use) { return false; }
 		virtual BOOL net_Spawn(CSE_Abstract* DC);

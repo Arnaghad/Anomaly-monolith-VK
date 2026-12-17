@@ -48,9 +48,7 @@ public:
 	{
 	};
 
-	virtual ~CUIMPPlayerName()
-	{
-	};
+	virtual ~CUIMPPlayerName();
 
 	//	virtual	void	SetText			(LPCSTR str) {}
 

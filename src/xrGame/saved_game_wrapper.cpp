@@ -6,7 +6,7 @@
 //	Description : saved game wrapper class
 ////////////////////////////////////////////////////////////////////////////
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "saved_game_wrapper.h"
 #include "alife_time_manager.h"
 #include "alife_object_registry.h"
@@ -41,7 +41,8 @@ bool CSavedGameWrapper::valid_saved_game(IReader& stream)
 	if (stream.r_u32() != u32(-1))
 		return (false);
 
-	if (stream.r_u32() < ALIFE_VERSION)
+	const u32 version = stream.r_u32();
+	if (version < ALIFE_VERSION_MIN_COMPAT || version > ALIFE_VERSION)
 		return (false);
 
 	return (true);

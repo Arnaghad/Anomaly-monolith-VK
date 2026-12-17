@@ -8,7 +8,7 @@
 #include "FHierrarhyVisual.h"
 #include "../../xrEngine/Fmesh.h"
 #ifndef _EDITOR
-#include "../../xrEngine/render.h"
+#include "../../xrEngine/IRender.h"
 #else
 #include "../../Include/xrAPI/xrAPI.h"
 #endif
@@ -17,7 +17,7 @@
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
-FHierrarhyVisual::FHierrarhyVisual() : dxRender_Visual()
+FHierrarhyVisual::FHierrarhyVisual() : iRender_Visual()
 {
 	bDontDelete = FALSE;
 }
@@ -37,13 +37,13 @@ void FHierrarhyVisual::Release()
 	if (!bDontDelete)
 	{
 		for (u32 i = 0; i < children.size(); i++)
-			((dxRender_Visual*)children[i])->Release();
+			((iRender_Visual*)children[i])->Release();
 	}
 }
 
 void FHierrarhyVisual::Load(const char* N, IReader* data, u32 dwFlags)
 {
-	dxRender_Visual::Load(N, data, dwFlags);
+	iRender_Visual::Load(N, data, dwFlags);
 	if (data->find_chunk(OGF_CHILDREN_L))
 	{
 		// From Link
@@ -56,7 +56,7 @@ void FHierrarhyVisual::Load(const char* N, IReader* data, u32 dwFlags)
 #else
 			u32 ID = data->r_u32();
 			children[i] = ::Render->getVisual(ID);
-			((dxRender_Visual*)children[i])->setID(i + 1);
+			((iRender_Visual*)children[i])->setID(i + 1);
 #endif
 		}
 		bDontDelete = TRUE;
@@ -77,7 +77,7 @@ void FHierrarhyVisual::Load(const char* N, IReader* data, u32 dwFlags)
 					if (strext(short_name)) *strext(short_name) = 0;
 					strconcat(sizeof(name_load), name_load, short_name, ":", itoa(count, num, 10));
 					children.push_back(::Render->model_CreateChild(name_load, O));
-					((dxRender_Visual*)children.back())->setID(count);
+					((iRender_Visual*)children.back())->setID(count);
 					O->close();
 					O = OBJ->open_chunk(count);
 				}
@@ -95,7 +95,7 @@ void FHierrarhyVisual::Load(const char* N, IReader* data, u32 dwFlags)
 //--DSR-- HeatVision_start
 void FHierrarhyVisual::MarkAsHot(bool is_hot) 
 {
-	dxRender_Visual::MarkAsHot(is_hot);
+	iRender_Visual::MarkAsHot(is_hot);
 	for (u32 i = 0; i < children.size(); i++)
 		children[i]->MarkAsHot(is_hot);
 	for (u32 i = 0; i < children_invisible.size(); i++)
@@ -103,9 +103,9 @@ void FHierrarhyVisual::MarkAsHot(bool is_hot)
 }
 //--DSR-- HeatVision_end
 
-void FHierrarhyVisual::Copy(dxRender_Visual* pSrc)
+void FHierrarhyVisual::Copy(iRender_Visual* pSrc)
 {
-	dxRender_Visual::Copy(pSrc);
+	iRender_Visual::Copy(pSrc);
 
 	FHierrarhyVisual* pFrom = (FHierrarhyVisual *)pSrc;
 

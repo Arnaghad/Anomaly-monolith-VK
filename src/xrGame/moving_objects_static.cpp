@@ -6,12 +6,15 @@
 //	Description : moving objects with static objects, i.e stable dynamic objects  
 ////////////////////////////////////////////////////////////////////////////
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "moving_objects.h"
 #include "ai_space.h"
 #include "level_graph.h"
 #include "moving_object.h"
 #include "moving_objects_impl.h"
+#include "ai/stalker/ai_stalker.h"
+#include "stalker_movement_manager_smart_cover.h"
+#include "../Include/xrRender/Kinematics.h"
 
 bool moving_objects::collided_static(const Fvector& position, const float& radius)
 {
@@ -32,6 +35,8 @@ bool moving_objects::collided_static(moving_object* object, const Fvector& dest_
 	float linear_velocity = dest_position.distance_to(object->position()) / time_to_check;
 	float distance_to_check = time_to_check * linear_velocity;
 	u32 step_count = iFloor(distance_to_check / step_to_check + .5f);
+	if (distance_to_check > EPS_L && step_count < 2)
+		step_count = 2;
 	for (u32 i = 0; i < step_count; ++i)
 	{
 		if (!i)
@@ -84,6 +89,8 @@ void moving_objects::fill_all_static(moving_object* object, const Fvector& dest_
 	float linear_velocity = dest_position.distance_to(object->position()) / time_to_check;
 	float distance_to_check = time_to_check * linear_velocity;
 	u32 step_count = iFloor(distance_to_check / step_to_check + .5f);
+	if (distance_to_check > EPS_L && step_count < 2)
+		step_count = 2;
 	for (u32 i = 0; i < step_count; ++i)
 	{
 		if (!i)
@@ -121,7 +128,23 @@ public:
 		const CGameObject* game_object = smart_cast<const CGameObject*>(object);
 		VERIFY(game_object);
 		if (!game_object->is_ai_obstacle())
+		{
+			// Allow navigating NPCs to reroute around genuinely stationed living stalkers
+			// (e.g. guards on post / campfire sitters) without misclassifying moving stalkers
+			// that momentarily pause to turn or open a door.
+			const CAI_Stalker* other_stalker = smart_cast<const CAI_Stalker*>(game_object);
+			if (other_stalker && other_stalker->g_Alive())
+			{
+				const stalker_movement_manager_smart_cover& other_mov = other_stalker->movement();
+				const bool other_stationary =
+					!other_mov.enabled() ||
+					other_mov.target_movement_type() == MonsterSpace::eMovementTypeStand ||
+					other_mov.path_completed();
+				if (other_stationary)
+					return (false);
+			}
 			return (true);
+		}
 
 		return (false);
 	}

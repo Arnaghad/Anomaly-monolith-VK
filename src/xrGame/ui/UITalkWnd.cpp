@@ -1,14 +1,14 @@
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "UITalkWnd.h"
 
 #include "UITalkDialogWnd.h"
 
-#include "../actor.h"
+#include "../Actor.h"
 #include "../trade.h"
 #include "../UIGameSP.h"
 #include "../PDA.h"
 #include "../../xrServerEntities/character_info.h"
-#include "../level.h"
+#include "../Level.h"
 
 #include "../PhraseDialog.h"
 #include "../PhraseDialogManager.h"
@@ -16,7 +16,7 @@
 #include "../game_cl_base.h"
 #include "../string_table.h"
 #include "../xr_level_controller.h"
-#include "../../xrEngine/cameraBase.h"
+#include "../../xrEngine/CameraBase.h"
 #include "UIXmlInit.h"
 #include "UI3tButton.h"
 
@@ -408,8 +408,10 @@ void CUITalkWnd::PlaySnd(LPCSTR text)
 	}
 
 	strncpy_s(fn, sizeof(fn), path, xr_strlen(path));
-	strncat_s(fn, sizeof(fn), text, text_len);
-	strncat_s(fn, sizeof(fn), ext, xr_strlen(ext));
+	std::size_t off = xr_strlen(fn);
+	strncpy_s(fn + off, sizeof(fn) - off, text, text_len);
+	off = xr_strlen(fn);
+	strncpy_s(fn + off, sizeof(fn) - off, ext, xr_strlen(ext));
 
 	//	strconcat( sizeof(fn), fn, "characters_voice\\dialogs\\", text2, ".ogg" );
 

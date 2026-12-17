@@ -24,6 +24,11 @@
 
 dxRenderFactory RenderFactoryImpl;
 
+IRenderFactory* xrRender_DefaultFactory()
+{
+	return &RenderFactoryImpl;
+}
+
 //# include "dx##Class.h" \
 
 #define RENDER_FACTORY_IMPLEMENT(Class) \

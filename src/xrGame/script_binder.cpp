@@ -10,11 +10,12 @@
 #include "ai_space.h"
 #include "script_engine.h"
 #include "script_binder.h"
+#include "r5_stk_probe.h"
 #include "xrServer_Objects_ALife.h"
 #include "script_binder_object.h"
 #include "script_game_object.h"
-#include "gameobject.h"
-#include "level.h"
+#include "GameObject.h"
+#include "Level.h"
 
 // comment next string when commiting
 //#define DBG_DISABLE_SCRIPTS
@@ -200,6 +201,7 @@ void CScriptBinder::set_object(CScriptBinderObject* object)
 
 void CScriptBinder::shedule_Update(u32 time_delta)
 {
+	r5_probe::StkPhase _r5p(r5_probe::slot_binder);
 	if (m_object)
 	{
 		try

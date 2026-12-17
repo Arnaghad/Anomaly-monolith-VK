@@ -99,49 +99,15 @@ typedef struct tagcomplex {
 
 #if !defined(WIN32) && !defined(_WIN32_WCE)
 
-#include <stdlib.h>
-#include <string.h>
-#include <ctype.h>
+#include "xrCore/pal/win32_compat.h"
 
-typedef unsigned char  BYTE;
-typedef unsigned short WORD;
-typedef unsigned long  DWORD;
-typedef unsigned int   UINT;
+typedef DWORD COLORREF;
+typedef const char* LPCTSTR;
 
-typedef DWORD          COLORREF;
-typedef unsigned int   HANDLE;
-typedef void*          HRGN;
-
-#ifndef BOOL
-#define	BOOL bool
-#endif
-
-#ifndef TRUE
-#define	TRUE true
-#endif
-
-#ifndef FALSE
-#define	FALSE false
-#endif
-
-#ifndef TCHAR
 #define TCHAR char
-#define _T
-#endif
-
-typedef struct tagRECT
-{
-	long    left;
-	long    top;
-	long    right;
-	long    bottom;
-} RECT;
-
-typedef struct tagPOINT
-{
-	long  x;
-	long  y;
-} POINT;
+#define _T(text) text
+#define _tfopen fopen
+#define _tcsnicmp strncasecmp
 
 typedef struct tagRGBQUAD {
 	BYTE    rgbBlue;
@@ -150,18 +116,18 @@ typedef struct tagRGBQUAD {
 	BYTE    rgbReserved;
 } RGBQUAD;
 
-#pragma pack(1)
+#pragma pack(push, 1)
 
 typedef struct tagBITMAPINFOHEADER{
 	DWORD      biSize;
-	long       biWidth;
-	long       biHeight;
+	int32_t    biWidth;
+	int32_t    biHeight;
 	WORD       biPlanes;
 	WORD       biBitCount;
 	DWORD      biCompression;
 	DWORD      biSizeImage;
-	long       biXPelsPerMeter;
-	long       biYPelsPerMeter;
+	int32_t    biXPelsPerMeter;
+	int32_t    biYPelsPerMeter;
 	DWORD      biClrUsed;
 	DWORD      biClrImportant;
 } BITMAPINFOHEADER;
@@ -188,7 +154,7 @@ typedef struct tagRGBTRIPLE {
 	BYTE    rgbtRed;
 } RGBTRIPLE;
 
-#pragma pack()
+#pragma pack(pop)
 
 #define BI_RGB        0L
 #define BI_RLE8       1L

@@ -1,6 +1,6 @@
 #include "stdafx.h"
-#include "../../xrEngine/igame_persistent.h"
-#include "../../xrEngine/environment.h"
+#include "../../xrEngine/IGame_Persistent.h"
+#include "../../xrEngine/Environment.h"
 
 //////////////////////////////////////////////////////////////////////////
 // tables to calculate view-frustum bounds in world space
@@ -96,14 +96,14 @@ void CRenderTarget::accum_direct(u32 sub_phase)
 		//RCache.set_ColorWriteEnable	(FALSE		);
 		if (! RImplementation.o.dx10_msaa)
 		{
-			RCache.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, 0x01, 0xff, D3DSTENCILOP_KEEP,
+			RCache.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, 0x01, StencilLightMask, D3DSTENCILOP_KEEP,
 			                   D3DSTENCILOP_REPLACE, D3DSTENCILOP_KEEP);
 			RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
 		}
 		else
 		{
 			// per pixel rendering // checked Holger
-			RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID, 0x81, 0x7f, D3DSTENCILOP_KEEP, D3DSTENCILOP_REPLACE,
+			RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID, 0x81, StencilLightMask, D3DSTENCILOP_KEEP, D3DSTENCILOP_REPLACE,
 			                   D3DSTENCILOP_KEEP);
 			RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
 
@@ -112,7 +112,7 @@ void CRenderTarget::accum_direct(u32 sub_phase)
 			{
 				RCache.set_Element(s_accum_mask_msaa[0]->E[SE_MASK_DIRECT]); // masker
 				RCache.set_CullMode(CULL_NONE);
-				RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | 0x80, 0x81, 0x7f, D3DSTENCILOP_KEEP,
+				RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | 0x80, 0x81, StencilLightMask, D3DSTENCILOP_KEEP,
 				                   D3DSTENCILOP_REPLACE, D3DSTENCILOP_KEEP);
 				RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
 			}
@@ -122,14 +122,14 @@ void CRenderTarget::accum_direct(u32 sub_phase)
 				{
 					RCache.set_Element(s_accum_mask_msaa[i]->E[SE_MASK_DIRECT]); // masker
 					RCache.set_CullMode(CULL_NONE);
-					RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | 0x80, 0x81, 0x7f, D3DSTENCILOP_KEEP,
+					RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | 0x80, 0x81, StencilLightMask, D3DSTENCILOP_KEEP,
 					                   D3DSTENCILOP_REPLACE, D3DSTENCILOP_KEEP);
 					StateManager.SetSampleMask(u32(1) << i);
 					RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
 				}
 				StateManager.SetSampleMask(0xffffffff);
 			}
-			RCache.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, 0x01, 0xff, D3DSTENCILOP_KEEP,
+			RCache.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, 0x01, StencilLightMask, D3DSTENCILOP_KEEP,
 			                   D3DSTENCILOP_REPLACE, D3DSTENCILOP_KEEP);
 		}
 	}
@@ -289,38 +289,35 @@ void CRenderTarget::accum_direct(u32 sub_phase)
 		//		}
 
 		// setup stencil
-		if (! RImplementation.o.dx10_msaa)
+		const auto draw_sun = [&](u32)
 		{
-			RCache.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, 0xff, 0x00);
 			RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
-		}
-		else
+		};
+
+		draw_gbuffer_layers(dwLightMarkerID, StencilLightAndEdgeMask, draw_sun);
+
+		if (RImplementation.o.dx10_msaa)
 		{
-			// per pixel
-			RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID, 0xff, 0x00);
-			RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
 
 			// per sample
 			if (RImplementation.o.dx10_msaa_opt)
 			{
 				RCache.set_Element(s_accum_direct_msaa[0]->E[uiElementIndex]);
-				RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | 0x80, 0xff, 0x00);
 				RCache.set_CullMode(CULL_NONE);
-				RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
+				draw_gbuffer_layers(dwLightMarkerID | 0x80, StencilLightAndEdgeMask, draw_sun);
 			}
 			else
 			{
 				for (u32 i = 0; i < RImplementation.o.dx10_msaa_samples; ++i)
 				{
 					RCache.set_Element(s_accum_direct_msaa[i]->E[uiElementIndex]);
-					RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | 0x80, 0xff, 0x00);
 					RCache.set_CullMode(CULL_NONE);
 					StateManager.SetSampleMask(u32(1) << i);
-					RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
+					draw_gbuffer_layers(dwLightMarkerID | 0x80, StencilLightAndEdgeMask, draw_sun);
 				}
 				StateManager.SetSampleMask(0xffffffff);
 			}
-			RCache.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, 0xff, 0x00);
+			RCache.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, StencilLightAndEdgeMask, 0x00);
 		}
 
 		// Fetch4 : disable
@@ -409,14 +406,14 @@ void CRenderTarget::accum_direct_cascade(u32 sub_phase, Fmatrix& xform, Fmatrix&
 		//RCache.set_ColorWriteEnable	(FALSE		);
 		if (! RImplementation.o.dx10_msaa)
 		{
-			RCache.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, 0x01, 0xff, D3DSTENCILOP_KEEP,
+			RCache.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, 0x01, StencilLightMask, D3DSTENCILOP_KEEP,
 			                   D3DSTENCILOP_REPLACE, D3DSTENCILOP_KEEP);
 			RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
 		}
 		else
 		{
 			// per pixel rendering // checked Holger
-			RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID, 0x81, 0x7f, D3DSTENCILOP_KEEP, D3DSTENCILOP_REPLACE,
+			RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID, 0x81, StencilLightMask, D3DSTENCILOP_KEEP, D3DSTENCILOP_REPLACE,
 			                   D3DSTENCILOP_KEEP);
 			RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
 
@@ -425,7 +422,7 @@ void CRenderTarget::accum_direct_cascade(u32 sub_phase, Fmatrix& xform, Fmatrix&
 			{
 				RCache.set_Element(s_accum_mask_msaa[0]->E[SE_MASK_DIRECT]); // masker
 				RCache.set_CullMode(CULL_NONE);
-				RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | 0x80, 0x81, 0x7f, D3DSTENCILOP_KEEP,
+				RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | 0x80, 0x81, StencilLightMask, D3DSTENCILOP_KEEP,
 				                   D3DSTENCILOP_REPLACE, D3DSTENCILOP_KEEP);
 				RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
 			}
@@ -435,14 +432,14 @@ void CRenderTarget::accum_direct_cascade(u32 sub_phase, Fmatrix& xform, Fmatrix&
 				{
 					RCache.set_Element(s_accum_mask_msaa[i]->E[SE_MASK_DIRECT]); // masker
 					RCache.set_CullMode(CULL_NONE);
-					RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | 0x80, 0x81, 0x7f, D3DSTENCILOP_KEEP,
+					RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | 0x80, 0x81, StencilLightMask, D3DSTENCILOP_KEEP,
 					                   D3DSTENCILOP_REPLACE, D3DSTENCILOP_KEEP);
 					StateManager.SetSampleMask(u32(1) << i);
 					RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
 				}
 				StateManager.SetSampleMask(0xffffffff);
 			}
-			RCache.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, 0x01, 0xff, D3DSTENCILOP_KEEP,
+			RCache.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, 0x01, StencilLightMask, D3DSTENCILOP_KEEP,
 			                   D3DSTENCILOP_REPLACE, D3DSTENCILOP_KEEP);
 		}
 	}
@@ -649,7 +646,7 @@ void CRenderTarget::accum_direct_cascade(u32 sub_phase, Fmatrix& xform, Fmatrix&
 			RCache.set_ZFunc(D3DCMP_LESS);
 
 
-		u32 st_mask = 0xFE;
+		u32 st_mask = StencilLightMask & ~1u;
 		_D3DSTENCILOP st_pass = D3DSTENCILOP_ZERO;
 
 		if (sub_phase == SE_SUN_FAR)
@@ -659,20 +656,15 @@ void CRenderTarget::accum_direct_cascade(u32 sub_phase, Fmatrix& xform, Fmatrix&
 		}
 
 		// setup stencil
-		if (! RImplementation.o.dx10_msaa)
+		const auto draw_sun = [&](u32)
 		{
-			//RCache.set_Stencil	(TRUE,D3DCMP_LESSEQUAL,dwLightMarkerID,0xff,0x00);
-			RCache.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, 0xff, st_mask, D3DSTENCILOP_KEEP, st_pass,
-			                   D3DSTENCILOP_KEEP);
 			RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 8, 0, 16);
-		}
-		else
+		};
+
+		draw_gbuffer_layers(dwLightMarkerID, StencilLightAndEdgeMask, draw_sun, st_mask, st_pass);
+
+		if (RImplementation.o.dx10_msaa)
 		{
-			// per pixel
-			//RCache.set_Stencil	(TRUE,D3DCMP_EQUAL,dwLightMarkerID,0xff,0x00);
-			RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID, 0xff, st_mask, D3DSTENCILOP_KEEP, st_pass,
-			                   D3DSTENCILOP_KEEP);
-			RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 8, 0, 16);
 
 			// per sample
 			if (RImplementation.o.dx10_msaa_opt)
@@ -687,10 +679,8 @@ void CRenderTarget::accum_direct_cascade(u32 sub_phase, Fmatrix& xform, Fmatrix&
 					RCache.set_ZFunc(D3DCMP_LESS);
 
 
-				RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | 0x80, 0xff, st_mask, D3DSTENCILOP_KEEP,
-				                   st_pass, D3DSTENCILOP_KEEP);
 				RCache.set_CullMode(CULL_NONE);
-				RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 8, 0, 16);
+				draw_gbuffer_layers(dwLightMarkerID | 0x80, StencilLightAndEdgeMask, draw_sun, st_mask, st_pass);
 			}
 			else
 			{
@@ -705,15 +695,13 @@ void CRenderTarget::accum_direct_cascade(u32 sub_phase, Fmatrix& xform, Fmatrix&
 					else
 						RCache.set_ZFunc(D3DCMP_LESS);
 
-					RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | 0x80, 0xff, st_mask, D3DSTENCILOP_KEEP,
-					                   st_pass, D3DSTENCILOP_KEEP);
 					RCache.set_CullMode(CULL_NONE);
 					StateManager.SetSampleMask(u32(1) << i);
-					RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 8, 0, 16);
+					draw_gbuffer_layers(dwLightMarkerID | 0x80, StencilLightAndEdgeMask, draw_sun, st_mask, st_pass);
 				}
 				StateManager.SetSampleMask(0xffffffff);
 			}
-			RCache.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, 0xff, 0x00);
+			RCache.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, StencilLightAndEdgeMask, 0x00);
 		}
 
 		// Fetch4 : disable
@@ -778,20 +766,20 @@ void CRenderTarget::accum_direct_blend()
 		RCache.set_Element(s_accum_mask->E[SE_MASK_ACCUM_2D]);
 		if (! RImplementation.o.dx10_msaa)
 		{
-			RCache.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, 0xff, 0x00);
+			RCache.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, StencilLightAndEdgeMask, 0x00);
 			RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
 		}
 		else
 		{
 			// per pixel
-			RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID, 0xff, 0x00);
+			RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID, StencilLightAndEdgeMask, 0x00);
 			RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
 
 			// per sample
 			if (RImplementation.o.dx10_msaa_opt)
 			{
 				RCache.set_Element(s_accum_mask_msaa[0]->E[SE_MASK_ACCUM_2D]);
-				RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | 0x80, 0xff, 0x00);
+				RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | 0x80, StencilLightAndEdgeMask, 0x00);
 				RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
 			}
 			else // checked Holger
@@ -799,13 +787,13 @@ void CRenderTarget::accum_direct_blend()
 				for (u32 i = 0; i < RImplementation.o.dx10_msaa_samples; ++i)
 				{
 					RCache.set_Element(s_accum_mask_msaa[i]->E[SE_MASK_ACCUM_2D]);
-					RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | 0x80, 0xff, 0x00);
+					RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | 0x80, StencilLightAndEdgeMask, 0x00);
 					StateManager.SetSampleMask(u32(1) << i);
 					RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
 				}
 				StateManager.SetSampleMask(0xffffffff);
 			}
-			RCache.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, 0xff, 0x00);
+			RCache.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, StencilLightAndEdgeMask, 0x00);
 		}
 	}
 	//dwLightMarkerID				+= 2;
@@ -882,14 +870,14 @@ void CRenderTarget::accum_direct_f(u32 sub_phase)
 		//RCache.set_ColorWriteEnable	(FALSE		);
 		if (! RImplementation.o.dx10_msaa)
 		{
-			RCache.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, 0x01, 0xff, D3DSTENCILOP_KEEP,
+			RCache.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, 0x01, StencilLightMask, D3DSTENCILOP_KEEP,
 			                   D3DSTENCILOP_REPLACE, D3DSTENCILOP_KEEP);
 			RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
 		}
 		else
 		{
 			// per pixel
-			RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID, 0x81, 0x7f, D3DSTENCILOP_KEEP, D3DSTENCILOP_REPLACE,
+			RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID, 0x81, StencilLightMask, D3DSTENCILOP_KEEP, D3DSTENCILOP_REPLACE,
 			                   D3DSTENCILOP_KEEP);
 			RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
 
@@ -897,7 +885,7 @@ void CRenderTarget::accum_direct_f(u32 sub_phase)
 			if (RImplementation.o.dx10_msaa_opt)
 			{
 				RCache.set_Element(s_accum_mask_msaa[0]->E[SE_MASK_DIRECT]); // masker
-				RCache.set_Stencil(TRUE, D3DCMP_LESS, dwLightMarkerID, 0x81, 0x7f, D3DSTENCILOP_KEEP,
+				RCache.set_Stencil(TRUE, D3DCMP_LESS, dwLightMarkerID, 0x81, StencilLightMask, D3DSTENCILOP_KEEP,
 				                   D3DSTENCILOP_REPLACE, D3DSTENCILOP_KEEP);
 				RCache.set_CullMode(CULL_NONE);
 				RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
@@ -907,7 +895,7 @@ void CRenderTarget::accum_direct_f(u32 sub_phase)
 				for (u32 i = 0; i < RImplementation.o.dx10_msaa_samples; ++i)
 				{
 					RCache.set_Element(s_accum_mask_msaa[i]->E[SE_MASK_DIRECT]); // masker
-					RCache.set_Stencil(TRUE, D3DCMP_LESS, dwLightMarkerID, 0x81, 0x7f, D3DSTENCILOP_KEEP,
+					RCache.set_Stencil(TRUE, D3DCMP_LESS, dwLightMarkerID, 0x81, StencilLightMask, D3DSTENCILOP_KEEP,
 					                   D3DSTENCILOP_REPLACE, D3DSTENCILOP_KEEP);
 					RCache.set_CullMode(CULL_NONE);
 					StateManager.SetSampleMask(u32(1) << i);
@@ -915,7 +903,7 @@ void CRenderTarget::accum_direct_f(u32 sub_phase)
 				}
 				StateManager.SetSampleMask(0xffffffff);
 			}
-			RCache.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, 0x01, 0xff, D3DSTENCILOP_KEEP,
+			RCache.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, 0x01, StencilLightMask, D3DSTENCILOP_KEEP,
 			                   D3DSTENCILOP_REPLACE, D3DSTENCILOP_KEEP);
 		}
 	}
@@ -1003,25 +991,22 @@ void CRenderTarget::accum_direct_f(u32 sub_phase)
 		RCache.set_c("Ldynamic_color", L_clr.x, L_clr.y, L_clr.z, L_spec);
 		RCache.set_c("m_shadow", m_shadow);
 
-		if (! RImplementation.o.dx10_msaa)
+		const auto draw_sun = [&](u32)
 		{
-			// setup stencil
-			RCache.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, 0xff, 0x00);
 			RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
-		}
-		else
+		};
+
+		draw_gbuffer_layers(dwLightMarkerID, StencilLightAndEdgeMask, draw_sun);
+
+		if (RImplementation.o.dx10_msaa)
 		{
-			// per pixel
-			RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID, 0xff, 0x00);
-			RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
 
 			// per sample // checked Holger
 			if (RImplementation.o.dx10_msaa_opt)
 			{
 				RCache.set_Element(s_accum_direct_msaa[0]->E[sub_phase]);
 				RCache.set_CullMode(CULL_NONE);
-				RCache.set_Stencil(TRUE, D3DCMP_LESS, dwLightMarkerID | 0x80, 0xff, 0x00);
-				RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
+				draw_gbuffer_layers(dwLightMarkerID | 0x80, StencilLightAndEdgeMask, draw_sun);
 			}
 			else
 			{
@@ -1029,13 +1014,12 @@ void CRenderTarget::accum_direct_f(u32 sub_phase)
 				{
 					RCache.set_Element(s_accum_direct_msaa[i]->E[sub_phase]);
 					RCache.set_CullMode(CULL_NONE);
-					RCache.set_Stencil(TRUE, D3DCMP_LESS, dwLightMarkerID | 0x80, 0xff, 0x00);
 					StateManager.SetSampleMask(u32(1) << i);
-					RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
+					draw_gbuffer_layers(dwLightMarkerID | 0x80, StencilLightAndEdgeMask, draw_sun);
 				}
 				StateManager.SetSampleMask(0xffffffff);
 			}
-			RCache.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, 0xff, 0x00);
+			RCache.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, StencilLightAndEdgeMask, 0x00);
 		}
 
 		//	Igor: draw volumetric here
@@ -1156,25 +1140,22 @@ void CRenderTarget::accum_direct_lum()
 	RCache.set_c("Ldynamic_dir", L_dir.x, L_dir.y, L_dir.z, 0);
 	RCache.set_c("Ldynamic_color", L_clr.x, L_clr.y, L_clr.z, L_spec);
 
-	if (! RImplementation.o.dx10_msaa)
+	const auto draw_sun = [&](u32)
 	{
-		// setup stencil
-		RCache.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, 0xff, 0x00);
 		RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
-	}
-	else
+	};
+
+	draw_gbuffer_layers(dwLightMarkerID, StencilLightAndEdgeMask, draw_sun);
+
+	if (RImplementation.o.dx10_msaa)
 	{
-		// per pixel
-		RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID, 0xff, 0x00);
-		RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
 
 		// per sample
 		if (RImplementation.o.dx10_msaa_opt)
 		{
 			RCache.set_Element(s_accum_direct_msaa[0]->E[SE_SUN_LUMINANCE]);
-			RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | 0x80, 0xff, 0x00);
 			RCache.set_CullMode(CULL_NONE);
-			RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
+			draw_gbuffer_layers(dwLightMarkerID | 0x80, StencilLightAndEdgeMask, draw_sun);
 		}
 		else
 		{
@@ -1182,13 +1163,12 @@ void CRenderTarget::accum_direct_lum()
 			{
 				RCache.set_Element(s_accum_direct_msaa[i]->E[SE_SUN_LUMINANCE]);
 				StateManager.SetSampleMask(u32(1) << i);
-				RCache.set_Stencil(TRUE, D3DCMP_EQUAL, dwLightMarkerID | 0x80, 0xff, 0x00);
 				RCache.set_CullMode(CULL_NONE);
-				RCache.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
+				draw_gbuffer_layers(dwLightMarkerID | 0x80, StencilLightAndEdgeMask, draw_sun);
 			}
 			StateManager.SetSampleMask(0xffffffff);
 		}
-		RCache.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, 0xff, 0x00);
+		RCache.set_Stencil(TRUE, D3DCMP_LESSEQUAL, dwLightMarkerID, StencilLightAndEdgeMask, 0x00);
 	}
 }
 

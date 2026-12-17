@@ -3,10 +3,12 @@
 
 #include "LocatorAPI_defs.h"
 #pragma warning(disable:4995)
+#ifdef _WIN32
 #include <io.h>
 #include <direct.h>
+#endif
 #include <fcntl.h>
-#include <sys\stat.h>
+#include <sys/stat.h>
 #pragma warning(default:4995)
 
 //////////////////////////////////////////////////////////////////////

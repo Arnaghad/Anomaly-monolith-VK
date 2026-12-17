@@ -6,7 +6,7 @@
 //	Description : ALife Simulator header
 ////////////////////////////////////////////////////////////////////////////
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "alife_simulator_header.h"
 
 CALifeSimulatorHeader::~CALifeSimulatorHeader()
@@ -24,7 +24,14 @@ void CALifeSimulatorHeader::load(IReader& file_stream)
 {
 	R_ASSERT2(file_stream.find_chunk(ALIFE_CHUNK_DATA), "Can't find chunk ALIFE_CHUNK_DATA");
 	m_version = file_stream.r_u32();
-	R_ASSERT2(m_version >= ALIFE_VERSION, "ALife version mismatch! (Delete saved game and try again)");
+	R_ASSERT2(m_version >= ALIFE_VERSION_MIN_COMPAT && m_version <= ALIFE_VERSION,
+	          "ALife version mismatch! (Delete saved game and try again)");
+	if (m_version < ALIFE_VERSION)
+	{
+		Msg("* [H4 Save Migrator] Adapting legacy .scop save header (v%u -> v%u LuaJIT 2.1 GC64)",
+		    m_version, ALIFE_VERSION);
+		m_version = ALIFE_VERSION;
+	}
 };
 
 bool CALifeSimulatorHeader::valid(IReader& file_stream) const
@@ -34,5 +41,5 @@ bool CALifeSimulatorHeader::valid(IReader& file_stream) const
 
 	u32 version;
 	file_stream.r(&version, sizeof(version));
-	return (version >= ALIFE_VERSION);
+	return (version >= ALIFE_VERSION_MIN_COMPAT && version <= ALIFE_VERSION);
 }

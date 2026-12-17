@@ -1,4 +1,4 @@
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "UIGameMP.h"
 #include "UIAchivementsIndicator.h"
 #include "ui/UIDemoPlayControl.h"
@@ -32,7 +32,7 @@ void UIGameMP::ShowDemoPlayControl()
 	GetUICursor().SetUICursorPosition(m_pDemoPlayControl->GetLastCursorPos());
 }
 
-#include <dinput.h>
+#include <xr_input_keys.h>
 
 bool UIGameMP::IR_UIOnKeyboardPress(int dik)
 {

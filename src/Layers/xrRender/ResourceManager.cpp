@@ -11,10 +11,10 @@
 
 #include "ResourceManager.h"
 #include "tss.h"
-#include "blenders\blender.h"
-#include "blenders\blender_recorder.h"
+#include "blenders/Blender.h"
+#include "blenders/Blender_Recorder.h"
 #ifdef _MSC_VER
-#include <tbb\parallel_for_each.h>
+#include <tbb/parallel_for_each.h>
 #endif
 
 //	Already defined in Texture.cpp

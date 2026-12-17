@@ -2,7 +2,7 @@
 #define dxFontRender_included
 #pragma once
 
-#include "..\..\Include\xrRender\FontRender.h"
+#include "../../Include/xrRender/FontRender.h"
 
 class dxFontRender : public IFontRender
 {
@@ -14,6 +14,7 @@ public:
 	virtual void OnRender(CGameFont& owner);
 
 private:
+	shared_str m_texture_name;
 	ref_shader pShader;
 	ref_geom pGeom;
 };

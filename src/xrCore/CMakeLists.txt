@@ -1,19 +1,20 @@
 add_library(xrCore STATIC
-    blackbox/BlackBoxUI.cpp
-    blackbox/BSUFunctions.cpp
-    blackbox/CrashHandler.cpp
-    blackbox/GetLoadedModules.cpp
-    blackbox/IsNT.cpp
-    blackbox/NT4ProcessInfo.cpp
-    blackbox/stdafx_.cpp
-    blackbox/TLHELPProcessInfo.cpp
+    $<$<BOOL:${WIN32}>:blackbox/BlackBoxUI.cpp>
+    $<$<BOOL:${WIN32}>:blackbox/BSUFunctions.cpp>
+    $<$<BOOL:${WIN32}>:blackbox/CrashHandler.cpp>
+    $<$<BOOL:${WIN32}>:blackbox/GetLoadedModules.cpp>
+    $<$<BOOL:${WIN32}>:blackbox/IsNT.cpp>
+    $<$<BOOL:${WIN32}>:blackbox/NT4ProcessInfo.cpp>
+    $<$<BOOL:${WIN32}>:blackbox/stdafx_.cpp>
+    $<$<BOOL:${WIN32}>:blackbox/TLHELPProcessInfo.cpp>
+    $<$<NOT:$<BOOL:${WIN32}>>:pal/win32_compat.cpp>
     clsid.cpp
     cpuid.cpp
     crc32.cpp
     dump_string.cpp
     ShaderSourceCRC.cpp
     FileSystem.cpp
-    FileSystem_borland.cpp
+    $<$<BOOL:${WIN32}>:FileSystem_borland.cpp>
     file_stream_reader.cpp
     FS.cpp
     FTimer.cpp
@@ -45,7 +46,8 @@ add_library(xrCore STATIC
     stream_reader.cpp
     string_concatenations.cpp
     xrCore.cpp
-    xrDebugNew.cpp
+    $<$<BOOL:${WIN32}>:xrDebugNew.cpp>
+    $<$<NOT:$<BOOL:${WIN32}>>:xrDebug_posix.cpp>
     xrMemory.cpp
     xrMemory_align.cpp
     xrMemory_debug.cpp
@@ -86,15 +88,16 @@ target_compile_definitions(xrCore
         $<$<BOOL:${XRAY_USE_MIMALLOC}>:XRAY_USE_MIMALLOC=1>
 )
 
+target_link_libraries(xrCore PRIVATE monolith_pal)
 target_link_libraries(xrCore PUBLIC
     $<$<BOOL:${XRAY_USE_MIMALLOC}>:mimalloc>
-    dbghelp
-    winmm
-    shlwapi
-    psapi
-    ole32
-    comdlg32
-    ws2_32
+    $<$<BOOL:${WIN32}>:dbghelp>
+    $<$<BOOL:${WIN32}>:winmm>
+    $<$<BOOL:${WIN32}>:shlwapi>
+    $<$<BOOL:${WIN32}>:psapi>
+    $<$<BOOL:${WIN32}>:ole32>
+    $<$<BOOL:${WIN32}>:comdlg32>
+    $<$<BOOL:${WIN32}>:ws2_32>
 )
 
 if(MINGW OR CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")

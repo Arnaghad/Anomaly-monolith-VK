@@ -1,14 +1,14 @@
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "configs_dumper.h"
 #include "configs_common.h"
 #include "../xrCore/ppmd_compressor.h"
 #include "../xrCore/xr_ini.h"
 
 #include "GameObject.h"
-#include "level.h"
+#include "Level.h"
 #include "actor_mp_client.h"
-#include "inventory.h"
-#include "weapon.h"
+#include "Inventory.h"
+#include "Weapon.h"
 #include "game_cl_mp.h"
 #include "profiler.h"
 
@@ -215,6 +215,7 @@ namespace mp_anticheat
 			return;
 		}
 
+#ifdef _WIN32
 		DWORD_PTR process_affinity_mask;
 		DWORD_PTR tmp_dword;
 		GetProcessAffinityMask(
@@ -222,6 +223,9 @@ namespace mp_anticheat
 			&process_affinity_mask,
 			&tmp_dword);
 		bool single_core = (btwCount1(static_cast<u32>(process_affinity_mask)) == 1);
+#else
+		bool single_core = (sysconf(_SC_NPROCESSORS_ONLN) <= 1);
+#endif
 		if (single_core)
 		{
 			m_yield_cb.bind(this, &configs_dumper::yield_cb);

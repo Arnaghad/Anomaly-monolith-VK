@@ -1,4 +1,4 @@
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "ZoneCampfire.h"
 #include "ParticlesObject.h"
 #include "GamePersistent.h"
@@ -28,9 +28,12 @@ CZoneCampfire::~CZoneCampfire()
 	m_disabled_sound.destroy();
 }
 
-void CZoneCampfire::Load(LPCSTR section)
+BOOL CZoneCampfire::net_Spawn(CSE_Abstract* DC)
 {
-	inherited::Load(section);
+	m_spawning = true;
+	const BOOL result = inherited::net_Spawn(DC);
+	m_spawning = false;
+	return result;
 }
 
 void CZoneCampfire::GoEnabledState()
@@ -38,13 +41,16 @@ void CZoneCampfire::GoEnabledState()
 	inherited::GoEnabledState();
 
 	if (m_pDisabledParticles)
-	{
-		m_pDisabledParticles->Stop(FALSE);
-		CParticlesObject::Destroy(m_pDisabledParticles);
-	}
+		m_pDisabledParticles->Stop(TRUE);
 
 	m_disabled_sound.stop();
 	m_disabled_sound.destroy();
+
+	if (m_pEnablingParticles)
+	{
+		m_pEnablingParticles->Stop(FALSE);
+		CParticlesObject::Destroy(m_pEnablingParticles);
+	}
 
 	LPCSTR str = pSettings->r_string(cNameSect(), "enabling_particles");
 	m_pEnablingParticles = CParticlesObject::Create(str,FALSE);
@@ -56,7 +62,15 @@ void CZoneCampfire::GoDisabledState()
 {
 	inherited::GoDisabledState();
 
-	R_ASSERT(NULL==m_pDisabledParticles);
+	if (m_pEnablingParticles)
+		m_pEnablingParticles->Stop(TRUE);
+
+	if (m_pDisabledParticles)
+	{
+		m_pDisabledParticles->Stop(FALSE);
+		CParticlesObject::Destroy(m_pDisabledParticles);
+	}
+
 	LPCSTR str = pSettings->r_string(cNameSect(), "disabled_particles");
 	m_pDisabledParticles = CParticlesObject::Create(str,FALSE);
 	m_pDisabledParticles->UpdateParent(XFORM(), zero_vel);
@@ -82,6 +96,15 @@ void CZoneCampfire::turn_on_script()
 
 void CZoneCampfire::turn_off_script()
 {
+	// bind_campfire calls turn_off during net_spawn unless the save lists this fire as lit.
+	// Restore the initial state before CCustomZone starts its idle effects.
+	if (m_spawning)
+	{
+		m_turned_on = false;
+		m_eZoneState = eZoneStateDisabled;
+		return;
+	}
+
 	if (psDeviceFlags.test(rsR2 | rsR3 | rsR4))
 	{
 		m_turn_time = Device.dwTimeGlobal + OVL_TIME;
@@ -102,6 +125,12 @@ void CZoneCampfire::shedule_Update(u32 dt)
 		UpdateWorkload(dt);
 	}
 
+	if (m_pEnablingParticles && !m_pEnablingParticles->IsPlaying())
+		CParticlesObject::Destroy(m_pEnablingParticles);
+
+	if (m_pDisabledParticles && !m_pDisabledParticles->IsPlaying())
+		CParticlesObject::Destroy(m_pDisabledParticles);
+
 	if (m_pIdleParticles)
 	{
 		Fvector vel;
@@ -115,14 +144,14 @@ void CZoneCampfire::shedule_Update(u32 dt)
 
 void CZoneCampfire::PlayIdleParticles(bool bIdleLight)
 {
+	if (!m_turned_on)
+		return;
+
 	if (m_turn_time == 0 || m_turn_time - Device.dwTimeGlobal < (OVL_TIME - 2000))
 	{
 		inherited::PlayIdleParticles(bIdleLight);
 		if (m_pEnablingParticles)
-		{
-			m_pEnablingParticles->Stop(FALSE);
-			CParticlesObject::Destroy(m_pEnablingParticles);
-		}
+			m_pEnablingParticles->Stop(TRUE);
 	}
 }
 
@@ -138,6 +167,11 @@ BOOL CZoneCampfire::AlwaysTheCrow()
 		return TRUE;
 	else
 		return inherited::AlwaysTheCrow();
+}
+
+bool CZoneCampfire::HasExternalIdleLightScale() const
+{
+	return m_turn_time > Device.dwTimeGlobal;
 }
 
 void CZoneCampfire::UpdateWorkload(u32 dt)
@@ -160,20 +194,8 @@ void CZoneCampfire::UpdateWorkload(u32 dt)
 
 		if (m_pIdleLight && m_pIdleLight->get_active())
 		{
-			VERIFY(m_pIdleLAnim);
-			int frame = 0;
-			u32 clr = m_pIdleLAnim->CalculateBGR(Device.fTimeGlobal, frame);
-			Fcolor fclr;
-			fclr.set(((float)color_get_B(clr) / 255.f) * k,
-			         ((float)color_get_G(clr) / 255.f) * k,
-			         ((float)color_get_R(clr) / 255.f) * k,
-			         1.f);
-
-			float range = m_fIdleLightRange + 0.25f * ::Random.randF(-1.f, 1.f);
-			range *= k;
-
-			m_pIdleLight->set_range(range);
-			m_pIdleLight->set_color(fclr);
+			float const k_smooth = k * k * (3.0f - 2.0f * k);
+			UpdateIdleLight(dt, k_smooth);
 		}
 	}
 	else if (m_turn_time)

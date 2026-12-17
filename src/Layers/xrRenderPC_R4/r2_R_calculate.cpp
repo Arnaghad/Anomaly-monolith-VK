@@ -1,5 +1,5 @@
 #include "stdafx.h"
-#include "../../xrEngine/customhud.h"
+#include "../../xrEngine/CustomHUD.h"
 
 float g_fSCREEN;
 
@@ -38,10 +38,17 @@ void CRender::Calculate()
 		vLastCameraPos.set(Device.vCameraPosition);
 	}
 
+	// Reset dual-render flags once per frame, then mark portals near the camera frustum.
+	for (u32 p_it = 0; p_it < Portals.size(); ++p_it)
+	{
+		if (auto* pPortal = static_cast<CPortal*>(Portals[p_it]))
+			pPortal->bDualRender = FALSE;
+	}
+
 	// Check if camera is too near to some portal - if so force DualRender
 	if (rmPortals)
 	{
-		float eps = VIEWPORT_NEAR + EPS_L;
+		float eps = _max(VIEWPORT_NEAR * 2.5f + EPS_L, 0.5f);
 		Fvector box_radius;
 		box_radius.set(eps, eps, eps);
 		Sectors_xrc.box_options(CDB::OPT_FULL_TEST);

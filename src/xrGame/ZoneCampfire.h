@@ -10,8 +10,11 @@ protected:
 	CParticlesObject* m_pDisabledParticles;
 	ref_sound m_disabled_sound;
 	bool m_turned_on;
+	bool m_spawning = false;
 	u32 m_turn_time;
 
+	virtual float GetIdleLightSmoothRate() const override { return 3.0f; }
+	virtual bool HasExternalIdleLightScale() const override;
 	virtual void PlayIdleParticles(bool bIdleLight = true);
 	virtual void StopIdleParticles(bool bIdleLight = true);
 	virtual BOOL AlwaysTheCrow();
@@ -20,7 +23,7 @@ protected:
 public:
 	CZoneCampfire();
 	virtual ~CZoneCampfire();
-	virtual void Load(LPCSTR section);
+	BOOL net_Spawn(CSE_Abstract* DC) override;
 	virtual void GoEnabledState();
 	virtual void GoDisabledState();
 

@@ -151,14 +151,50 @@ u32 CLAItem::InterpolateBGR(int frame)
 
 u32 CLAItem::CalculateRGB(float T, int& frame)
 {
-	frame = iFloor(fmodf(T, float(iFrameCount) / fFPS) * fFPS);
-	return InterpolateRGB(frame);
+	if (iFrameCount <= 0 || fFPS <= 0.f)
+	{
+		frame = 0;
+		return InterpolateRGB(0);
+	}
+
+	float const duration = float(iFrameCount) / fFPS;
+	float wrapped = fmodf(T, duration);
+	if (wrapped < 0.f)
+		wrapped += duration;
+
+	float const f_frame = wrapped * fFPS;
+	frame = iFloor(f_frame);
+	float frac = f_frame - float(frame);
+	if (frame >= iFrameCount)
+	{
+		frame = 0;
+		frac = 0.f;
+	}
+	else if (frac < 0.f)
+		frac = 0.f;
+	else if (frac > 1.f)
+		frac = 1.f;
+
+	u32 const c0_u32 = InterpolateRGB(frame);
+	if (frac <= EPS_S || iFrameCount <= 1)
+		return c0_u32;
+
+	int const next_frame = (frame + 1) % iFrameCount;
+	u32 const c1_u32 = InterpolateRGB(next_frame);
+	if (c0_u32 == c1_u32)
+		return c0_u32;
+
+	Fcolor c, c0, c1;
+	c0.set(c0_u32);
+	c1.set(c1_u32);
+	c.lerp(c0, c1, frac);
+	return c.get();
 }
 
 u32 CLAItem::CalculateBGR(float T, int& frame)
 {
-	frame = iFloor(fmodf(T, float(iFrameCount) / fFPS) * fFPS);
-	return InterpolateBGR(frame);
+	u32 const c = CalculateRGB(T, frame);
+	return color_rgba(color_get_B(c), color_get_G(c), color_get_R(c), color_get_A(c));
 }
 
 int CLAItem::PrevKeyFrame(int frame)

@@ -4,15 +4,15 @@
 
 #include "stdafx.h"
 #include "LightTrack.h"
-#include "../../include/xrRender/RenderVisual.h"
+#include "../../Include/xrRender/RenderVisual.h"
 #include "../../xrEngine/xr_object.h"
 
 #ifdef _EDITOR
-#	include "igame_persistent.h"
-#	include "environment.h"
+#	include "IGame_Persistent.h"
+#	include "Environment.h"
 #else
-#	include "../../xrEngine/igame_persistent.h"
-#	include "../../xrEngine/environment.h"
+#	include "../../xrEngine/IGame_Persistent.h"
+#	include "../../xrEngine/Environment.h"
 #endif
 
 //////////////////////////////////////////////////////////////////////
@@ -22,6 +22,7 @@ CROS_impl::CROS_impl()
 {
 	approximate.set(0, 0, 0);
 	dwFrame = u32(-1);
+	dwFrameSmooth = u32(-1);
 	shadow_recv_frame = u32(-1);
 	shadow_recv_slot = -1;
 
@@ -31,12 +32,18 @@ CROS_impl::CROS_impl()
 	result_sun = 0;
 	hemi_value = 0.5f;
 	hemi_smooth = 0.5f;
+	std::fill_n(hemi_cube, NUM_FACES, 0.f);
+	std::fill_n(hemi_cube_smooth, NUM_FACES, 0.f);
 	sun_value = 0.2f;
 	sun_smooth = 0.2f;
 
 #if RENDER!=R_R1
 	last_position.set(0.0f, 0.0f, 0.0f);
+#if defined(R_R4) && RENDER == R_R4
+	next_sample_time = Device.dwTimeGlobal;
+#else
 	ticks_to_update = 0;
+#endif
 	sky_rays_uptodate = 0;
 #endif	// RENDER!=R_R1
 
@@ -294,6 +301,27 @@ void CROS_impl::update(IRenderable* O)
 
 #if RENDER!=R_R1
 
+#if defined(R_R4) && RENDER == R_R4
+void CROS_impl::smart_update(IRenderable* O)
+{
+	if (!O || !O->renderable.visual || dwFrame == Device.dwFrame)
+		return;
+
+	Fvector position;
+	O->renderable.xform.transform_tiny(position, O->renderable.visual->getVisData().sphere.P);
+	const bool moved = !last_position.similar(position, 0.15f);
+	if (!moved && s32(Device.dwTimeGlobal - next_sample_time) < 0)
+		return;
+
+	if (moved)
+		sky_rays_uptodate = 0;
+
+	update(O);
+	last_position = position;
+	// Stagger settled objects while continuing to check local light occlusion at rest.
+	next_sample_time = Device.dwTimeGlobal + (sky_rays_uptodate < lt_hemisamples ? 33 : ::Random.randI(75, 126));
+}
+#else
 //	Update ticks settings
 static const s32 s_iUTFirstTimeMin = 1;
 static const s32 s_iUTFirstTimeMax = 1;
@@ -342,6 +370,7 @@ void CROS_impl::smart_update(IRenderable* O)
 		}
 	}
 }
+#endif
 
 #endif	//	#if RENDER!=R_R1		
 
@@ -350,6 +379,9 @@ extern float ps_r2_lt_smooth;
 // hemi & sun: update and smooth
 void CROS_impl::update_smooth(IRenderable* O)
 {
+#if defined(R_R4) && RENDER == R_R4
+	smart_update(O);
+#endif
 	if (dwFrameSmooth == Device.dwFrame)
 		return;
 
@@ -358,12 +390,16 @@ void CROS_impl::update_smooth(IRenderable* O)
 #if RENDER==R_R1
 	if (O && (0 == result_count))
 		update(O); // First time only
-#else	//	RENDER!=R_R1
+#elif !defined(R_R4) || RENDER != R_R4
 	smart_update(O);
-#endif	//	RENDER!=R_R1
+#endif
 
+#if defined(R_R4) && RENDER == R_R4
+	const float l_f = -std::expm1(-Device.fTimeDelta * ps_r2_lt_smooth);
+#else
 	float l_f = Device.fTimeDelta * ps_r2_lt_smooth;
 	clamp(l_f, 0.f, 1.f);
+#endif
 	float l_i = 1.f - l_f;
 	hemi_smooth = hemi_value * l_f + hemi_smooth * l_i;
 	sun_smooth = sun_value * l_f + sun_smooth * l_i;
@@ -382,16 +418,20 @@ void CROS_impl::calc_sun_value(Fvector& position, CObject* _object)
 #endif
 	if (MODE & IRender_ObjectSpecific::TRACE_SUN)
 	{
+#if !defined(R_R4) || RENDER != R_R4
 		if (--result_sun < 0)
 		{
 			result_sun += ::Random.randI(lt_hemisamples / 4, lt_hemisamples / 2);
+#endif
 			Fvector direction;
 			direction.set(sun->direction).invert().normalize();
 			sun_value = !(g_pGameLevel->ObjectSpace.RayTest(position, direction, 500.f, collide::rqtBoth, &cache_sun,
 			                                                _object))
 				            ? 1.f
 				            : 0.f;
+#if !defined(R_R4) || RENDER != R_R4
 		}
+#endif
 	}
 }
 
@@ -449,7 +489,9 @@ void CROS_impl::calc_sky_hemi_value(Fvector& position, CObject* _object)
 void CROS_impl::prepare_lights(Fvector& position, IRenderable* O)
 {
 	CObject* _object = fast_dynamic_cast<CObject*>(O);
+#if !defined(R_R4) || RENDER != R_R4
 	float dt = Device.fTimeDelta;
+#endif
 
 	vis_data& vis = O->renderable.visual->getVisData();
 	float radius;
@@ -499,7 +541,6 @@ void CROS_impl::prepare_lights(Fvector& position, IRenderable* O)
 
 			// Trace visibility
 			Fvector P, D;
-			float amount = 0;
 			light* xrL = I->source;
 			Fvector& LP = xrL->position;
 #if RENDER==R_R1
@@ -510,13 +551,16 @@ void CROS_impl::prepare_lights(Fvector& position, IRenderable* O)
 
 			// point/spot
 			float f = D.sub(P, LP).magnitude();
-			if (g_pGameLevel->ObjectSpace.RayTest(LP, D.div(f), f, collide::rqtStatic, &I->cache, _object))
-				amount -=
-					lt_dec;
-			else amount += lt_inc;
-			I->test += amount * dt;
+			const bool blocked = f > EPS && g_pGameLevel->ObjectSpace.RayTest(
+				LP, D.div(f), f, collide::rqtStatic, &I->cache, _object);
+#if defined(R_R4) && RENDER == R_R4
+			// The per-frame hemi filter handles transitions between visibility samples.
+			I->energy = blocked ? 0.f : 1.f;
+#else
+			I->test += (blocked ? -lt_dec : lt_inc) * dt;
 			clamp(I->test, -.5f, 1.f);
 			I->energy = .9f * I->energy + .1f * I->test;
+#endif
 
 			// 
 			float E = I->energy * xrL->color.intensity();

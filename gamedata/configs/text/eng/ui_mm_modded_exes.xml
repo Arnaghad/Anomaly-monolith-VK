@@ -8,8 +8,25 @@
 		<text>Modded Exes</text>
 	</string>
 
+	<string id="ui_mm_lst_renderer_r5">
+		<text>Vulkan (R5)</text>
+	</string>
+
 	<string id="ui_mm_video_basic_monitor">
 		<text>Monitor</text>
+	</string>
+
+	<string id="ui_mm_video_advanced_r5_ao">
+		<text>Ambient Occlusion</text>
+	</string>
+	<string id="ui_mm_video_advanced_r5_ao_desc">
+		<text>Selects the Ambient Occlusion technology (Off, SSDO, HBAO, HDAO, GTAO).</text>
+	</string>
+	<string id="ui_mm_video_advanced_r5_aa_mode">
+		<text>Anti-Aliasing</text>
+	</string>
+	<string id="ui_mm_video_advanced_r5_aa_mode_desc">
+		<text>Selects the Anti-Aliasing technology (Off, SMAA, TAA, MSAA 2x/4x/8x).</text>
 	</string>
 
 	<string id="ui_mm_video_weather_persistent_weather">

@@ -1,4 +1,4 @@
-#include "StdAfx.h"
+#include "stdafx.h"
 #pragma hdrstop
 
 #ifndef DEBUG_MEMORY_MANAGER
@@ -150,8 +150,10 @@ void xrMemory::dbg_check()
     }
 
     // crt-check
+#ifdef _WIN32
     R_ASSERT2(_HEAPOK == _heapchk(), "CorePanic: CRT heap corruption");
     R_ASSERT2(HeapValidate(GetProcessHeap(), 0, 0), "CorePanic: Win32 heap corruption");
+#endif
 
     // leave
     debug_mode = TRUE;

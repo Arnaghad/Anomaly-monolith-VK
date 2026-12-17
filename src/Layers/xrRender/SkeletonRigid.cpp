@@ -26,7 +26,7 @@ void CKinematics::CalculateBones(BOOL bForceExact)
 	// early out.
 	// check if the info is still relevant
 	// skip all the computations - assume nothing changes in a small period of time :)
-	if (RDEVICE.dwTimeGlobal == UCalc_Time) return; // early out for "fast" update
+	if (RDEVICE.dwTimeGlobal == UCalc_Time.load(std::memory_order_acquire)) return; // early out for "fast" update
 
 	// demonized: reduce calculate bones updates when the object is far away and not in frustum
 	// Available only if can get parent xform
@@ -76,14 +76,17 @@ void CKinematics::CalculateBones(BOOL bForceExact)
 
 	xrCriticalSectionGuard g(UCalc_Mutex);
 	OnCalculateBones();
-	if (!bForceExact && (RDEVICE.dwTimeGlobal < (UCalc_Time + UCalc_Interval * update_rate_k))) return; // early out for "slow" update
+	const u32 last_calc_time = UCalc_Time.load(std::memory_order_acquire);
+	if (RDEVICE.dwTimeGlobal == last_calc_time) return;
+	if (!bForceExact && (RDEVICE.dwTimeGlobal < (last_calc_time + UCalc_Interval * update_rate_k))) return; // early out for "slow" update
 	if (Update_Visibility) Visibility_Update();
 
 	_DBG_SINGLE_USE_MARKER;
 	// here we have either:
 	//	1:	timeout elapsed
 	//	2:	exact computation required
-	UCalc_Time = RDEVICE.dwTimeGlobal;
+	// Note: UCalc_Time is published with release ordering AFTER Bone_Calculate completes
+	// so concurrent readers never observe half-computed bone matrices.
 
 	// exact computation
 	// Calculate bones
@@ -96,13 +99,14 @@ void CKinematics::CalculateBones(BOOL bForceExact)
 	check_kinematics				(this, dbg_name.c_str() );
 	RDEVICE.Statistic->Animation.End	();
 #endif
-	VERIFY(LL_GetBonesVisible()!=0);
+	VERIFY(LL_VisibleBoneCount() != 0);
 	// Calculate BOXes/Spheres if needed
 	UCalc_Visibox++;
 	if (UCalc_Visibox >= psSkeletonUpdate)
 	{
 		// mark
-		UCalc_Visibox = -(::Random.randI(psSkeletonUpdate - 1));
+		thread_local CRandom tl_skel_rng(0xB04E5123u);
+		UCalc_Visibox = -(tl_skel_rng.randI(psSkeletonUpdate - 1));
 		UCalc_ThisFrame = true;
 
 		// the update itself
@@ -177,6 +181,8 @@ void CKinematics::CalculateBones(BOOL bForceExact)
 		UCalc_ThisFrame = false;
 	//
 	if (Update_Callback) Update_Callback(this);
+	UCalc_Serial.fetch_add(1u, std::memory_order_release);
+	UCalc_Time.store(RDEVICE.dwTimeGlobal, std::memory_order_release);
 }
 
 #ifdef DEBUG
@@ -240,7 +246,7 @@ void CKinematics::Bone_GetAnimPos(Fmatrix& pos, u16 id, u8 mask_channel, bool ig
 
 void CKinematics::Bone_Calculate(CBoneData* bd, Fmatrix* parent)
 {
-	xrCriticalSectionGuard g(UCalc_Mutex2);
+	// Callers (CalculateBones) already hold UCalc_Mutex; avoid recursive per-bone mutex contention.
 	u16 SelfID = bd->GetSelfID();
 	CBoneInstance& BONE_INST = LL_GetBoneInstance(SelfID);
 	CLBone(bd, BONE_INST, parent, u8(-1));
@@ -276,4 +282,22 @@ void CKinematics::BoneChain_Calculate(const CBoneData* bd, CBoneInstance& bi, u8
 	CLBone(bd, bi, &parrent_bi.mTransform, mask_channel);
 	//restore callback
 	bi.set_callback(bi.callback_type(), bc, bi.callback_param(), ow);
+}
+
+bool CKinematics::NeedsCalculateBones() const
+{
+	return RDEVICE.dwTimeGlobal != UCalc_Time.load(std::memory_order_acquire);
+}
+
+bool CKinematics::CanCalculateBonesParallel()
+{
+	if (Update_Callback != nullptr || !bones || !bone_instances)
+		return false;
+	const u16 count = LL_BoneCount();
+	for (u16 i = 0; i < count; ++i)
+	{
+		if (bone_instances[i].callback() != nullptr)
+			return false;
+	}
+	return true;
 }

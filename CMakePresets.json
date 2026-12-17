@@ -20,6 +20,7 @@
         "CMAKE_CXX_COMPILER": "g++",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
         "XRAY_USE_MIMALLOC": "OFF",
+        "XRAY_USE_SDL3": "ON",
         "XRAY_ENABLE_TESTS": "ON",
         "XRAY_BUILD_LEGACY_R1_R3": "OFF"
       }
@@ -41,6 +42,112 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
       }
+    },
+    {
+      "name": "windows-x64-cross-release",
+      "displayName": "Windows x64 Cross Release (Linux MinGW-w64 GCC + Ninja)",
+      "generator": "Ninja",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
+      "binaryDir": "${sourceDir}/build/windows-x64-cross-release",
+      "toolchainFile": "/usr/share/mingw/toolchain-mingw64.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "XRAY_BUILD_PAL_TESTS_ONLY": "OFF",
+        "XRAY_USE_SDL3": "ON",
+        "XRAY_USE_MIMALLOC": "OFF",
+        "XRAY_ENABLE_TESTS": "ON",
+        "XRAY_BUILD_LEGACY_R1_R3": "OFF",
+        "XRAY_ANOMALY_DIR": "C:/Anomaly"
+      }
+    },
+    {
+      "name": "windows-x64-cross-legacy-release",
+      "displayName": "Windows x64 Cross Legacy R1-R3 + R4/R5 Release (MinGW-w64 GCC + Ninja)",
+      "inherits": "windows-x64-cross-release",
+      "binaryDir": "${sourceDir}/build/windows-x64-cross-legacy-release",
+      "cacheVariables": {
+        "XRAY_BUILD_LEGACY_R1_R3": "ON",
+        "XRAY_ENABLE_X86_64_V3": "ON",
+        "XRAY_BUILD_VULKAN_RHI": "ON"
+      }
+    },
+    {
+      "name": "windows-x64-cross-legacy-baseline",
+      "displayName": "Windows x64 Cross Legacy R1-R3 Baseline Release (No V3, No Vulkan)",
+      "inherits": "windows-x64-cross-release",
+      "binaryDir": "${sourceDir}/build/windows-x64-cross-legacy-baseline",
+      "cacheVariables": {
+        "XRAY_BUILD_LEGACY_R1_R3": "ON",
+        "XRAY_ENABLE_X86_64_V3": "OFF",
+        "XRAY_BUILD_VULKAN_RHI": "OFF"
+      }
+    },
+    {
+      "name": "linux-x64-pal-base",
+      "hidden": true,
+      "generator": "Ninja",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "gcc",
+        "CMAKE_CXX_COMPILER": "g++",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "XRAY_BUILD_PAL_TESTS_ONLY": "ON",
+        "XRAY_USE_SDL3": "ON",
+        "XRAY_USE_MIMALLOC": "OFF",
+        "XRAY_ENABLE_TESTS": "ON",
+        "XRAY_BUILD_LEGACY_R1_R3": "OFF"
+      }
+    },
+    {
+      "name": "linux-x64-pal-debug",
+      "displayName": "Linux x64 H1 PAL Debug (GCC + Ninja)",
+      "inherits": "linux-x64-pal-base",
+      "binaryDir": "${sourceDir}/build/linux-x64-pal-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "linux-x64-pal-release",
+      "displayName": "Linux x64 H1 PAL Release (GCC + Ninja)",
+      "inherits": "linux-x64-pal-base",
+      "binaryDir": "${sourceDir}/build/linux-x64-pal-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "linux-x64-release",
+      "displayName": "Linux x64 Native Release (GCC + Ninja)",
+      "generator": "Ninja",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
+      "binaryDir": "${sourceDir}/build/linux-x64-release",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "gcc",
+        "CMAKE_CXX_COMPILER": "g++",
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "XRAY_BUILD_PAL_TESTS_ONLY": "OFF",
+        "XRAY_USE_SDL3": "ON",
+        "XRAY_USE_MIMALLOC": "OFF",
+        "XRAY_ENABLE_TESTS": "ON",
+        "XRAY_BUILD_LEGACY_R1_R3": "OFF",
+        "XRAY_BUILD_LINUX_FULL_ENGINE": "ON",
+        "XRAY_ANOMALY_DIR": "/home/hturuta/Stalker/Anomaly"
+      }
     }
   ],
   "buildPresets": [
@@ -51,6 +158,30 @@
     {
       "name": "windows-x64-release",
       "configurePreset": "windows-x64-release"
+    },
+    {
+      "name": "linux-x64-pal-debug",
+      "configurePreset": "linux-x64-pal-debug"
+    },
+    {
+      "name": "linux-x64-pal-release",
+      "configurePreset": "linux-x64-pal-release"
+    },
+    {
+      "name": "linux-x64-release",
+      "configurePreset": "linux-x64-release"
+    },
+    {
+      "name": "windows-x64-cross-release",
+      "configurePreset": "windows-x64-cross-release"
+    },
+    {
+      "name": "windows-x64-cross-legacy-release",
+      "configurePreset": "windows-x64-cross-legacy-release"
+    },
+    {
+      "name": "windows-x64-cross-legacy-baseline",
+      "configurePreset": "windows-x64-cross-legacy-baseline"
     }
   ],
   "testPresets": [
@@ -64,6 +195,27 @@
     {
       "name": "windows-x64-release",
       "configurePreset": "windows-x64-release",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "linux-x64-pal-debug",
+      "configurePreset": "linux-x64-pal-debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "linux-x64-pal-release",
+      "configurePreset": "linux-x64-pal-release",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "linux-x64-release",
+      "configurePreset": "linux-x64-release",
       "output": {
         "outputOnFailure": true
       }

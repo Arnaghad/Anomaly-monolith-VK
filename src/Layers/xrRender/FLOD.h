@@ -1,5 +1,5 @@
 #pragma once
-#include "fhierrarhyvisual.h"
+#include "FHierrarhyVisual.h"
 
 class FLOD : public FHierrarhyVisual
 {
@@ -32,11 +32,13 @@ public:
 		u32 rgbh1;
 	};
 
+#ifndef XRAY_NATIVE_R5
 	ref_geom geom;
+#endif
 	_face facets [8];
 	float lod_factor;
 public:
 	virtual void Render(float LOD); // LOD - Level Of Detail  [0.0f - min, 1.0f - max], Ignored
 	virtual void Load(LPCSTR N, IReader* data, u32 dwFlags);
-	virtual void Copy(dxRender_Visual* pFrom);
+	virtual void Copy(iRender_Visual* pFrom);
 };

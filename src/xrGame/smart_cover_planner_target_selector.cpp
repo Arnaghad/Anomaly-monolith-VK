@@ -24,6 +24,8 @@ using smart_cover::animation_planner;
 using smart_cover::target_provider;
 using smart_cover::default_behaviour_planner;
 
+target_selector::~target_selector() = default;
+
 void target_selector::setup(animation_planner* object, CPropertyStorage* storage)
 {
 	inherited::setup(object, storage);

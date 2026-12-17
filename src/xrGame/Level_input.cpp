@@ -1,13 +1,13 @@
-#include "stdafx.h"
-#include <dinput.h>
-#include "../xrEngine/xr_ioconsole.h"
+#include "StdAfx.h"
+#include <xr_input_keys.h>
+#include "../xrEngine/XR_IOConsole.h"
 #include "entity_alive.h"
 #include "game_sv_single.h"
 #include "alife_simulator.h"
 #include "alife_simulator_header.h"
 #include "level_graph.h"
-#include "../xrEngine/fdemorecord.h"
-#include "level.h"
+#include "../xrEngine/FDemoRecord.h"
+#include "Level.h"
 #include "xr_level_controller.h"
 #include "game_cl_base.h"
 #include "stalker_movement_manager_smart_cover.h"
@@ -15,13 +15,13 @@
 #include "xrServer.h"
 #include "autosave_manager.h"
 
-#include "actor.h"
-#include "huditem.h"
+#include "Actor.h"
+#include "HudItem.h"
 #include "UIGameCustom.h"
-#include "UI/UIDialogWnd.h"
+#include "ui/UIDialogWnd.h"
 #include "../xrEngine/xr_input.h"
 #include "saved_game_wrapper.h"
-#include "ui\UIPdaWnd.h"
+#include "ui/UIPdaWnd.h"
 
 #include "../Include/xrRender/DebugRender.h"
 
@@ -34,7 +34,7 @@
 //-Alundaio
 
 #ifdef DEBUG
-#	include "ai/monsters/BaseMonster/base_monster.h"
+#	include "ai/monsters/basemonster/base_monster.h"
 
 // Lain: add
 #   include "level_debug.h"
@@ -133,11 +133,16 @@ void CLevel::IR_OnMouseMove(int dx, int dy)
 		if (IR) IR->IR_OnMouseMove(dx, dy);
 	}
 
-    POINT p;
-    p.x = Device.clientWidth / 2;
-    p.y = Device.clientHeight / 2;
-    ClientToScreen(Device.m_hWnd, &p);
-    SetCursorPos(p.x, p.y);
+#ifdef _WIN32
+	if (!Device.m_sdl_window)
+	{
+		POINT p;
+		p.x = Device.clientWidth / 2;
+		p.y = Device.clientHeight / 2;
+		ClientToScreen(Device.m_hWnd, &p);
+		SetCursorPos(p.x, p.y);
+	}
+#endif
 }
 
 // Обработка нажатия клавиш
@@ -153,7 +158,7 @@ extern bool g_block_all_except_movement;
 #include <luabind/functor.hpp>
 #include "script_engine.h"
 #include "ai_space.h"
-#include "ui\UIActorMenu.h"
+#include "ui/UIActorMenu.h"
 
 extern string_path g_last_saved_game;
 

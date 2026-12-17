@@ -3,6 +3,8 @@
 #include <mutex>
 #include <shared_mutex>
 #include "_noncopyable.h"
+#include "pal/platform.h"
+#include "pal/sync.h"
 #if 0//def DEBUG
 # define PROFILE_CRITICAL_SECTIONS
 #endif // DEBUG
@@ -93,17 +95,21 @@ public:
 	~xrCriticalSectionTryGuard() { if (owned) critical_section->Leave(); }
 };
 
+#if XRAY_PLATFORM_WINDOWS
 using ThreadID = HANDLE;
+#else
+using ThreadID = std::uintptr_t;
+#endif
 
 
 class XRCORE_API xrSRWLock
 {
 private:
-    SRWLOCK smutex;
+    xray::pal::rw_lock smutex;
 
 public:
     xrSRWLock();
-    ~xrSRWLock() {};
+    ~xrSRWLock() = default;
 
     void AcquireExclusive();
     void ReleaseExclusive();

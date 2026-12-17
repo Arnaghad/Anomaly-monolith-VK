@@ -10,7 +10,7 @@
 
 #include "object_handler.h"
 #include "object_handler_space.h"
-#include "huditem.h"
+#include "HudItem.h"
 #include "Inventory.h"
 
 //////////////////////////////////////////////////////////////////////////

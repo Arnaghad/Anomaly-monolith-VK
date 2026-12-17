@@ -42,6 +42,7 @@ private:
 	u32 m_crc;
 	CPlanes m_box;
 	MagicBox3 m_min_box;
+	Fvector m_cached_position;
 
 private:
 	IC bool inside(const Fvector& position, const float& radius) const;

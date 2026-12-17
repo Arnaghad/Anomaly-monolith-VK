@@ -11,6 +11,18 @@
 #include "PSLibrary.h"
 #include "ParticleEffect.h"
 
+namespace
+{
+IRenderVisual* create_particle_effect(LPCSTR name)
+{
+#ifndef XRAY_NATIVE_R5
+	if (HW.pDevice)
+		return RImplementation.model_CreatePE(name);
+#endif
+	return ::Render->model_CreateParticles(name);
+}
+}
+
 using namespace PS;
 
 //------------------------------------------------------------------------------
@@ -183,7 +195,7 @@ void CPGDef::Save2(CInifile& ini)
 //------------------------------------------------------------------------------
 // Particle Group item
 //------------------------------------------------------------------------------
-void CParticleGroup::SItem::Set(dxRender_Visual* e)
+void CParticleGroup::SItem::Set(iRender_Visual* e)
 {
 	_effect = e;
 }
@@ -209,7 +221,7 @@ void CParticleGroup::SItem::Clear()
 
 void CParticleGroup::SItem::StartRelatedChild(CParticleEffect* emitter, LPCSTR eff_name, PAPI::Particle& m)
 {
-	CParticleEffect* C = static_cast<CParticleEffect*>(RImplementation.model_CreatePE(eff_name));
+	CParticleEffect* C = static_cast<CParticleEffect*>(create_particle_effect(eff_name));
 
 	C->SetHudMode(emitter->GetHudMode());
 
@@ -234,7 +246,7 @@ void CParticleGroup::SItem::StartRelatedChild(CParticleEffect* emitter, LPCSTR e
 void CParticleGroup::SItem::StopRelatedChild(u32 idx)
 {
 	VERIFY(idx<_children_related.size());
-	dxRender_Visual*& V = _children_related[idx];
+	iRender_Visual*& V = _children_related[idx];
 	((CParticleEffect*)V)->Stop(TRUE);
 	_children_free.push_back(V);
 	_children_related[idx] = _children_related.back();
@@ -243,7 +255,7 @@ void CParticleGroup::SItem::StopRelatedChild(u32 idx)
 
 void CParticleGroup::SItem::StartFreeChild(CParticleEffect* emitter, LPCSTR nm, PAPI::Particle& m)
 {
-	CParticleEffect* C = static_cast<CParticleEffect*>(RImplementation.model_CreatePE(nm));
+	CParticleEffect* C = static_cast<CParticleEffect*>(create_particle_effect(nm));
 	C->SetHudMode(emitter->GetHudMode());
 	if (!C->IsLooped())
 	{
@@ -360,7 +372,7 @@ void OnGroupParticleDead(void* owner, u32 param, PAPI::Particle& m, u32 idx)
 //------------------------------------------------------------------------------
 struct zero_vis_pred
 {
-	bool operator()(const dxRender_Visual* x) const { return x == 0; }
+	bool operator()(const iRender_Visual* x) const { return x == 0; }
 };
 
 void CParticleGroup::SItem::OnFrame(u32 u_dt, const CPGDef::SEffect& def, Fbox& box, bool& bPlaying)
@@ -570,7 +582,7 @@ BOOL CParticleGroup::Compile(CPGDef* def)
 		items.resize(m_Def->m_Effects.size());
 		for (CPGDef::EffectVec::const_iterator e_it = m_Def->m_Effects.begin(); e_it != m_Def->m_Effects.end(); e_it++)
 		{
-			CParticleEffect* eff = (CParticleEffect*)RImplementation.model_CreatePE(*(*e_it)->m_EffectName);
+			CParticleEffect* eff = (CParticleEffect*)(create_particle_effect(*(*e_it)->m_EffectName));
 			eff->SetBirthDeadCB(OnGroupParticleBirth, OnGroupParticleDead, this, u32(e_it - m_Def->m_Effects.begin()));
 			items[e_it - def->m_Effects.begin()].Set(eff);
 		}

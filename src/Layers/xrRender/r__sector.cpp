@@ -6,7 +6,7 @@
 #include "r__sector.h"
 #include "../../xrEngine/xrLevel.h"
 #include "../../xrEngine/xr_object.h"
-#include "fbasicvisual.h"
+#include "FBasicVisual.h"
 #include "../../xrEngine/IGame_Persistent.h"
 #include "dxRenderDeviceRender.h"
 
@@ -151,21 +151,27 @@ void CSector::traverse(CFrustum& F, _scissor& R_scissor)
 		if (!F.testSphere_dirty(PORTAL->S.P, PORTAL->S.R)) continue;
 
 		// SSA	(if required)
-		if (PortalTraverser.i_options & CPortalTraverser::VQ_SSA)
+		// Skip oblique-angle SSA culling for near/dual-render portals (prevents basement/room
+		// portals like Rookie Village hatch from disappearing at grazing angles or close range).
+		if ((PortalTraverser.i_options & CPortalTraverser::VQ_SSA) && !PORTAL->bDualRender)
 		{
 			Fvector dir2portal;
 			dir2portal.sub(PORTAL->S.P, PortalTraverser.i_vBase);
 			float R = PORTAL->S.R;
 			float distSQ = dir2portal.square_magnitude();
-			float ssa = R * R / distSQ;
-			dir2portal.div(_sqrt(distSQ));
-			ssa *= _abs(PORTAL->P.n.dotproduct(dir2portal));
-			if (ssa < r_ssaDISCARD) continue;
-
-			if (PortalTraverser.i_options & CPortalTraverser::VQ_FADE)
+			const float min_ssa_dist_sq = _max(64.0f, R * R * 4.0f);
+			if (distSQ > min_ssa_dist_sq)
 			{
-				if (ssa < r_ssaLOD_A) PortalTraverser.fade_portal(PORTAL, ssa);
-				if (ssa < r_ssaLOD_B) continue ;
+				float ssa = R * R / distSQ;
+				dir2portal.div(_sqrt(distSQ));
+				ssa *= _abs(PORTAL->P.n.dotproduct(dir2portal));
+				if (ssa < r_ssaDISCARD) continue;
+
+				if (PortalTraverser.i_options & CPortalTraverser::VQ_FADE)
+				{
+					if (ssa < r_ssaLOD_A) PortalTraverser.fade_portal(PORTAL, ssa);
+					if (ssa < r_ssaLOD_B) continue ;
+				}
 			}
 		}
 
@@ -257,7 +263,8 @@ void CSector::traverse(CFrustum& F, _scissor& R_scissor)
 		CFrustum Clip;
 		Clip.CreateFromPortal(P, PORTAL->P.n, PortalTraverser.i_vBase, PortalTraverser.i_mXFORM);
 		PORTAL->marker = PortalTraverser.i_marker;
-		PORTAL->bDualRender = FALSE;
+		// Do not clear PORTAL->bDualRender here: Calculate() resets it once per frame
+		// so secondary passes (lights/reflections) cannot strip dual-render from camera-adjacent portals.
 		pSector->traverse(Clip, scissor);
 	}
 }
@@ -283,6 +290,6 @@ void CSector::load(IReader& fs)
 		// Assign visual
 		size = fs.find_chunk(fsP_Root);
 		R_ASSERT(size==4);
-		m_root = (dxRender_Visual*)RImplementation.getVisual(fs.r_u32());
+		m_root = (iRender_Visual*)RImplementation.getVisual(fs.r_u32());
 	}
 }

@@ -123,7 +123,7 @@ extern "C" void dMessage (int num, const char *msg, ...)
 #include "windows.h"
 
 //#ifdef _DEBUG_
-void _cdecl dError (int num, const char *msg, ...)
+void ODE_MESSAGE_CALL dError (int num, const char *msg, ...)
 {
   va_list ap;
   va_start (ap,msg);
@@ -139,7 +139,7 @@ void _cdecl dError (int num, const char *msg, ...)
 }
 
 
-void _cdecl dDebug (int num, const char *msg, ...)
+void ODE_MESSAGE_CALL dDebug (int num, const char *msg, ...)
 {
   va_list ap;
   va_start (ap,msg);
@@ -154,7 +154,7 @@ void _cdecl dDebug (int num, const char *msg, ...)
   abort();
 }
 
-void _cdecl dMessage (int num, const char *msg, ...)
+void ODE_MESSAGE_CALL dMessage (int num, const char *msg, ...)
 {
   va_list ap;
   va_start (ap,msg);

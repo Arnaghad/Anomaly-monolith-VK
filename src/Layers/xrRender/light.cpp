@@ -1,4 +1,4 @@
-#include "StdAfx.h"
+#include "stdafx.h"
 #include "light.h"
 
 static const float SQRT2 = 1.4142135623730950488016887242097f;
@@ -31,6 +31,7 @@ light::light(void) : ISpatial(g_SpatialSpace)
 
 	frame_render = 0;
 	virtual_size = 0.1f;
+	shadow_ignore = nullptr;
 	omnipart_num = 0;
 	sss_id = -1;
 	sss_refresh = 0;
@@ -385,6 +386,7 @@ void light::export_(light_Package& package)
 					L->s_spot = s_spot;
 					L->s_point = s_point;
 					L->set_virtual_size(virtual_size); //Set virtual size
+					L->set_ignore_object(shadow_ignore);
 					L->set_hud_mode(get_hud_mode());
 					L->omnipart_num = f;
 					L->omipart_parent = omnipart[0];

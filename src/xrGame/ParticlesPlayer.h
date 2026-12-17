@@ -7,6 +7,7 @@
 
 #include "ParticlesObject.h"
 #include "../xrEngine/bone.h"
+#include "../Include/xrRender/Kinematics.h"
 
 
 DEFINE_VECTOR(CParticlesObject*, PARTICLES_PTR_VECTOR, PARTICLES_PTR_VECTOR_IT);
@@ -46,7 +47,7 @@ public:
 
 private:
 	// список костей
-	u64 bone_mask; // используемые кости
+	BoneVisMask128 bone_mask; // используемые кости
 	BoneInfoVec m_Bones;
 	CObject* m_self_object;
 

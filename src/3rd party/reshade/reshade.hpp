@@ -8,7 +8,7 @@
 #include "reshade_events.hpp"
 #include "reshade_overlay.hpp"
 #include <charconv>
-#include <Windows.h>
+#include <windows.h>
 
 // Current version of the ReShade API
 #define RESHADE_API_VERSION 16

@@ -19,6 +19,11 @@ CInventoryItemObject::~CInventoryItemObject()
 {
 }
 
+BOOL CInventoryItemObject::net_SaveRelevant()
+{
+	return TRUE;
+}
+
 DLL_Pure* CInventoryItemObject::_construct()
 {
 	CInventoryItem::_construct();

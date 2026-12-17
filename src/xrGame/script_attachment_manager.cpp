@@ -1,8 +1,8 @@
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "script_attachment_manager.h"
 #include "player_hud.h"
-#include "actor.h"
-#include "ui\UIScriptWnd.h"
+#include "Actor.h"
+#include "ui/UIScriptWnd.h"
 #include "ActorEffector.h"
 #include "../xrPhysics/PhysicsShell.h"
 #include "../xrPhysics/PHCollideValidator.h"
@@ -60,7 +60,7 @@ CCF_Attachment_Skeleton::CCF_Attachment_Skeleton(script_attachment* O) : CCF_Ske
 	VERIFY3(K, "Can't create skeleton without Kinematics.", O->GetModelScript());
 	bv_box.set(pVisual->getVisData().box);
 	bv_box.getsphere(bv_sphere.P, bv_sphere.R);
-	vis_mask = 0;
+	vis_mask.zero();
 	dwFrame = 0;
 	dwFrameTL = 0;
 }
@@ -73,9 +73,10 @@ void CCF_Attachment_Skeleton::BuildState()
 	K->CalculateBones();
 	const Fmatrix& L2W = owner_attachment->XFORM();
 
-	if (vis_mask != K->LL_GetBonesVisible())
+	auto const visible_bones = K->LL_GetBonesVisible128();
+	if (!(vis_mask == visible_bones))
 	{
-		vis_mask = K->LL_GetBonesVisible();
+		vis_mask = visible_bones;
 		elements.clear_not_free();
 		bv_box.set(pVisual->getVisData().box);
 		bv_box.getsphere(bv_sphere.P, bv_sphere.R);
@@ -187,7 +188,7 @@ BOOL CCF_Attachment_Skeleton::_RayQuery(const collide::ray_defs& Q, collide::rq_
 	else
 	{
 		IKinematics* K = PKinematics(owner_attachment->Visual());
-		if (K->LL_GetBonesVisible() != vis_mask)
+		if (!(K->LL_GetBonesVisible128() == vis_mask))
 		{
 			// Model changed between ray-picks
 			dwFrame = Device.dwFrame - 1;

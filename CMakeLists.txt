@@ -2,12 +2,25 @@ cmake_minimum_required(VERSION 3.28)
 project(AnomalyMonolithVK VERSION 0.1.0 LANGUAGES C CXX)
 
 option(XRAY_USE_MIMALLOC "Use mimalloc instead of legacy pooled allocator / TBB" OFF)
-option(XRAY_ENABLE_TESTS "Build H0 CTest smoke tests" ON)
-option(XRAY_BUILD_LEGACY_R1_R3 "Build legacy R1/R2/R3 DX8-10 renderers (disabled in Monolith-VK)" OFF)
-set(XRAY_ANOMALY_DIR "C:/Anomaly" CACHE PATH "Read-only path to local Anomaly 1.5.3 game data for smoke tests")
+option(XRAY_ENABLE_TESTS "Build H0/H1 CTest smoke and contract tests" ON)
+option(XRAY_BUILD_LEGACY_R1_R3 "Build legacy R1/R2/R3 DX8-10 renderers on Windows x64" OFF)
+option(XRAY_USE_SDL3 "Use SDL3 for windowing and input instead of Win32/DirectInput8" ON)
+option(XRAY_BUILD_PAL_TESTS_ONLY "Build standalone cross-platform H1 PAL + SDL3 library and contract tests" OFF)
+option(XRAY_BUILD_VULKAN_RHI "Build Vulkan 1.4 RHI core, DXC shader compiler, and DDS loader (Stage H2.1)" ON)
+option(XRAY_PHYSICS_USE_BULLET "Use Bullet physics backend (btSoftRigidDynamicsWorld) behind xrPhysics (reversible rollback to ODE)" ON)
+option(XRAY_COLLISION_USE_BULLET_BVH "Use Bullet btOptimizedBvh as multithreaded alternative to OPCODE in xrCDB" OFF)
+option(XRAY_USE_SYSTEM_BULLET "Prefer system Bullet via pkg-config when available on native Linux" ON)
+option(XRAY_PHYSICS_BULLET_MT "Enable multithreaded Bullet (BT_THREADSAFE=1, btDiscreteDynamicsWorldMt)" ON)
+option(XRAY_BUILD_LINUX_FULL_ENGINE "Build the native Linux engine layers" OFF)
+set(XRAY_ANOMALY_DIR "C:/Anomaly" CACHE STRING "Read-only path to local Anomaly 1.5.3 game data for smoke tests")
 
 if(XRAY_BUILD_LEGACY_R1_R3)
-    message(FATAL_ERROR "Legacy R1/R2/R3 renderers are excluded by the H0 modernization plan")
+    if(XRAY_BUILD_PAL_TESTS_ONLY)
+        message(FATAL_ERROR "XRAY_BUILD_LEGACY_R1_R3=ON is incompatible with XRAY_BUILD_PAL_TESTS_ONLY=ON")
+    endif()
+    if(NOT WIN32)
+        message(FATAL_ERROR "XRAY_BUILD_LEGACY_R1_R3=ON is only supported on Windows x64 builds (native or MinGW cross-compile)")
+    endif()
 endif()
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/MonolithToolchain.cmake")
@@ -19,20 +32,231 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 set(MONOLITH_SRC_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/src")
 set(MONOLITH_SDK_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/sdk")
 
-if(XRAY_USE_MIMALLOC)
+if(XRAY_USE_MIMALLOC AND NOT XRAY_BUILD_PAL_TESTS_ONLY)
     find_package(mimalloc CONFIG REQUIRED)
 endif()
 
-find_library(OGG_LIBRARY NAMES ogg REQUIRED)
-find_library(VORBIS_LIBRARY NAMES vorbis REQUIRED)
-find_library(VORBISFILE_LIBRARY NAMES vorbisfile REQUIRED)
-find_library(JPEG_LIBRARY NAMES jpeg turbojpeg REQUIRED)
+if(XRAY_USE_SDL3 OR XRAY_BUILD_PAL_TESTS_ONLY)
+    find_package(SDL3 CONFIG REQUIRED)
+endif()
+
+# Stage H1 standalone cross-platform PAL + SDL3 module & contract tests
+add_library(monolith_pal STATIC
+    src/xrCore/pal/clock.cpp
+    src/xrCore/pal/sync.cpp
+    src/xrCore/pal/file_mapping.cpp
+    src/xrCore/pal/diagnostics.cpp
+    src/xrCore/pal/case_insensitive_path.cpp
+    src/xrCore/pal/os.cpp
+    src/xrEngine/pal_input_sdl3.cpp
+    src/xrEngine/pal_window_sdl3.cpp
+)
+target_compile_features(monolith_pal PUBLIC cxx_std_23)
+target_include_directories(monolith_pal PUBLIC
+    "${MONOLITH_SRC_ROOT}/xrCore"
+    "${MONOLITH_SRC_ROOT}/xrEngine"
+)
+find_package(Threads REQUIRED)
+target_link_libraries(monolith_pal PUBLIC
+    SDL3::SDL3
+    Threads::Threads
+    $<$<PLATFORM_ID:Linux>:dl>
+)
+
+if(XRAY_ENABLE_TESTS)
+    enable_testing()
+
+    add_executable(h1_pal_core_contract tests/h1_pal_core_contract.cpp)
+    target_link_libraries(h1_pal_core_contract PRIVATE monolith_pal)
+    add_test(NAME h1_pal_core_contract COMMAND h1_pal_core_contract)
+    set_tests_properties(h1_pal_core_contract PROPERTIES TIMEOUT 60)
+
+    add_executable(h1_vfs_case_insensitive_contract tests/h1_vfs_case_insensitive_contract.cpp)
+    target_link_libraries(h1_vfs_case_insensitive_contract PRIVATE monolith_pal)
+    add_test(NAME h1_vfs_case_insensitive_contract COMMAND h1_vfs_case_insensitive_contract)
+    set_tests_properties(h1_vfs_case_insensitive_contract PROPERTIES TIMEOUT 60)
+
+    add_executable(h1_sdl3_window_input_contract tests/h1_sdl3_window_input_contract.cpp)
+    target_link_libraries(h1_sdl3_window_input_contract PRIVATE monolith_pal)
+    add_test(NAME h1_sdl3_window_input_contract COMMAND h1_sdl3_window_input_contract)
+    set_tests_properties(h1_sdl3_window_input_contract PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy" TIMEOUT 60)
+
+    add_executable(camera_viewport_clip_contract tests/camera_viewport_clip_contract.cpp)
+    target_compile_features(camera_viewport_clip_contract PRIVATE cxx_std_23)
+    add_test(NAME camera_viewport_clip_contract COMMAND camera_viewport_clip_contract)
+    set_tests_properties(camera_viewport_clip_contract PROPERTIES TIMEOUT 60)
+
+    add_executable(launcher_config_contract
+        tests/launcher_config_contract.cpp
+        src/launcher/launcher_config.cpp
+    )
+    target_compile_features(launcher_config_contract PRIVATE cxx_std_23)
+    target_include_directories(launcher_config_contract PRIVATE "${MONOLITH_SRC_ROOT}/launcher")
+    add_test(NAME launcher_config_contract COMMAND launcher_config_contract)
+    set_tests_properties(launcher_config_contract PROPERTIES TIMEOUT 30)
+
+    add_executable(renderer_selection_contract
+        tests/renderer_selection_contract.cpp
+    )
+    target_compile_features(renderer_selection_contract PRIVATE cxx_std_23)
+    target_include_directories(renderer_selection_contract PRIVATE "${MONOLITH_SRC_ROOT}/xrEngine")
+    add_test(NAME renderer_selection_contract COMMAND renderer_selection_contract)
+    set_tests_properties(renderer_selection_contract PROPERTIES TIMEOUT 30)
+
+    find_package(Python3 COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        add_test(
+            NAME h1_source_hygiene_contract
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/h1_source_hygiene_contract.py" "${CMAKE_CURRENT_SOURCE_DIR}"
+        )
+        set_tests_properties(h1_source_hygiene_contract PROPERTIES TIMEOUT 30)
+
+        add_test(
+            NAME r1_r2_r3_cmake_contract
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/r1_r2_r3_cmake_contract.py" "${CMAKE_CURRENT_SOURCE_DIR}"
+        )
+        set_tests_properties(r1_r2_r3_cmake_contract PROPERTIES TIMEOUT 30)
+    endif()
+endif()
+
+if(XRAY_BUILD_VULKAN_RHI)
+    add_library(spirv_reflect STATIC
+        "${MONOLITH_SRC_ROOT}/3rd party/spirv_reflect/spirv_reflect.c"
+    )
+    target_include_directories(spirv_reflect PUBLIC
+        "${MONOLITH_SRC_ROOT}/3rd party/spirv_reflect"
+    )
+
+    add_subdirectory("src/Layers/xrRender_VK")
+
+    if(XRAY_ENABLE_TESTS)
+        add_executable(h2_rhi_vulkan_core_contract tests/h2_rhi_vulkan_core_contract.cpp)
+        target_link_libraries(h2_rhi_vulkan_core_contract PRIVATE xrRender_VK_rhi)
+        add_test(NAME h2_rhi_vulkan_core_contract COMMAND h2_rhi_vulkan_core_contract)
+        set_tests_properties(h2_rhi_vulkan_core_contract PROPERTIES TIMEOUT 60)
+
+        add_executable(h2_shader_compiler_cache_contract tests/h2_shader_compiler_cache_contract.cpp)
+        target_link_libraries(h2_shader_compiler_cache_contract PRIVATE xrRender_VK_rhi)
+        add_test(NAME h2_shader_compiler_cache_contract COMMAND h2_shader_compiler_cache_contract)
+        set(_H2_DXC_ENV "SDL_VIDEODRIVER=dummy")
+        if(NOT WIN32 AND EXISTS "/home/hturuta/Stalker/xray-2-2011-main/build/sdk-package-linux-release/lib/libdxcompiler.so")
+            list(APPEND _H2_DXC_ENV "XRAY_DXC_PATH=/home/hturuta/Stalker/xray-2-2011-main/build/sdk-package-linux-release/lib/libdxcompiler.so")
+        endif()
+        set_tests_properties(h2_shader_compiler_cache_contract PROPERTIES ENVIRONMENT "${_H2_DXC_ENV}" TIMEOUT 60)
+
+        add_executable(h2_dds_anomaly_loader_contract tests/h2_dds_anomaly_loader_contract.cpp)
+        target_link_libraries(h2_dds_anomaly_loader_contract PRIVATE xrRender_VK_rhi)
+        add_test(NAME h2_dds_anomaly_loader_contract COMMAND h2_dds_anomaly_loader_contract)
+        set_tests_properties(h2_dds_anomaly_loader_contract PROPERTIES TIMEOUT 60)
+
+        foreach(_h2_vk_test
+            h2_vk_ui_imgui_video_contract
+            h2_vk_level_ogf_scene_contract
+            h2_vk_multithreaded_secondary_cmd_contract
+            h2_vk_materials_blenders_contract
+            h2_vk_grass_effects_weather_contract
+            h2_vk_pip_sss_nvg_ppe_contract
+            h2_vk_taa_soft_particles_contract
+            h2_vk_pom_skin_aniso_contract
+            h2_vk_lru_shadow_atlas_contract
+            h3_vk_gpu_skinning_128bones_contract
+            h3_vk_runtime_lod_contract
+            h3_vk_r5_dx11_parity_contract
+            h4_vk_parallel_pipeline_contract
+        )
+            add_executable(${_h2_vk_test} "tests/${_h2_vk_test}.cpp")
+            target_link_libraries(${_h2_vk_test} PRIVATE xrRender_VK_rhi)
+            add_test(NAME ${_h2_vk_test} COMMAND ${_h2_vk_test})
+            set_tests_properties(${_h2_vk_test} PROPERTIES ENVIRONMENT "${_H2_DXC_ENV}" TIMEOUT 60)
+        endforeach()
+
+        add_executable(h4_mt_stability_contract "tests/h4_mt_stability_contract.cpp")
+        target_compile_features(h4_mt_stability_contract PRIVATE cxx_std_23)
+        target_include_directories(h4_mt_stability_contract PRIVATE "${MONOLITH_SRC_ROOT}/xrCore")
+        target_link_libraries(h4_mt_stability_contract PRIVATE xrRender_VK_rhi)
+        add_test(NAME h4_mt_stability_contract COMMAND h4_mt_stability_contract)
+        set_tests_properties(h4_mt_stability_contract PROPERTIES TIMEOUT 60)
+    endif()
+endif()
+
+add_subdirectory("src/3rd party/luajit-2")
+
+add_library(luajit_marshal_migrator STATIC
+    "src/3rd party/lua-extensions/lj_bc_migrate.c"
+    "src/3rd party/lua-extensions/lmarshal.c"
+    "src/3rd party/lua-extensions/scop_save_migrator.cpp"
+)
+target_compile_features(luajit_marshal_migrator PRIVATE cxx_std_23)
+target_include_directories(luajit_marshal_migrator PUBLIC
+    "${MONOLITH_SRC_ROOT}/3rd party/lua-extensions"
+)
+target_link_libraries(luajit_marshal_migrator PUBLIC luajit)
+
+if(XRAY_ENABLE_TESTS)
+    add_executable(h4_luajit_gc64_save_migration_contract "tests/h4_luajit_gc64_save_migration_contract.cpp")
+    target_compile_features(h4_luajit_gc64_save_migration_contract PRIVATE cxx_std_23)
+    target_link_libraries(h4_luajit_gc64_save_migration_contract PRIVATE luajit_marshal_migrator)
+    target_compile_definitions(h4_luajit_gc64_save_migration_contract PRIVATE
+        XRAY_ANOMALY_DATA_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/../Anomaly"
+    )
+    add_test(NAME h4_luajit_gc64_save_migration_contract COMMAND h4_luajit_gc64_save_migration_contract)
+    set_tests_properties(h4_luajit_gc64_save_migration_contract PROPERTIES TIMEOUT 60)
+endif()
+
+# Stage H5: Bullet Physics backend (btSoftRigidDynamicsWorld) & optional btOptimizedBvh CDB queries
+if(XRAY_PHYSICS_USE_BULLET OR XRAY_COLLISION_USE_BULLET_BVH OR XRAY_ENABLE_TESTS)
+    set(_MONOLITH_BULLET_RESOLVED OFF)
+    if(XRAY_USE_SYSTEM_BULLET AND NOT CMAKE_CROSSCOMPILING AND NOT XRAY_PHYSICS_BULLET_MT)
+        find_package(PkgConfig QUIET)
+        if(PkgConfig_FOUND)
+            pkg_check_modules(BULLET QUIET IMPORTED_TARGET GLOBAL bullet)
+            if(BULLET_FOUND)
+                add_library(monolith_bullet INTERFACE)
+                target_link_libraries(monolith_bullet INTERFACE PkgConfig::BULLET)
+                set(_MONOLITH_BULLET_RESOLVED ON)
+            endif()
+        endif()
+    endif()
+    if(NOT _MONOLITH_BULLET_RESOLVED)
+        add_subdirectory("src/3rd party/bullet3")
+    endif()
+
+    add_subdirectory("src/xrPhysics/bullet")
+
+    if(XRAY_ENABLE_TESTS)
+        add_executable(h5_physics_bullet_parity_contract "tests/h5_physics_bullet_parity_contract.cpp")
+        target_compile_features(h5_physics_bullet_parity_contract PRIVATE cxx_std_23)
+        target_link_libraries(h5_physics_bullet_parity_contract PRIVATE xrPhysics_bullet)
+        add_test(NAME h5_physics_bullet_parity_contract COMMAND h5_physics_bullet_parity_contract)
+        set_tests_properties(h5_physics_bullet_parity_contract PROPERTIES TIMEOUT 60)
+
+        add_executable(h5_cdb_bullet_bvh_parity_contract "tests/h5_cdb_bullet_bvh_parity_contract.cpp")
+        target_compile_features(h5_cdb_bullet_bvh_parity_contract PRIVATE cxx_std_23)
+        target_link_libraries(h5_cdb_bullet_bvh_parity_contract PRIVATE xrPhysics_bullet Threads::Threads)
+        add_test(NAME h5_cdb_bullet_bvh_parity_contract COMMAND h5_cdb_bullet_bvh_parity_contract)
+        set_tests_properties(h5_cdb_bullet_bvh_parity_contract PROPERTIES TIMEOUT 60)
+    endif()
+endif()
+
+if(XRAY_BUILD_PAL_TESTS_ONLY)
+    return()
+endif()
+
+if(WIN32 OR XRAY_BUILD_LINUX_FULL_ENGINE)
+    find_library(OGG_LIBRARY NAMES ogg REQUIRED)
+    find_library(VORBIS_LIBRARY NAMES vorbis REQUIRED)
+    find_library(VORBISFILE_LIBRARY NAMES vorbisfile REQUIRED)
+    if(WIN32)
+        find_library(JPEG_LIBRARY NAMES jpeg turbojpeg REQUIRED)
+    else()
+        find_library(JPEG_LIBRARY NAMES libjpeg.so.62 jpeg REQUIRED)
+    endif()
+endif()
 
 # Layer 0: Core
 add_subdirectory("src/xrCore")
 
 # Layer 1: Third-party & Foundation Engine Subsystems
-add_subdirectory("src/3rd party/luajit-2")
 add_subdirectory("src/3rd party/luabind")
 add_subdirectory("src/3rd party/lua-extensions")
 add_subdirectory("src/Layers/xrAPI")
@@ -40,9 +264,13 @@ add_subdirectory("src/xrXMLParser")
 add_subdirectory("src/xrCDB")
 add_subdirectory("src/xrCPU_Pipe")
 add_subdirectory("src/xrParticles")
+
+if(WIN32 OR XRAY_BUILD_LINUX_FULL_ENGINE)
 add_subdirectory("src/xrNetServer")
 add_subdirectory("src/3rd party/ode")
-add_subdirectory("src/3rd party/OpenAL-new")
+if(WIN32)
+    add_subdirectory("src/3rd party/OpenAL-new")
+endif()
 add_subdirectory("src/xrSound")
 add_subdirectory("src/xrPhysics")
 add_subdirectory("src/3rd party/imgui")
@@ -52,22 +280,235 @@ add_subdirectory("sdk/include/theora" "${CMAKE_BINARY_DIR}/theora")
 # Layer 2A: Additional Third-Party & Compatibility Libraries
 add_subdirectory("src/3rd party/crypto")
 add_subdirectory("src/3rd party/cximage")
+endif()
+
+if(XRAY_BUILD_LINUX_FULL_ENGINE AND NOT WIN32 AND XRAY_BUILD_VULKAN_RHI)
+    add_subdirectory("src/Layers/xrRender_VK/factories")
+    add_subdirectory("src/Layers/xrRender_R5")
+endif()
+
+if(WIN32)
 add_subdirectory("src/3rd party/NVTT")
 add_subdirectory("src/ReShadeCompat")
 
-# Layer 2B: DX11 Renderer (R4)
+# Layer 2B: DX11 Renderer (R4) & Vulkan Renderer Factories Bridge
 add_subdirectory("src/Layers/xrRenderPC_R4")
+if(XRAY_BUILD_LEGACY_R1_R3)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/Layers/xrRenderPC_R1/CMakeLists.txt")
+        add_subdirectory("src/Layers/xrRenderPC_R1")
+    endif()
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/Layers/xrRenderPC_R2/CMakeLists.txt")
+        add_subdirectory("src/Layers/xrRenderPC_R2")
+    endif()
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/Layers/xrRenderPC_R3/CMakeLists.txt")
+        add_subdirectory("src/Layers/xrRenderPC_R3")
+    endif()
+endif()
+if(XRAY_BUILD_VULKAN_RHI)
+    add_subdirectory("src/Layers/xrRender_VK/factories")
+    add_library(xrRender_R5_bridge STATIC src/Layers/xrRenderPC_R4/r5_vulkan_render.cpp)
+    target_compile_features(xrRender_R5_bridge PRIVATE cxx_std_23)
+    target_compile_definitions(xrRender_R5_bridge PRIVATE USE_DX11 XRRENDER_R4_EXPORTS)
+    target_include_directories(xrRender_R5_bridge SYSTEM AFTER PRIVATE "${MONOLITH_SDK_ROOT}/include/dxsdk")
+    target_link_libraries(xrRender_R5_bridge PRIVATE xrRender_R4 xrRender_VK_factories)
+endif()
+endif() # WIN32
 
+if(WIN32 OR (XRAY_BUILD_LINUX_FULL_ENGINE AND XRAY_BUILD_VULKAN_RHI))
 # Layer 2C: Core Engine Library (xrEngine)
 add_subdirectory("src/xrEngine")
 
 # Layer 2D: Game Logic Library (xrGame)
 add_subdirectory("src/xrGame")
+endif()
 
-# Layer 2E: Main Engine Executable (xrEngine.exe)
-add_executable(xrEngine WIN32
+if(WIN32)
+get_filename_component(_MINGW_BIN_DIR "${CMAKE_CXX_COMPILER}" DIRECTORY)
+set(_MINGW_DLL_SEARCH_DIRS "${_MINGW_BIN_DIR}")
+foreach(_root_dir IN LISTS CMAKE_FIND_ROOT_PATH)
+    if(EXISTS "${_root_dir}/bin")
+        list(APPEND _MINGW_DLL_SEARCH_DIRS "${_root_dir}/bin")
+    endif()
+endforeach()
+list(REMOVE_DUPLICATES _MINGW_DLL_SEARCH_DIRS)
+
+set(_XRENGINE_RUNTIME_DLLS
+    "${MONOLITH_SDK_ROOT}/binaries/discord_game_sdk.dll"
+)
+foreach(_dll_name
+    libicuuc78.dll
+    libicudt78.dll
+    icuuc78.dll
+    icudata78.dll
+    libwinpthread-1.dll
+    libgcc_s_seh-1.dll
+    libstdc++-6.dll
+    libjpeg-8.dll
+    libjpeg-62.dll
+    libogg-0.dll
+    libvorbis-0.dll
+    libvorbisfile-3.dll
+)
+    foreach(_dir IN LISTS _MINGW_DLL_SEARCH_DIRS)
+        if(EXISTS "${_dir}/${_dll_name}")
+            list(APPEND _XRENGINE_RUNTIME_DLLS "${_dir}/${_dll_name}")
+            break()
+        endif()
+    endforeach()
+endforeach()
+if(XRAY_USE_MIMALLOC)
+    foreach(_dir IN LISTS _MINGW_DLL_SEARCH_DIRS)
+        if(EXISTS "${_dir}/libmimalloc.dll")
+            list(APPEND _XRENGINE_RUNTIME_DLLS "${_dir}/libmimalloc.dll")
+            break()
+        endif()
+    endforeach()
+endif()
+if(XRAY_USE_SDL3)
+    foreach(_dir IN LISTS _MINGW_DLL_SEARCH_DIRS)
+        if(EXISTS "${_dir}/SDL3.dll")
+            list(APPEND _XRENGINE_RUNTIME_DLLS "${_dir}/SDL3.dll")
+            break()
+        endif()
+    endforeach()
+endif()
+
+function(monolith_add_windows_engine_executable)
+    cmake_parse_arguments(ARG "" "TARGET;RENDERER_DEFINE;CXX_STANDARD_FEATURE" "RENDERER_LIBS;EXTRA_COMPILE_DEFS;DIRECTX_LIBS" ${ARGN})
+    add_executable(${ARG_TARGET} WIN32
+        src/xrEngine/x_ray.cpp
+        src/xrEngine/EngineAPI.cpp
+        src/xrEngine/xr_ioc_cmd.cpp
+        src/xrEngine/GIFResource.cpp
+        src/xrEngine/resource.rc
+    )
+    if(ARG_CXX_STANDARD_FEATURE)
+        target_compile_features(${ARG_TARGET} PRIVATE ${ARG_CXX_STANDARD_FEATURE})
+    endif()
+    target_include_directories(${ARG_TARGET} PRIVATE
+        "${MONOLITH_SRC_ROOT}/xrEngine"
+        "${MONOLITH_SRC_ROOT}"
+        "${MONOLITH_SRC_ROOT}/Include"
+        "${MONOLITH_SRC_ROOT}/3rd party"
+        "${MONOLITH_SRC_ROOT}/3rd party/imgui"
+        "${MONOLITH_SRC_ROOT}/3rd party/giflib"
+        "${MONOLITH_SDK_ROOT}/include"
+        "${MONOLITH_SDK_ROOT}/include/OpenAutomate"
+    )
+    target_include_directories(${ARG_TARGET} SYSTEM AFTER PRIVATE
+        "${MONOLITH_SDK_ROOT}/include/dxsdk"
+    )
+    target_compile_definitions(${ARG_TARGET} PRIVATE
+        ${ARG_RENDERER_DEFINE}
+        ${ARG_EXTRA_COMPILE_DEFS}
+        ENGINE_BUILD
+        AL_LIBTYPE_STATIC
+        $<$<BOOL:${XRAY_USE_SDL3}>:XRAY_USE_SDL3>
+    )
+    string(JOIN "," _renderer_libs_csv ${ARG_RENDERER_LIBS})
+    target_link_libraries(${ARG_TARGET} PRIVATE
+        "$<LINK_GROUP:RESCAN,xrEngine_lib,xrGame,${_renderer_libs_csv},xrPhysics,xrSound,xrNetServer,xrCDB,xrParticles,xrXMLParser,xrAPI,xrCore,luabind,luajit,lua_extensions,crypto,cximage,NVTT,ReShadeCompat,imgui,giflib,theora,ode,OpenAL-new,xrCPU_Pipe>"
+        ${ARG_DIRECTX_LIBS}
+        $<$<BOOL:${XRAY_USE_SDL3}>:SDL3::SDL3>
+        $<$<NOT:$<BOOL:${XRAY_USE_SDL3}>>:dinput8>
+        dsound
+        xinput
+        icuuc
+        cfgmgr32
+        vfw32
+        winmm
+        ws2_32
+        iphlpapi
+        dbghelp
+        psapi
+        imm32
+        ole32
+        oleaut32
+        uuid
+        shlwapi
+        comctl32
+        gdi32
+        user32
+        advapi32
+        shell32
+        version
+        setupapi
+        bcrypt
+        crypt32
+        avrt
+    )
+    add_custom_command(TARGET ${ARG_TARGET} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${_XRENGINE_RUNTIME_DLLS}
+            "$<TARGET_FILE_DIR:${ARG_TARGET}>"
+        COMMENT "Staging runtime DLLs alongside $<TARGET_FILE_NAME:${ARG_TARGET}>"
+    )
+endfunction()
+
+# Layer 2E: Main Engine Executable (xrEngine.exe — R4 DX11 + optional R5 Vulkan)
+set(_R4_RENDERER_LIBS xrRender_R4 imgui_dx11)
+set(_R4_EXTRA_DEFS)
+if(TARGET xrRender_R5_bridge)
+    list(APPEND _R4_RENDERER_LIBS xrRender_R5_bridge xrRender_VK_factories)
+    list(APPEND _R4_EXTRA_DEFS XRAY_ENABLE_R5_BRIDGE)
+endif()
+monolith_add_windows_engine_executable(
+    TARGET xrEngine
+    RENDERER_DEFINE STATIC_RENDERER_R4
+    RENDERER_LIBS ${_R4_RENDERER_LIBS}
+    EXTRA_COMPILE_DEFS ${_R4_EXTRA_DEFS}
+    DIRECTX_LIBS d3d11 d3dx9_43 d3dx10_43 dxgi dxguid d3dcompiler d3d10
+)
+
+if(XRAY_BUILD_LEGACY_R1_R3)
+    if(TARGET xrRender_R1)
+        monolith_add_windows_engine_executable(
+            TARGET xrEngine_R1
+            RENDERER_DEFINE STATIC_RENDERER_R1
+            CXX_STANDARD_FEATURE cxx_std_23
+            RENDERER_LIBS xrRender_R1 imgui_dx9
+            DIRECTX_LIBS d3d9 d3dx9_43 dxguid
+        )
+    endif()
+    if(TARGET xrRender_R2)
+        monolith_add_windows_engine_executable(
+            TARGET xrEngine_R2
+            RENDERER_DEFINE STATIC_RENDERER_R2
+            CXX_STANDARD_FEATURE cxx_std_23
+            RENDERER_LIBS xrRender_R2 imgui_dx9
+            DIRECTX_LIBS d3d9 d3dx9_43 dxguid
+        )
+    endif()
+    if(TARGET xrRender_R3)
+        monolith_add_windows_engine_executable(
+            TARGET xrEngine_R3
+            RENDERER_DEFINE STATIC_RENDERER_R3
+            CXX_STANDARD_FEATURE cxx_std_23
+            RENDERER_LIBS xrRender_R3 imgui_dx10
+            DIRECTX_LIBS d3d10 d3dx10_43 d3dx9_43 dxgi dxguid d3dcompiler
+        )
+    endif()
+endif()
+
+add_executable(AnomalyLauncher WIN32
+    src/launcher/anomaly_launcher_win.cpp
+    src/launcher/launcher_config.cpp
+    src/launcher/anomaly_launcher.rc
+)
+target_compile_features(AnomalyLauncher PRIVATE cxx_std_23)
+target_include_directories(AnomalyLauncher PRIVATE "${MONOLITH_SRC_ROOT}/launcher")
+target_link_options(AnomalyLauncher PRIVATE -municode -static -static-libgcc -static-libstdc++)
+if(MINGW AND XRAY_ENABLE_X86_64_V3)
+    # The launcher must run on baseline CPUs to select a compatible engine.
+    target_compile_options(AnomalyLauncher PRIVATE -march=x86-64)
+    target_link_options(AnomalyLauncher PRIVATE -march=x86-64)
+endif()
+target_link_libraries(AnomalyLauncher PRIVATE gdiplus comctl32 ole32 user32 gdi32 shell32 advapi32)
+elseif(XRAY_BUILD_LINUX_FULL_ENGINE AND XRAY_BUILD_VULKAN_RHI)
+find_library(ICUUC_LIBRARY NAMES icuuc libicuuc.so.78 REQUIRED)
+
+add_executable(xrEngine
     src/xrEngine/x_ray.cpp
-    src/xrEngine/resource.rc
 )
 target_include_directories(xrEngine PRIVATE
     "${MONOLITH_SRC_ROOT}/xrEngine"
@@ -79,91 +520,55 @@ target_include_directories(xrEngine PRIVATE
     "${MONOLITH_SDK_ROOT}/include"
     "${MONOLITH_SDK_ROOT}/include/OpenAutomate"
 )
-target_include_directories(xrEngine SYSTEM AFTER PRIVATE
-    "${MONOLITH_SDK_ROOT}/include/dxsdk"
-)
 target_compile_definitions(xrEngine PRIVATE
-    STATIC_RENDERER_R4
     ENGINE_BUILD
-    AL_LIBTYPE_STATIC
+    XRAY_NATIVE_R5
+    XRAY_ENABLE_R5_BRIDGE
+    $<$<BOOL:${XRAY_USE_SDL3}>:XRAY_USE_SDL3>
 )
 target_link_libraries(xrEngine PRIVATE
-    "$<LINK_GROUP:RESCAN,xrEngine_lib,xrGame,xrRender_R4,xrPhysics,xrSound,xrNetServer,xrCDB,xrParticles,xrXMLParser,xrAPI,xrCore,luabind,luajit,lua_extensions,crypto,cximage,NVTT,ReShadeCompat,imgui,giflib,theora,ode,OpenAL-new,xrCPU_Pipe>"
-    d3d11
-    d3dx9_43
-    d3dx10_43
-    dxgi
-    dxguid
-    d3dcompiler
-    d3d10
-    dinput8
-    dsound
-    xinput
-    icuuc
-    cfgmgr32
-    vfw32
-    winmm
-    ws2_32
-    iphlpapi
-    dbghelp
-    psapi
-    imm32
-    ole32
-    oleaut32
-    uuid
-    shlwapi
-    comctl32
-    gdi32
-    user32
-    advapi32
-    shell32
-    version
-    setupapi
-    bcrypt
-    crypt32
-    avrt
+    "$<LINK_GROUP:RESCAN,xrEngine_lib,xrGame,xrRender_R5,xrRender_VK_factories,xrRender_VK_rhi,monolith_pal,xrPhysics,xrPhysics_bullet,xrSound,xrNetServer,xrCDB,xrParticles,xrXMLParser,xrAPI,xrCore,luabind,luajit,lua_extensions,crypto,cximage,imgui,giflib,theora,ode,xrCPU_Pipe>"
+    SDL3::SDL3
+    ${ICUUC_LIBRARY}
+    dl
+    Threads::Threads
 )
-
-get_filename_component(_MINGW_BIN_DIR "${CMAKE_CXX_COMPILER}" DIRECTORY)
-set(_XRENGINE_RUNTIME_DLLS
-    "${MONOLITH_SDK_ROOT}/binaries/discord_game_sdk.dll"
-)
-foreach(_dll_name
-    libicuuc78.dll
-    libicudt78.dll
-    libwinpthread-1.dll
-    libgcc_s_seh-1.dll
-    libstdc++-6.dll
-    libjpeg-8.dll
-    libogg-0.dll
-    libvorbis-0.dll
-    libvorbisfile-3.dll
-)
-    if(EXISTS "${_MINGW_BIN_DIR}/${_dll_name}")
-        list(APPEND _XRENGINE_RUNTIME_DLLS "${_MINGW_BIN_DIR}/${_dll_name}")
-    endif()
-endforeach()
-if(XRAY_USE_MIMALLOC AND EXISTS "${_MINGW_BIN_DIR}/libmimalloc.dll")
-    list(APPEND _XRENGINE_RUNTIME_DLLS "${_MINGW_BIN_DIR}/libmimalloc.dll")
+set_target_properties(xrEngine PROPERTIES BUILD_RPATH "$ORIGIN")
+if(EXISTS "/home/hturuta/Stalker/xray-2-2011-main/build/sdk-package-linux-release/lib/libdxcompiler.so")
+    add_custom_command(TARGET xrEngine POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "/home/hturuta/Stalker/xray-2-2011-main/build/sdk-package-linux-release/lib/libdxcompiler.so"
+            "$<TARGET_FILE_DIR:xrEngine>/libdxcompiler.so"
+        COMMENT "Staging libdxcompiler.so alongside xrEngine"
+    )
 endif()
-add_custom_command(TARGET xrEngine POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${_XRENGINE_RUNTIME_DLLS}
-        "$<TARGET_FILE_DIR:xrEngine>"
-    COMMENT "Staging runtime DLLs alongside xrEngine.exe"
+
+add_executable(AnomalyVK
+    src/launcher/linux_launcher.cpp
 )
+target_compile_features(AnomalyVK PRIVATE cxx_std_23)
+endif() # WIN32 / Linux full engine
 
 # Tests
 if(XRAY_ENABLE_TESTS)
     enable_testing()
+    if(CMAKE_CROSSCOMPILING AND WIN32)
+        set(_H0_TEST_WORK_DIR "Z:${CMAKE_BINARY_DIR}/test_work")
+    else()
+        set(_H0_TEST_WORK_DIR "${CMAKE_BINARY_DIR}/test_work")
+    endif()
     add_executable(h0_xrcore_smoke tests/h0_xrcore_smoke.cpp)
     target_link_libraries(h0_xrcore_smoke PRIVATE xrCore)
     target_compile_definitions(h0_xrcore_smoke PRIVATE
         "ANOMALY_GAME_DIR=\"${XRAY_ANOMALY_DIR}\""
-        "TEST_WORK_DIR=\"${CMAKE_BINARY_DIR}/test_work\""
+        "TEST_WORK_DIR=\"${_H0_TEST_WORK_DIR}\""
     )
     add_test(NAME h0_xrcore_smoke COMMAND h0_xrcore_smoke)
     set_tests_properties(h0_xrcore_smoke PROPERTIES ENVIRONMENT "XRAY_NO_DIALOGS=1" TIMEOUT 60)
+
+    add_executable(npc_torch_motion_contract tests/npc_torch_motion_contract.cpp)
+    target_link_libraries(npc_torch_motion_contract PRIVATE xrCore)
+    add_test(NAME npc_torch_motion_contract COMMAND npc_torch_motion_contract)
 
     add_executable(h0_layer1_smoke tests/h0_layer1_smoke.cpp)
     target_link_libraries(h0_layer1_smoke PRIVATE
@@ -177,8 +582,20 @@ if(XRAY_ENABLE_TESTS)
     )
     target_compile_definitions(h0_layer1_smoke PRIVATE
         "ANOMALY_GAME_DIR=\"${XRAY_ANOMALY_DIR}\""
-        "TEST_WORK_DIR=\"${CMAKE_BINARY_DIR}/test_work\""
+        "TEST_WORK_DIR=\"${_H0_TEST_WORK_DIR}\""
     )
     add_test(NAME h0_layer1_smoke COMMAND h0_layer1_smoke)
     set_tests_properties(h0_layer1_smoke PROPERTIES ENVIRONMENT "XRAY_NO_DIALOGS=1" TIMEOUT 60)
+endif()
+
+if(XRAY_ENABLE_TESTS AND XRAY_BUILD_LINUX_FULL_ENGINE AND NOT WIN32)
+    add_executable(h0_layer2_smoke tests/h0_layer2_smoke.cpp tests/h0_layer2_image_codecs.cpp)
+    target_link_libraries(h0_layer2_smoke PRIVATE xrSound xrPhysics xrNetServer crypto cximage theora giflib imgui)
+    target_compile_definitions(h0_layer2_smoke PRIVATE
+        "ANOMALY_GAME_DIR=\"${XRAY_ANOMALY_DIR}\""
+        "TEST_WORK_DIR=\"${_H0_TEST_WORK_DIR}\""
+        $<$<BOOL:${XRAY_PHYSICS_USE_BULLET}>:XRAY_TEST_BULLET>
+    )
+    add_test(NAME h0_layer2_smoke COMMAND h0_layer2_smoke)
+    set_tests_properties(h0_layer2_smoke PROPERTIES ENVIRONMENT "XRAY_NO_DIALOGS=1;ALSOFT_DRIVERS=null" TIMEOUT 60)
 endif()

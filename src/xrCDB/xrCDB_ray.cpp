@@ -1,4 +1,4 @@
-#include "stdafx.h"
+#include "StdAfx.h"
 #pragma hdrstop
 #pragma warning(push)
 #pragma warning(disable:4995)
@@ -6,13 +6,19 @@
 #pragma warning(pop)
 
 #include "xrCDB.h"
+#ifdef XRAY_COLLISION_USE_BULLET_BVH
+#include "../xrPhysics/bullet/bullet_cdb_bvh.h"
+#endif
 
 using namespace CDB;
 using namespace Opcode;
 
 // can you say "barebone"?
-#ifndef _MM_ALIGN16
-#	define _MM_ALIGN16	__declspec(align(16))
+#undef _MM_ALIGN16
+#if defined(__GNUC__) || defined(__clang__)
+#define _MM_ALIGN16 __attribute__((aligned(16)))
+#else
+#define _MM_ALIGN16 __declspec(align(16))
 #endif // _MM_ALIGN16
 
 struct _MM_ALIGN16 vec_t : public Fvector3
@@ -34,6 +40,9 @@ struct _MM_ALIGN16 ray_t
 	vec_t inv_dir;
 	vec_t fwd_dir;
 };
+
+static_assert(alignof(vec_t) == 16 && alignof(aabb_t) == 16 && alignof(ray_t) == 16,
+              "SSE ray types must be 16-byte aligned");
 
 struct ray_segment_t
 {
@@ -408,11 +417,40 @@ public:
 void COLLIDER::ray_query(const MODEL* m_def, const Fvector& r_start, const Fvector& r_dir, float r_range)
 {
 	m_def->syncronize();
+	r_clear();
+
+#ifdef XRAY_COLLISION_USE_BULLET_BVH
+	if (!m_def->bullet_bvh) return;
+	uint32_t opts = 0;
+	if (ray_mode & OPT_ONLYFIRST)   opts |= xray::physics::bullet::kCdbOptOnlyFirst;
+	if (ray_mode & OPT_ONLYNEAREST) opts |= xray::physics::bullet::kCdbOptOnlyNearest;
+	if (ray_mode & OPT_CULL)        opts |= xray::physics::bullet::kCdbOptCull;
+
+	std::vector<xray::physics::bullet::CdbHitResult> hits;
+	m_def->bullet_bvh->ray_query(
+		{r_start.x, r_start.y, r_start.z},
+		{r_dir.x, r_dir.y, r_dir.z},
+		r_range,
+		opts,
+		hits);
+	for (const auto& h : hits)
+	{
+		RESULT& R = r_add();
+		R.id = h.id;
+		R.range = h.range;
+		R.u = h.u;
+		R.v = h.v;
+		R.verts[0].set(h.verts[0].x, h.verts[0].y, h.verts[0].z);
+		R.verts[1].set(h.verts[1].x, h.verts[1].y, h.verts[1].z);
+		R.verts[2].set(h.verts[2].x, h.verts[2].y, h.verts[2].z);
+		R.dummy = h.dummy;
+	}
+	return;
+#endif
 
 	// Get nodes
 	const AABBNoLeafTree* T = (const AABBNoLeafTree*)m_def->tree->GetTree();
 	const AABBNoLeafNode* N = T->GetNodes();
-	r_clear();
 
 	if (CPU::ID.feature & _CPU_FEATURE_SSE)
 	{

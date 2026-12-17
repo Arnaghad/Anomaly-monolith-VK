@@ -17,6 +17,72 @@ struct SEnumVerticesCallback;
 // 10 fps
 #define UCalc_Interval		(u32(100))
 
+static constexpr u16 MAX_BONES_128 = 128;
+
+struct BoneVisMask128
+{
+	u64 words[2] = {0, 0};
+
+	IC void zero()
+	{
+		words[0] = 0;
+		words[1] = 0;
+	}
+
+	IC void set(u16 bone_id, bool val)
+	{
+		if (bone_id >= MAX_BONES_128)
+			return;
+		u64 const bit = u64(1) << (bone_id & 63u);
+		u32 const word = bone_id >> 6u;
+		if (val)
+			words[word] |= bit;
+		else
+			words[word] &= ~bit;
+	}
+
+	IC void set_all(u16 count)
+	{
+		zero();
+		u16 const limit = count < MAX_BONES_128 ? count : MAX_BONES_128;
+		for (u16 i = 0; i < limit; ++i)
+			set(i, true);
+	}
+
+	IC bool is(u16 bone_id) const
+	{
+		if (bone_id >= MAX_BONES_128)
+			return false;
+		return (words[bone_id >> 6u] & (u64(1) << (bone_id & 63u))) != 0;
+	}
+
+	IC u64 low64() const { return words[0]; }
+	IC u64 high64() const { return words[1]; }
+
+	IC void assign_low64(u64 mask)
+	{
+		words[0] = mask;
+		words[1] = 0;
+	}
+
+	IC u16 count_visible(u16 bone_count) const
+	{
+		u16 const limit = bone_count < MAX_BONES_128 ? bone_count : MAX_BONES_128;
+		u16 total = 0;
+		for (u16 i = 0; i < limit; ++i)
+		{
+			if (is(i))
+				++total;
+		}
+		return total;
+	}
+
+	bool operator==(BoneVisMask128 const& o) const
+	{
+		return words[0] == o.words[0] && words[1] == o.words[1];
+	}
+};
+
 class IKinematics
 {
 public:
@@ -75,6 +141,17 @@ public:
 	virtual void LL_SetBoneVisible(u16 bone_id, BOOL val, BOOL bRecursive) = 0;
 	virtual u64 _BCL LL_GetBonesVisible() = 0;
 	virtual void LL_SetBonesVisible(u64 mask) = 0;
+	virtual BoneVisMask128 _BCL LL_GetBonesVisible128()
+	{
+		BoneVisMask128 mask;
+		mask.assign_low64(LL_GetBonesVisible());
+		return mask;
+	}
+	virtual void LL_SetBonesVisible128(BoneVisMask128 const& mask)
+	{
+		LL_SetBonesVisible(mask.low64());
+	}
+	virtual u16 LL_MaxBoneCount() const { return MAX_BONES_128; }
 
 	//--DSR-- SilencerOverheat_start
 	virtual IRenderVisual* GetVisualByBone(u16 bone_id) = 0;
@@ -84,6 +161,10 @@ public:
 	// Main functionality
 	virtual void CalculateBones(BOOL bForceExact = FALSE) = 0; // Recalculate skeleton
 	virtual void CalculateBones_Invalidate() = 0;
+	virtual bool NeedsCalculateBones() const { return true; }
+	virtual bool CanCalculateBonesParallel() { return false; }
+	virtual void PreCalculateBones_MainThread() {}
+	virtual u32 LL_GetCalcSerial() const { return 0; }
 	// Copy the current bone transforms of another model
 	virtual bool CopyBonesFrom(IKinematics* from) = 0;
 	virtual void Callback(UpdateCallback C, void* Param) = 0;

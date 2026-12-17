@@ -27,6 +27,7 @@ class ENGINE_API CTheoraSurface
 	BOOL ready;
 	BOOL bShaderYUV2RGB;
 	int prefetch;
+	void DecompressFrameImpl(u32* dst, u32 row_padding, int& count, bool shader_yuv);
 public:
 	BOOL playing;
 	BOOL looped;
@@ -46,6 +47,7 @@ public:
 
 	BOOL Update(u32 _time);
 	void DecompressFrame(u32* dst, u32 _width, int& count);
+	void DecompressFrameRGBA(u32* dst, u32 row_pitch_pixels);
 
 	void Play(BOOL _looped, u32 _time);
 	void Pause(BOOL _pause) { playing = !_pause; }

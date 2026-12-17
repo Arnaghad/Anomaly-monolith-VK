@@ -1,10 +1,13 @@
 #include "stdafx.h"
 
 #include "../Include/xrRender/DrawUtils.h"
-#include "render.h"
+#include "IRender.h"
 #include "IGame_Persistent.h"
-#include "xr_IOConsole.h"
+#include "XR_IOConsole.h"
 #include "MonitorList.h"
+#if defined(XRAY_USE_SDL3)
+#include "pal_window_sdl3.h"
+#endif
 
 void CRenderDevice::_Destroy(BOOL bKeepTextures)
 {
@@ -28,8 +31,22 @@ void CRenderDevice::Destroy(void)
 
 	Log("Destroying Direct3D...");
 
-	ShowCursor(TRUE);
-	ClipCursor(NULL);
+#if defined(XRAY_USE_SDL3)
+	if (m_sdl_window && m_sdl_window->valid())
+	{
+		m_sdl_window->set_mouse_grab(false);
+		m_sdl_window->set_cursor_visible(true);
+	}
+#ifdef _WIN32
+	else
+#endif
+#endif
+#ifdef _WIN32
+	{
+		ShowCursor(TRUE);
+		ClipCursor(NULL);
+	}
+#endif
 	m_pRender->ValidateHW();
 
 	_Destroy(FALSE);
@@ -53,6 +70,14 @@ void CRenderDevice::Destroy(void)
 	RenderFactory->DestroyRenderDeviceRender(m_pRender);
 	m_pRender = 0;
 	xr_delete(Statistic);
+
+	if (m_sdl_window)
+	{
+		m_sdl_window->destroy();
+		xr_delete(m_sdl_window);
+	}
+	m_surface = {};
+	m_hWnd = NULL;
 }
 
 #include "IGame_Level.h"
@@ -77,10 +102,31 @@ void CRenderDevice::Reset(bool precache)
 	u32 dwWidth_before = dwWidth;
 	u32 dwHeight_before = dwHeight;
 
-	ShowCursor(TRUE);
+#if defined(XRAY_USE_SDL3)
+	if (m_sdl_window && m_sdl_window->valid())
+		m_sdl_window->set_cursor_visible(true);
+#ifdef _WIN32
+	else
+#endif
+#endif
+#ifdef _WIN32
+		ShowCursor(TRUE);
+#endif
+#ifndef _WIN32
+	if (m_sdl_window && m_sdl_window->valid())
+	{
+		const bool fullscreen = (SDL_GetWindowFlags(m_sdl_window->sdl_handle()) & SDL_WINDOW_FULLSCREEN) != 0;
+		if (fullscreen != (g_screenmode != 0))
+		{
+			m_sdl_window->set_mode(g_screenmode ? xray::pal::WindowMode::Fullscreen : xray::pal::WindowMode::Windowed,
+				psCurrentVidMode[0], psCurrentVidMode[1]);
+			SDL_SyncWindow(m_sdl_window->sdl_handle());
+		}
+	}
+#endif
 	u32 tm_start = TimerAsync();
 
-	m_pRender->Reset(m_hWnd, dwWidth, dwHeight, fWidth_2, fHeight_2);
+	m_pRender->Reset(m_surface, dwWidth, dwHeight, fWidth_2, fHeight_2);
 
 	if (g_pGamePersistent)
 		g_pGamePersistent->Environment().bNeed_re_create_env = TRUE;
@@ -101,24 +147,50 @@ void CRenderDevice::Reset(bool precache)
 		seqResolutionChanged.Process(rp_ScreenResolutionChanged);
 	}
 
+#ifdef _WIN32
 	if (g_screenmode == 1)
 	{
 		u32 w, h;
 		int monX, monY;
 		GetMonitorResolution(w, h);
 		GetMonitorPosition(monX, monY);
-		SetWindowLongPtr(Device.m_hWnd, GWL_STYLE, WS_VISIBLE | WS_POPUP);
-		SetWindowPos(Device.m_hWnd, HWND_TOP, monX, monY, w, h, SWP_FRAMECHANGED);
+		if (m_sdl_window && m_sdl_window->valid())
+		{
+			m_sdl_window->set_position(monX, monY);
+			m_sdl_window->set_mode(xray::pal::WindowMode::Borderless, w, h);
+		}
+		else
+		{
+			SetWindowLongPtr(Device.m_hWnd, GWL_STYLE, WS_VISIBLE | WS_POPUP);
+			SetWindowPos(Device.m_hWnd, HWND_TOP, monX, monY, w, h, SWP_FRAMECHANGED);
+		}
 	}
+#endif
 
 #ifndef DEDICATED_SERVER
-	ShowCursor(FALSE);
-	RECT winRect;
-	GetClientRect(m_hWnd, &winRect);
-	clientWidth = winRect.right;
-	clientHeight = winRect.bottom;
-	MapWindowPoints(m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
-	ClipCursor(&winRect);
+#if defined(XRAY_USE_SDL3)
+	if (m_sdl_window && m_sdl_window->valid())
+	{
+		m_sdl_window->get_client_size(clientWidth, clientHeight);
+		const bool focused = m_sdl_window->has_input_focus();
+		m_sdl_window->set_cursor_visible(!focused);
+		m_sdl_window->set_mouse_grab(focused);
+	}
+#ifdef _WIN32
+	else
+#endif
+#endif
+#ifdef _WIN32
+	{
+		ShowCursor(FALSE);
+		RECT winRect;
+		GetClientRect(m_hWnd, &winRect);
+		clientWidth = winRect.right;
+		clientHeight = winRect.bottom;
+		MapWindowPoints(m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
+		ClipCursor(&winRect);
+	}
+#endif
 #endif
 
 	m_imgui.OnDeviceResetEnd();
@@ -132,7 +204,15 @@ bool CRenderDevice::ChangeOutputMonitor(HMONITOR hTargetMon)
 		return false;
 	if (s_swap_in_progress)
 		return false;
+#if defined(XRAY_USE_SDL3)
+	if ((m_sdl_window && m_sdl_window->is_minimized())
+#ifdef _WIN32
+		|| IsIconic(m_hWnd)
+#endif
+	)
+#else
 	if (IsIconic(m_hWnd))
+#endif
 	{
 		Msg("* vid_monitor: window is minimised, deferring monitor switch to restart");
 		return false;
@@ -156,24 +236,46 @@ bool CRenderDevice::ChangeOutputMonitor(HMONITOR hTargetMon)
 	use_reshade = false;
 
 	m_imgui.OnDeviceResetBegin();
-	ShowCursor(TRUE);
+#if defined(XRAY_USE_SDL3)
+	if (m_sdl_window && m_sdl_window->valid())
+		m_sdl_window->set_cursor_visible(true);
+#ifdef _WIN32
+	else
+#endif
+#endif
+#ifdef _WIN32
+		ShowCursor(TRUE);
+#endif
 
 	u32 dwWidth_before  = dwWidth;
 	u32 dwHeight_before = dwHeight;
 
-	bool switched = m_pRender->SwitchOutputMonitor(hTargetMon, m_hWnd,
-	                                               g_screenmode,
-	                                               psCurrentVidMode[0], psCurrentVidMode[1]);
+	bool switched = m_pRender->SwitchOutputMonitor(
+		static_cast<u64>(reinterpret_cast<std::uintptr_t>(hTargetMon)),
+		m_surface,
+		g_screenmode,
+		psCurrentVidMode[0],
+		psCurrentVidMode[1]
+	);
 
 	if (!switched)
 	{
 		m_imgui.OnDeviceResetEnd();
-		ShowCursor(FALSE);
+#if defined(XRAY_USE_SDL3)
+		if (m_sdl_window && m_sdl_window->valid())
+			m_sdl_window->set_cursor_visible(false);
+#ifdef _WIN32
+		else
+#endif
+#endif
+#ifdef _WIN32
+			ShowCursor(FALSE);
+#endif
 		use_reshade = init_reshade();
 		return false;
 	}
 
-	m_pRender->Reset(m_hWnd, dwWidth, dwHeight, fWidth_2, fHeight_2);
+	m_pRender->Reset(m_surface, dwWidth, dwHeight, fWidth_2, fHeight_2);
 
 	if (g_pGamePersistent)
 		g_pGamePersistent->Environment().bNeed_re_create_env = TRUE;
@@ -187,13 +289,28 @@ bool CRenderDevice::ChangeOutputMonitor(HMONITOR hTargetMon)
 		seqResolutionChanged.Process(rp_ScreenResolutionChanged);
 
 #ifndef DEDICATED_SERVER
-	ShowCursor(FALSE);
-	RECT winRect;
-	GetClientRect(m_hWnd, &winRect);
-	clientWidth  = winRect.right;
-	clientHeight = winRect.bottom;
-	MapWindowPoints(m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
-	ClipCursor(&winRect);
+#if defined(XRAY_USE_SDL3)
+	if (m_sdl_window && m_sdl_window->valid())
+	{
+		m_sdl_window->get_client_size(clientWidth, clientHeight);
+		m_sdl_window->set_cursor_visible(false);
+		m_sdl_window->set_mouse_grab(true);
+	}
+#ifdef _WIN32
+	else
+#endif
+#endif
+#ifdef _WIN32
+	{
+		ShowCursor(FALSE);
+		RECT winRect;
+		GetClientRect(m_hWnd, &winRect);
+		clientWidth  = winRect.right;
+		clientHeight = winRect.bottom;
+		MapWindowPoints(m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
+		ClipCursor(&winRect);
+	}
+#endif
 #endif
 
 	m_imgui.OnDeviceResetEnd();

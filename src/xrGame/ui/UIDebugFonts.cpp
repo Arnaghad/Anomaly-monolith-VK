@@ -1,7 +1,7 @@
 #include "StdAfx.h"
 #include "UIDebugFonts.h"
 #include "UIDialogHolder.h"
-#include "dinput.h"
+#include <xr_input_keys.h>
 
 
 CUIDebugFonts::CUIDebugFonts()

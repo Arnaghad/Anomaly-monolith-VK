@@ -36,6 +36,10 @@ struct SGameTaskKey : public IPureSerializeObject<IReader, IWriter>, public IPur
 	{
 	};
 
+	SGameTaskKey(const SGameTaskKey&) = default;
+	SGameTaskKey& operator=(const SGameTaskKey&) = default;
+	virtual ~SGameTaskKey();
+
 
 	virtual void save(IWriter& stream);
 	virtual void load(IReader& stream);

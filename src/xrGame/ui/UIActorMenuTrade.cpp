@@ -12,14 +12,14 @@
 
 #include "../InventoryOwner.h"
 #include "../Inventory.h"
-#include "../Trade.h"
+#include "../trade.h"
 #include "../Entity.h"
 #include "../Actor.h"
 #include "../Weapon.h"
 #include "../trade_parameters.h"
 #include "../inventory_item_object.h"
 #include "../string_table.h"
-#include "../ai/monsters/BaseMonster/base_monster.h"
+#include "../ai/monsters/basemonster/base_monster.h"
 #include "../ai_space.h"
 #include "../../xrServerEntities/script_engine.h"
 #include "../UIGameSP.h"
@@ -442,7 +442,7 @@ void CUIActorMenu::UpdateActor()
 	if (IsGameTypeSingle())
 	{
 		string64 buf;
-		xr_sprintf(buf, "%d RU", m_pActorInvOwner->get_money());
+		xr_sprintf(buf, "%d K", m_pActorInvOwner->get_money());
 		m_ActorMoney->SetText(buf);
 	}
 	else
@@ -484,11 +484,11 @@ void CUIActorMenu::UpdatePartnerBag()
 	}
 	else if (m_pPartnerInvOwner->InfinitiveMoney())
 	{
-		m_PartnerMoney->SetText("--- RU");
+		m_PartnerMoney->SetText("--- K");
 	}
 	else
 	{
-		xr_sprintf(buf, "%d RU", m_pPartnerInvOwner->get_money());
+		xr_sprintf(buf, "%d K", m_pPartnerInvOwner->get_money());
 		m_PartnerMoney->SetText(buf);
 	}
 
@@ -515,10 +515,10 @@ void CUIActorMenu::UpdatePrices()
 	u32 partner_price = CalcItemsPrice(m_pTradePartnerList, m_partner_trade, false);
 
 	string64 buf;
-	xr_sprintf(buf, "%d RU", actor_price);
+	xr_sprintf(buf, "%d K", actor_price);
 	m_ActorTradePrice->SetText(buf);
 	m_ActorTradePrice->AdjustWidthToText();
-	xr_sprintf(buf, "%d RU", partner_price);
+	xr_sprintf(buf, "%d K", partner_price);
 	m_PartnerTradePrice->SetText(buf);
 	m_PartnerTradePrice->AdjustWidthToText();
 

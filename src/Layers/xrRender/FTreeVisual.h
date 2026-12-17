@@ -5,7 +5,7 @@ struct FSlideWindowItem;
 
 #include "FBasicVisual.h"
 
-class FTreeVisual : public dxRender_Visual, public IRender_Mesh
+class FTreeVisual : public iRender_Visual, public IRender_Mesh
 {
 private:
 	struct _5color
@@ -22,7 +22,7 @@ protected:
 public:
 	virtual void Render(float LOD); // LOD - Level Of Detail  [0.0f - min, 1.0f - max], Ignored
 	virtual void Load(LPCSTR N, IReader* data, u32 dwFlags);
-	virtual void Copy(dxRender_Visual* pFrom);
+	virtual void Copy(iRender_Visual* pFrom);
 	virtual void Release();
 
 	FTreeVisual(void);
@@ -38,7 +38,7 @@ public:
 
 	virtual void Render(float LOD); // LOD - Level Of Detail  [0.0f - min, 1.0f - max], Ignored
 	virtual void Load(LPCSTR N, IReader* data, u32 dwFlags);
-	virtual void Copy(dxRender_Visual* pFrom);
+	virtual void Copy(iRender_Visual* pFrom);
 	virtual void Release();
 private:
 	FTreeVisual_ST(const FTreeVisual_ST& other);
@@ -57,7 +57,7 @@ public:
 
 	virtual void Render(float LOD); // LOD - Level Of Detail  [0.0f - min, 1.0f - max], Ignored
 	virtual void Load(LPCSTR N, IReader* data, u32 dwFlags);
-	virtual void Copy(dxRender_Visual* pFrom);
+	virtual void Copy(iRender_Visual* pFrom);
 	virtual void Release();
 private:
 	FTreeVisual_PM(const FTreeVisual_PM& other);

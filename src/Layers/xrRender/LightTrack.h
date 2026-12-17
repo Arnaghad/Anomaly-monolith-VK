@@ -75,7 +75,11 @@ private:
 
 #if RENDER!=R_R1
 	Fvector last_position;
+#if defined(R_R4) && RENDER == R_R4
+	u32 next_sample_time;
+#else
 	s32 ticks_to_update;
+#endif
 	s32 sky_rays_uptodate;
 #endif	// RENDER!=R_R1
 public:

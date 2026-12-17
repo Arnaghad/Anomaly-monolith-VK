@@ -5,31 +5,31 @@
 
 #ifndef _EDITOR
 #include "../../xrEngine/IGame_Persistent.h"
-#include "../../xrEngine/fmesh.h"
-#include "fhierrarhyvisual.h"
+#include "../../xrEngine/Fmesh.h"
+#include "FHierrarhyVisual.h"
 #include "SkeletonAnimated.h"
-#include "fvisual.h"
-#include "fprogressive.h"
-#include "fskinned.h"
-#include "flod.h"
-#include "ftreevisual.h"
+#include "FVisual.h"
+#include "FProgressive.h"
+#include "FSkinned.h"
+#include "FLOD.h"
+#include "FTreeVisual.h"
 #include "ParticleGroup.h"
 #include "ParticleEffect.h"
 #else
-    #include "fmesh.h"
-    #include "fvisual.h"
-    #include "fprogressive.h"
+    #include "Fmesh.h"
+    #include "FVisual.h"
+    #include "FProgressive.h"
     #include "ParticleEffect.h"
     #include "ParticleGroup.h"
-	#include "fskinned.h"
-    #include "fhierrarhyvisual.h"
+	#include "FSkinned.h"
+    #include "FHierrarhyVisual.h"
     #include "SkeletonAnimated.h"
 	#include "IGame_Persistent.h"
 #endif
 
-dxRender_Visual* CModelPool::Instance_Create(u32 type)
+iRender_Visual* CModelPool::Instance_Create(u32 type)
 {
-	dxRender_Visual* V = NULL;
+	iRender_Visual* V = NULL;
 
 	// Check types
 	switch (type)
@@ -81,10 +81,10 @@ dxRender_Visual* CModelPool::Instance_Create(u32 type)
 	return V;
 }
 
-dxRender_Visual* CModelPool::Instance_Duplicate(dxRender_Visual* V)
+iRender_Visual* CModelPool::Instance_Duplicate(iRender_Visual* V)
 {
 	R_ASSERT(V);
-	dxRender_Visual* N = Instance_Create(V->Type);
+	iRender_Visual* N = Instance_Create(V->Type);
 	N->Copy(V);
 	N->Spawn();
 	// inc ref counter
@@ -97,36 +97,19 @@ dxRender_Visual* CModelPool::Instance_Duplicate(dxRender_Visual* V)
 	return N;
 }
 
-dxRender_Visual* CModelPool::Instance_Load(const char* N, BOOL allow_register, bool assert)
+iRender_Visual* CModelPool::Instance_Load(const char* N, BOOL allow_register, bool assert)
 {
-	dxRender_Visual* V;
+	iRender_Visual* V;
 	string_path fn;
-	string_path name;
-
-	// Add default ext if no ext at all
-	if (0 == strext(N)) strconcat(sizeof(name), name, N, ".ogf");
-	else xr_strcpy(name, sizeof(name), N);
-
-	// Load data from MESHES or LEVEL
-	if (!FS.exist(N))
+	if (!resolve_render_model_path(fn, N))
 	{
-		if (!FS.exist(fn, "$level$", name))
-			if (!FS.exist(fn, "$game_meshes$", name))
-			{
 #ifdef _EDITOR
-				Msg("!Can't find model file '%s'.",name);
-                return 0;
+		Msg("!Can't find model file '%s'.", N);
 #else
-				if (assert)	
-					Debug.fatal(DEBUG_INFO, "Can't find model file '%s'.", name);
-				else
-					return nullptr;
+		if (assert)
+			Debug.fatal(DEBUG_INFO, "Can't find model file '%s'.", N);
 #endif
-			}
-	}
-	else
-	{
-		xr_strcpy(fn, N);
+		return nullptr;
 	}
 
 	// Actual loading
@@ -148,9 +131,9 @@ dxRender_Visual* CModelPool::Instance_Load(const char* N, BOOL allow_register, b
 	return V;
 }
 
-dxRender_Visual* CModelPool::Instance_Load(LPCSTR name, IReader* data, BOOL allow_register)
+iRender_Visual* CModelPool::Instance_Load(LPCSTR name, IReader* data, BOOL allow_register)
 {
-	dxRender_Visual* V;
+	iRender_Visual* V;
 
 	ogf_header H;
 	data->r_chunk_safe(OGF_HEADER, &H, sizeof(H));
@@ -162,8 +145,18 @@ dxRender_Visual* CModelPool::Instance_Load(LPCSTR name, IReader* data, BOOL allo
 	return V;
 }
 
-void CModelPool::Instance_Register(LPCSTR N, dxRender_Visual* V)
+namespace {
+struct ScopedModelPoolLock
 {
+	xrCriticalSection& cs;
+	explicit ScopedModelPoolLock(xrCriticalSection& c) : cs(c) { cs.Enter(); }
+	~ScopedModelPoolLock() { cs.Leave(); }
+};
+}
+
+void CModelPool::Instance_Register(LPCSTR N, iRender_Visual* V)
+{
+	ScopedModelPoolLock lk(m_pool_cs);
 	// Registration
 	ModelDef M;
 	M.name = N;
@@ -171,9 +164,9 @@ void CModelPool::Instance_Register(LPCSTR N, dxRender_Visual* V)
 	Models.push_back(M);
 }
 
-
 void CModelPool::Destroy()
 {
+	ScopedModelPoolLock lk(m_pool_cs);
 	// Pool
 	Pool.clear();
 
@@ -181,7 +174,7 @@ void CModelPool::Destroy()
 	while (!Registry.empty())
 	{
 		REGISTRY_IT it = Registry.begin();
-		dxRender_Visual* V = (dxRender_Visual*)it->first;
+		iRender_Visual* V = (iRender_Visual*)it->first;
 #ifdef _DEBUG
 		Msg				("ModelPool: Destroy object: '%s'",*V->dbg_name);
 #endif
@@ -217,9 +210,10 @@ CModelPool::~CModelPool()
 	xr_delete(g_pMotionsContainer);
 }
 
-dxRender_Visual* CModelPool::Instance_Find(LPCSTR N)
+iRender_Visual* CModelPool::Instance_Find(LPCSTR N)
 {
-	dxRender_Visual* Model = 0;
+	ScopedModelPoolLock lk(m_pool_cs);
+	iRender_Visual* Model = 0;
 	xr_vector<ModelDef>::iterator I;
 	for (I = Models.begin(); I != Models.end(); I++)
 	{
@@ -232,8 +226,9 @@ dxRender_Visual* CModelPool::Instance_Find(LPCSTR N)
 	return Model;
 }
 
-dxRender_Visual* CModelPool::Create(const char* name, IReader* data, bool assert)
+iRender_Visual* CModelPool::Create(const char* name, IReader* data, bool assert)
 {
+	ScopedModelPoolLock lk(m_pool_cs);
 #ifdef _EDITOR
 	if (!name||!name[0])	return 0;
 #endif
@@ -248,7 +243,7 @@ dxRender_Visual* CModelPool::Create(const char* name, IReader* data, bool assert
 	if (it != Pool.end())
 	{
 		// 1. Instance found
-		dxRender_Visual* Model = it->second;
+		iRender_Visual* Model = it->second;
 		Model->Spawn();
 		Pool.erase(it);
 		return Model;
@@ -256,7 +251,7 @@ dxRender_Visual* CModelPool::Create(const char* name, IReader* data, bool assert
 	else
 	{
 		// 1. Search for already loaded model (reference, base model)
-		dxRender_Visual* Base = Instance_Find(low_name);
+		iRender_Visual* Base = Instance_Find(low_name);
 
 		if (0 == Base)
 		{
@@ -275,14 +270,15 @@ dxRender_Visual* CModelPool::Create(const char* name, IReader* data, bool assert
 #endif
 		}
 		// 3. If found - return (cloned) reference
-		dxRender_Visual* Model = Instance_Duplicate(Base);
+		iRender_Visual* Model = Instance_Duplicate(Base);
 		Registry.insert(mk_pair(Model, low_name));
 		return Model;
 	}
 }
 
-dxRender_Visual* CModelPool::CreateChild(LPCSTR name, IReader* data)
+iRender_Visual* CModelPool::CreateChild(LPCSTR name, IReader* data)
 {
+	ScopedModelPoolLock lk(m_pool_cs);
 	string256 low_name;
 	VERIFY(xr_strlen(name)<256);
 	xr_strcpy(low_name, name);
@@ -290,7 +286,7 @@ dxRender_Visual* CModelPool::CreateChild(LPCSTR name, IReader* data)
 	if (strext(low_name)) *strext(low_name) = 0;
 
 	// 1. Search for already loaded model
-	dxRender_Visual* Base = Instance_Find(low_name);
+	iRender_Visual* Base = Instance_Find(low_name);
 	//.	if (0==Base) Base	 	= Instance_Load(name,data,FALSE);
 	if (0 == Base)
 	{
@@ -298,14 +294,15 @@ dxRender_Visual* CModelPool::CreateChild(LPCSTR name, IReader* data)
 		else Base = Instance_Load(low_name,FALSE);
 	}
 
-	dxRender_Visual* Model = bAllowChildrenDuplicate ? Instance_Duplicate(Base) : Base;
+	iRender_Visual* Model = bAllowChildrenDuplicate ? Instance_Duplicate(Base) : Base;
 	return Model;
 }
 
 extern BOOL ENGINE_API g_bRendering;
 
-void CModelPool::DeleteInternal(dxRender_Visual* & V, BOOL bDiscard)
+void CModelPool::DeleteInternal(iRender_Visual* & V, BOOL bDiscard)
 {
+	ScopedModelPoolLock lk(m_pool_cs);
 	VERIFY(!g_bRendering);
 	if (!V) return;
 	V->Depart();
@@ -342,8 +339,9 @@ void CModelPool::DeleteInternal(dxRender_Visual* & V, BOOL bDiscard)
 	V = NULL;
 }
 
-void CModelPool::Delete(dxRender_Visual* & V, BOOL bDiscard)
+void CModelPool::Delete(iRender_Visual* & V, BOOL bDiscard)
 {
+	ScopedModelPoolLock lk(m_pool_cs);
 	if (NULL == V) return;
 	if (g_bRendering)
 	{
@@ -359,13 +357,15 @@ void CModelPool::Delete(dxRender_Visual* & V, BOOL bDiscard)
 
 void CModelPool::DeleteQueue()
 {
+	ScopedModelPoolLock lk(m_pool_cs);
 	for (u32 it = 0; it < ModelsToDelete.size(); it++)
 		DeleteInternal(ModelsToDelete[it]);
 	ModelsToDelete.clear();
 }
 
-void CModelPool::Discard(dxRender_Visual* & V, BOOL b_complete)
+void CModelPool::Discard(iRender_Visual* & V, BOOL b_complete)
 {
+	ScopedModelPoolLock lk(m_pool_cs);
 	//
 	REGISTRY_IT it = Registry.find(V);
 	if (it != Registry.end())
@@ -423,7 +423,7 @@ void CModelPool::Prefetch()
 	for (CInifile::SectCIt I = sect.Data.begin(); I != sect.Data.end(); I++)
 	{
 		const CInifile::Item& item = *I;
-		dxRender_Visual* V = Create(item.first.c_str());
+		iRender_Visual* V = Create(item.first.c_str());
 		Delete(V,FALSE);
 	}
 	Logging(TRUE);
@@ -431,13 +431,15 @@ void CModelPool::Prefetch()
 
 void CModelPool::Prefetch_One(LPCSTR N, bool assert)
 {
-	dxRender_Visual* V = Create(N, 0, assert);
+	ScopedModelPoolLock lk(m_pool_cs);
+	iRender_Visual* V = Create(N, 0, assert);
 	if (V)
 		Delete(V,FALSE);
 }
 
 bool CModelPool::Exists(LPCSTR N, bool no_prefetch)
 {
+	ScopedModelPoolLock lk(m_pool_cs);
 	string_path low_name;
 	VERIFY(xr_strlen(N) < sizeof(low_name));
 	xr_strcpy(low_name, N);
@@ -450,13 +452,13 @@ bool CModelPool::Exists(LPCSTR N, bool no_prefetch)
 		return true;
 
 	// Search for already loaded model (reference, base model) and return early if exists
-	dxRender_Visual* Base = Instance_Find(low_name);
+	iRender_Visual* Base = Instance_Find(low_name);
 	if (Base)
 		return true;
 
 	// Prefetch model
     if (no_prefetch) return false;
-	dxRender_Visual* V = Create(N, 0, false);
+	iRender_Visual* V = Create(N, 0, false);
 	if (V) 
 	{
 		Delete(V, FALSE);
@@ -466,14 +468,14 @@ bool CModelPool::Exists(LPCSTR N, bool no_prefetch)
 	return false;
 }
 
-dxRender_Visual* CModelPool::CreatePE(PS::CPEDef* source)
+iRender_Visual* CModelPool::CreatePE(PS::CPEDef* source)
 {
 	PS::CParticleEffect* V = (PS::CParticleEffect*)Instance_Create(MT_PARTICLE_EFFECT);
 	V->Compile(source);
 	return V;
 }
 
-dxRender_Visual* CModelPool::CreatePG(PS::CPGDef* source)
+iRender_Visual* CModelPool::CreatePG(PS::CPGDef* source)
 {
 	PS::CParticleGroup* V = (PS::CParticleGroup*)Instance_Create(MT_PARTICLE_GROUP);
 	V->Compile(source);
@@ -482,6 +484,7 @@ dxRender_Visual* CModelPool::CreatePG(PS::CPGDef* source)
 
 void CModelPool::ClearPool(BOOL b_complete)
 {
+	ScopedModelPoolLock lk(m_pool_cs);
 	POOL_IT _I = Pool.begin();
 	POOL_IT _E = Pool.end();
 	for (; _I != _E; _I++)
@@ -512,7 +515,7 @@ void CModelPool::dump()
 	int free_cnt = 0;
 	for (REGISTRY_IT it = Registry.begin(); it != Registry.end(); it++)
 	{
-		CKinematics* K = PCKinematics((dxRender_Visual*)it->first);
+		CKinematics* K = PCKinematics((iRender_Visual*)it->first);
 		VERIFY(K);
 		if (K)
 		{
@@ -534,12 +537,13 @@ void CModelPool::memory_stats(u32& vb_mem_video, u32& vb_mem_system, u32& ib_mem
 	ib_mem_video = 0;
 	ib_mem_system = 0;
 
+#ifndef XRAY_NATIVE_R5
 	xr_vector<ModelDef>::iterator it = Models.begin();
 	xr_vector<ModelDef>::const_iterator en = Models.end();
 
 	for (; it != en; ++it)
 	{
-		dxRender_Visual* ptr = it->model;
+		iRender_Visual* ptr = it->model;
 		Fvisual* vis_ptr = fast_dynamic_cast<Fvisual*>(ptr);
 
 		if (vis_ptr == NULL)
@@ -584,26 +588,28 @@ void CModelPool::memory_stats(u32& vb_mem_video, u32& vb_mem_system, u32& ib_mem
 
 #endif
 	}
+#endif
+
 }
 
 #ifdef _EDITOR
-IC bool	_IsBoxVisible(dxRender_Visual* visual, const Fmatrix& transform)
+IC bool	_IsBoxVisible(iRender_Visual* visual, const Fmatrix& transform)
 {
     Fbox 		bb; 
     bb.xform	(visual->vis.box,transform);
     return 		::Render->occ_visible(bb);
 }
-IC bool	_IsValidShader(dxRender_Visual* visual, u32 priority, bool strictB2F)
+IC bool	_IsValidShader(iRender_Visual* visual, u32 priority, bool strictB2F)
 {
 	if (visual->shader)
         return (priority==visual->shader->E[0]->flags.iPriority)&&(strictB2F==visual->shader->E[0]->flags.bStrictB2F);
     return false;
 }
 
-void 	CModelPool::Render(dxRender_Visual* m_pVisual, const Fmatrix& mTransform, int priority, bool strictB2F, float m_fLOD)
+void 	CModelPool::Render(iRender_Visual* m_pVisual, const Fmatrix& mTransform, int priority, bool strictB2F, float m_fLOD)
 {
     // render visual
-    xr_vector<dxRender_Visual*>::iterator I,E;
+    xr_vector<iRender_Visual*>::iterator I,E;
     switch (m_pVisual->Type){
     case MT_SKELETON_ANIM:
     case MT_SKELETON_RIGID:{
@@ -648,9 +654,9 @@ void 	CModelPool::Render(dxRender_Visual* m_pVisual, const Fmatrix& mTransform, 
         {
             RCache.set_xform_world	  		(mTransform);
             for (PS::CParticleGroup::SItemVecIt i_it=pG->items.begin(); i_it!=pG->items.end(); i_it++){
-                xr_vector<dxRender_Visual*>	visuals;
+                xr_vector<iRender_Visual*>	visuals;
                 i_it->GetVisuals			(visuals);
-                for (xr_vector<dxRender_Visual*>::iterator it=visuals.begin(); it!=visuals.end(); it++)
+                for (xr_vector<iRender_Visual*>::iterator it=visuals.begin(); it!=visuals.end(); it++)
                     Render					(*it,Fidentity,priority,strictB2F,m_fLOD);
             }
         }
@@ -677,7 +683,7 @@ void 	CModelPool::Render(dxRender_Visual* m_pVisual, const Fmatrix& mTransform, 
     }
 }
 
-void 	CModelPool::RenderSingle(dxRender_Visual* m_pVisual, const Fmatrix& mTransform, float m_fLOD)
+void 	CModelPool::RenderSingle(iRender_Visual* m_pVisual, const Fmatrix& mTransform, float m_fLOD)
 {
 	for (int p=0; p<4; p++){
     	Render(m_pVisual,mTransform,p,false,m_fLOD);

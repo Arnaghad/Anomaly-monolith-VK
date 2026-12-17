@@ -1,7 +1,7 @@
 #include "pch_script.h"
 
-#include "uiiteminfo.h"
-#include "uistatic.h"
+#include "UIItemInfo.h"
+#include "UIStatic.h"
 #include "UIXmlInit.h"
 
 #include "UIProgressBar.h"
@@ -11,7 +11,7 @@
 #include "ai_space.h"
 #include "alife_simulator.h"
 #include "../string_table.h"
-#include "../Inventory_Item.h"
+#include "../inventory_item.h"
 #include "UIInventoryUtilities.h"
 #include "../PhysicsShellHolder.h"
 #include "UIWpnParams.h"
@@ -278,7 +278,7 @@ void CUIItemInfo::InitItem(CUICellItem* pCellItem, CInventoryItem* pCompareItem,
 	}
 	if (UICost && IsGameTypeSingle() && item_price != u32(-1))
 	{
-		xr_sprintf(str, "%d RU", item_price); // will be owerwritten in multiplayer
+		xr_sprintf(str, "%d K", item_price); // will be owerwritten in multiplayer
 		UICost->SetText(str);
 		pos.x = UICost->GetWndPos().x;
 		if (m_complex_desc)

@@ -1,13 +1,13 @@
-#include "stdafx.h"
-#include "actor.h"
-#include "weapon.h"
-#include "mercuryball.h"
-#include "inventory.h"
+#include "StdAfx.h"
+#include "Actor.h"
+#include "Weapon.h"
+#include "MercuryBall.h"
+#include "Inventory.h"
 #include "character_info.h"
 #include "xr_level_controller.h"
 #include "UsableScriptObject.h"
-#include "customzone.h"
-#include "../xrEngine/gamemtllib.h"
+#include "CustomZone.h"
+#include "../xrEngine/GameMtlLib.h"
 #include "ui/UIMainIngameWnd.h"
 #include "UIGameCustom.h"
 #include "Grenade.h"
@@ -16,8 +16,8 @@
 #include "game_cl_base.h"
 #include "Level.h"
 #include "clsid_game.h"
-#include "hudmanager.h"
-#include "ui\UIPdaWnd.h"
+#include "HUDManager.h"
+#include "ui/UIPdaWnd.h"
 
 #define PICKUP_INFO_COLOR 0xFFDDDDDD
 
@@ -178,11 +178,11 @@ void CActor::PickupModeUpdate_COD(pickup_result_t pickup_result)
 		return;
 	};
 
-	CFrustum frustum;
-	frustum.CreateFromMatrix(Device.mFullTransform, FRUSTUM_P_LRTB | FRUSTUM_P_FAR);
-
+	// Pickup candidates are strictly capped at distance_to_sqr(Position()) <= 4 (2m).
+	// Querying a tight 3m box instead of the entire 350m view frustum avoids traversing
+	// and dynamic_casting hundreds of distant scene objects every single frame.
 	ISpatialResult.clear_not_free();
-	g_SpatialSpace->q_frustum(ISpatialResult, 0, STYPE_COLLIDEABLE, frustum);
+	g_SpatialSpace->q_box(ISpatialResult, 0, STYPE_COLLIDEABLE, Position(), Fvector().set(3.0f, 3.0f, 3.0f));
 
 	float maxlen = 1000.0f;
 	CInventoryItem* pNearestItem = NULL;
@@ -208,7 +208,9 @@ void CActor::PickupModeUpdate_COD(pickup_result_t pickup_result)
 		if (A.distance_to_sqr(Position()) > 4) continue;
 
 		tmp.sub(A, cam_Active()->vPosition);
-		B.mad(cam_Active()->vPosition, cam_Active()->vDirection, tmp.dotproduct(cam_Active()->vDirection));
+		float const forward_proj = tmp.dotproduct(cam_Active()->vDirection);
+		if (forward_proj < 0.f) continue;
+		B.mad(cam_Active()->vPosition, cam_Active()->vDirection, forward_proj);
 		float len = B.distance_to_sqr(A);
 		if (len > 1) continue;
 

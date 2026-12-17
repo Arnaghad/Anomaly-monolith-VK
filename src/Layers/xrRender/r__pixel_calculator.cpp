@@ -35,7 +35,7 @@ static Fvector cmDir[6] = {
 	{1.f, 0.f, 0.f}, {-1.f, 0.f, 0.f}, {0.f, 1.f, 0.f}, {0.f, -1.f, 0.f}, {0.f, 0.f, 1.f}, {0.f, 0.f, -1.f}
 };
 
-r_aabb_ssa r_pixel_calculator::calculate(dxRender_Visual* V)
+r_aabb_ssa r_pixel_calculator::calculate(iRender_Visual* V)
 {
 	r_aabb_ssa result = {0};
 	float area = float(_sqr(rt_dimensions));
@@ -88,7 +88,7 @@ void r_pixel_calculator::run()
 	{
 		if (0 == fast_dynamic_cast<IRender_Mesh*>(RImplementation.Visuals[it])) continue;
 		Msg("*%d*", it);
-		calculate((dxRender_Visual*)RImplementation.Visuals[it]);
+		calculate((iRender_Visual*)RImplementation.Visuals[it]);
 	}
 	end();
 }

@@ -1,19 +1,21 @@
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "UICDkey.h"
 #include "UILines.h"
 #include "../../xrEngine/line_edit_control.h"
 #include "../MainMenu.h"
 
-#include "../../xrEngine/xr_IOConsole.h"
+#include "../../xrEngine/XR_IOConsole.h"
 #include "../RegistryFuncs.h"
 #include "player_name_modifyer.h"
 
-#include <dinput.h>
+#include <xr_input_keys.h>
 #include "../xrCore/os_clipboard.h"
 
 string64 gsCDKey;
 LPCSTR AddHyphens(LPCSTR c);
 LPCSTR DelHyphens(LPCSTR c);
+
+CUIMPPlayerName::~CUIMPPlayerName() = default;
 
 CUICDkey::CUICDkey()
 {

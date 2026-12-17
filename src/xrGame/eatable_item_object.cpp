@@ -6,7 +6,7 @@
 //	Description : Eatable item object implementation
 ////////////////////////////////////////////////////////////////////////////
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "eatable_item_object.h"
 
 CEatableItemObject::CEatableItemObject()
@@ -15,6 +15,11 @@ CEatableItemObject::CEatableItemObject()
 
 CEatableItemObject::~CEatableItemObject()
 {
+}
+
+BOOL CEatableItemObject::net_SaveRelevant()
+{
+	return TRUE;
 }
 
 DLL_Pure* CEatableItemObject::_construct()

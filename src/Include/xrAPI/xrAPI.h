@@ -15,8 +15,8 @@
 class IRender_interface;
 extern XRAPI_API IRender_interface* Render;
 
-class dxRenderFactory;
-extern XRAPI_API dxRenderFactory* RenderFactory;
+class IRenderFactory;
+extern XRAPI_API IRenderFactory* RenderFactory;
 
 class CDUInterface;
 extern XRAPI_API CDUInterface* DU;

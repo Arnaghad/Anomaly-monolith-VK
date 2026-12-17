@@ -60,6 +60,9 @@
 #include "lauxlib.h"
 #include "lualib.h"
 #include "lfs.h"
+#ifndef _WIN32
+#include "xr_lj_fs_hooks.h"
+#endif
 
 /* Define 'strerror' for systems that do not implement it */
 #ifdef NO_STRERROR
@@ -112,7 +115,13 @@ typedef struct dir_data {
 */
 static int change_dir (lua_State *L) {
 	const char *path = luaL_checkstring(L, 1);
+#ifndef _WIN32
+	char resolved_buf[4096];
+	const char *resolved_path = xr_lj_resolve_path(path, 0, resolved_buf, sizeof(resolved_buf));
+	if (chdir(resolved_path)) {
+#else
 	if (chdir(path)) {
+#endif
 		lua_pushnil (L);
 		lua_pushfstring (L,"Unable to change working directory to '%s'\n%s\n",
 				path, chdir_error);
@@ -371,7 +380,9 @@ static int make_dir (lua_State *L) {
 	fail = _mkdir (path);
 #else
 	mode_t oldmask = umask( (mode_t)0 );
-	fail =  mkdir (path, S_IRUSR | S_IWUSR | S_IXUSR | S_IRGRP |
+	char resolved_buf[4096];
+	const char *resolved_path = xr_lj_resolve_path(path, 1, resolved_buf, sizeof(resolved_buf));
+	fail =  mkdir (resolved_path, S_IRUSR | S_IWUSR | S_IXUSR | S_IRGRP |
 	                     S_IWGRP | S_IXGRP | S_IROTH | S_IXOTH );
 #endif
 	if (fail) {
@@ -392,7 +403,13 @@ static int remove_dir (lua_State *L) {
 	const char *path = luaL_checkstring (L, 1);
 	int fail;
 
+#ifndef _WIN32
+	char resolved_buf[4096];
+	const char *resolved_path = xr_lj_resolve_path(path, 0, resolved_buf, sizeof(resolved_buf));
+	fail = rmdir (resolved_path);
+#else
 	fail = rmdir (path);
+#endif
 
 	if (fail) {
 		lua_pushnil (L);
@@ -489,7 +506,9 @@ static int dir_iter_factory (lua_State *L) {
 #else
 	luaL_getmetatable (L, DIR_METATABLE);
 	lua_setmetatable (L, -2);
-	d->dir = opendir (path);
+	char resolved_buf[4096];
+	const char *resolved_path = xr_lj_resolve_path(path, 0, resolved_buf, sizeof(resolved_buf));
+	d->dir = opendir (resolved_path);
 	if (d->dir == NULL)
 		luaL_error (L, "cannot open %s: %s", path, strerror (errno));
 #endif
@@ -598,7 +617,13 @@ static int file_utime (lua_State *L) {
 		utb.modtime = (time_t)luaL_optnumber (L, 3, utb.actime);
 		buf = &utb;
 	}
+#ifndef _WIN32
+	char resolved_buf[4096];
+	const char *resolved_file = xr_lj_resolve_path(file, 0, resolved_buf, sizeof(resolved_buf));
+	if (utime (resolved_file, buf)) {
+#else
 	if (utime (file, buf)) {
+#endif
 		lua_pushnil (L);
 		lua_pushfstring (L, "%s", strerror (errno));
 		return 2;
@@ -703,7 +728,13 @@ static int _file_info_ (lua_State *L, int (*st)(const char*, STAT_STRUCT*)) {
 	STAT_STRUCT info;
 	const char *file = luaL_checkstring (L, 1);
 
+#ifndef _WIN32
+	char resolved_buf[4096];
+	const char *resolved_file = xr_lj_resolve_path(file, 0, resolved_buf, sizeof(resolved_buf));
+	if (st(resolved_file, &info)) {
+#else
 	if (st(file, &info)) {
+#endif
 		lua_pushnil (L);
 		lua_pushfstring (L, "cannot obtain information from file `%s'", file);
 		return 2;
@@ -776,7 +807,7 @@ static void set_info (lua_State *L) {
 }
 
 
-static const struct luaL_reg fslib[] = {
+static const luaL_Reg fslib[] = {
 	{"attributes", file_info},
 	{"chdir", change_dir},
 	{"currentdir", get_dir},

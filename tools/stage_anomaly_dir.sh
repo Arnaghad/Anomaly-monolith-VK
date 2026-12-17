@@ -1,0 +1,366 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PLATFORM=""
+TARGET=""
+SOURCE_ANOMALY="/home/hturuta/Stalker/Anomaly"
+REPO="/home/hturuta/Stalker/anomaly-monolith-vk"
+LEGACY_SOURCE="monolith"
+WIN_BIN_DIR=""
+LEGACY_BASELINE_BIN_DIR=""
+CLEAN_GAMEDATA=0
+NO_SAVES=0
+SYNC_ONLY=0
+
+usage() {
+    cat <<'EOF'
+Usage: stage_anomaly_dir.sh --platform <linux|windows> --target <path> [options]
+
+Options:
+  --platform <linux|windows>          Target platform (required)
+  --target <path>                     Target Anomaly directory path (required)
+  --source-anomaly <path>             Original Anomaly directory (default: /home/hturuta/Stalker/Anomaly)
+  --repo <path>                       anomaly-monolith-vk repo path (default: /home/hturuta/Stalker/anomaly-monolith-vk)
+  --legacy-source <monolith|vanilla>  Source for DX8-DX10 EXEs (default: monolith)
+  --win-bin-dir <path>                Windows v3/full bin dir override
+  --legacy-baseline-bin-dir <path>    Windows baseline (no-V3) bin dir override
+  --clean-gamedata                    Copy only repo/gamedata without Anomaly/gamedata base
+  --no-saves                          Do not copy appdata/savedgames
+  --sync-only                         Update only bin/, repo/gamedata/ overlay, and launcher
+  -h, --help                          Show this help
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --platform)
+            PLATFORM="${2:-}"
+            shift 2
+            ;;
+        --target)
+            TARGET="${2:-}"
+            shift 2
+            ;;
+        --source-anomaly)
+            SOURCE_ANOMALY="${2:-}"
+            shift 2
+            ;;
+        --repo)
+            REPO="${2:-}"
+            shift 2
+            ;;
+        --legacy-source)
+            LEGACY_SOURCE="${2:-}"
+            shift 2
+            ;;
+        --win-bin-dir)
+            WIN_BIN_DIR="${2:-}"
+            shift 2
+            ;;
+        --legacy-baseline-bin-dir)
+            LEGACY_BASELINE_BIN_DIR="${2:-}"
+            shift 2
+            ;;
+        --clean-gamedata)
+            CLEAN_GAMEDATA=1
+            shift
+            ;;
+        --no-saves)
+            NO_SAVES=1
+            shift
+            ;;
+        --sync-only)
+            SYNC_ONLY=1
+            shift
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        *)
+            echo "Unknown argument: $1" >&2
+            usage >&2
+            exit 1
+            ;;
+    esac
+done
+
+if [[ "$PLATFORM" != "linux" && "$PLATFORM" != "windows" ]]; then
+    echo "Error: --platform must be 'linux' or 'windows'." >&2
+    exit 1
+fi
+
+if [[ "$LEGACY_SOURCE" != "monolith" && "$LEGACY_SOURCE" != "vanilla" ]]; then
+    echo "Error: --legacy-source must be 'monolith' or 'vanilla'." >&2
+    exit 1
+fi
+
+if [[ -z "$TARGET" ]]; then
+    echo "Error: --target is required." >&2
+    exit 1
+fi
+
+if [[ ! -d "$REPO/gamedata" ]]; then
+    echo "Error: repo gamedata directory not found: $REPO/gamedata" >&2
+    exit 1
+fi
+
+if [[ "$SYNC_ONLY" -eq 0 && ! -d "$SOURCE_ANOMALY" ]]; then
+    echo "Error: source Anomaly directory not found: $SOURCE_ANOMALY" >&2
+    exit 1
+fi
+
+# Validate required binaries before touching target
+LINUX_BIN_DIR="$REPO/build/linux-x64-release/bin"
+LINUX_DXC_FALLBACK="/home/hturuta/Stalker/xray-2-2011-main/build/sdk-package-linux-release/lib/libdxcompiler.so"
+if [[ -z "$WIN_BIN_DIR" ]]; then
+    if [[ "$LEGACY_SOURCE" == "monolith" ]]; then
+        WIN_BIN_DIR="$REPO/build/windows-x64-cross-legacy-release/bin"
+    else
+        WIN_BIN_DIR="$REPO/build/windows-x64-cross-release/bin"
+    fi
+fi
+if [[ -z "$LEGACY_BASELINE_BIN_DIR" ]]; then
+    LEGACY_BASELINE_BIN_DIR="$REPO/build/windows-x64-cross-legacy-baseline/bin"
+fi
+
+WIN_DLLS=(
+    "SDL3.dll"
+    "discord_game_sdk.dll"
+    "icuuc78.dll"
+    "icudata78.dll"
+    "libgcc_s_seh-1.dll"
+    "libstdc++-6.dll"
+    "libwinpthread-1.dll"
+    "libjpeg-62.dll"
+    "libogg-0.dll"
+    "libvorbis-0.dll"
+    "libvorbisfile-3.dll"
+)
+
+WIN_VANILLA_LEGACY_FILES=(
+    "AnomalyDX8.exe"
+    "AnomalyDX8AVX.exe"
+    "AnomalyDX9.exe"
+    "AnomalyDX9AVX.exe"
+    "AnomalyDX10.exe"
+    "AnomalyDX10AVX.exe"
+    "icudt65.dll"
+    "icuuc65.dll"
+    "tbb.dll"
+    "soft_oal.dll"
+)
+
+resolve_win_dxc() {
+    local cand
+    for cand in \
+        "$WIN_BIN_DIR/dxcompiler.dll" \
+        "$REPO/build/windows-x64-cross-release/bin/dxcompiler.dll" \
+        "$SOURCE_ANOMALY/bin/dxcompiler.dll"; do
+        if [[ -f "$cand" ]]; then
+            echo "$cand"
+            return 0
+        fi
+    done
+    return 1
+}
+
+LINUX_DXC_SRC=""
+WIN_DXC_SRC=""
+if [[ "$PLATFORM" == "linux" ]]; then
+    if [[ ! -f "$LINUX_BIN_DIR/AnomalyVK" ]]; then
+        echo "Error: missing Linux launcher binary: $LINUX_BIN_DIR/AnomalyVK" >&2
+        exit 1
+    fi
+    if [[ ! -f "$LINUX_BIN_DIR/xrEngine" ]]; then
+        echo "Error: missing Linux binary: $LINUX_BIN_DIR/xrEngine" >&2
+        exit 1
+    fi
+    if [[ -f "$LINUX_BIN_DIR/libdxcompiler.so" ]]; then
+        LINUX_DXC_SRC="$LINUX_BIN_DIR/libdxcompiler.so"
+    elif [[ -f "$LINUX_DXC_FALLBACK" ]]; then
+        LINUX_DXC_SRC="$LINUX_DXC_FALLBACK"
+    else
+        echo "Error: missing libdxcompiler.so in $LINUX_BIN_DIR or $LINUX_DXC_FALLBACK" >&2
+        exit 1
+    fi
+else
+    if [[ ! -f "$WIN_BIN_DIR/AnomalyLauncher.exe" ]]; then
+        echo "Error: missing Windows launcher binary: $WIN_BIN_DIR/AnomalyLauncher.exe" >&2
+        exit 1
+    fi
+    if [[ ! -f "$WIN_BIN_DIR/xrEngine.exe" ]]; then
+        echo "Error: missing Windows binary: $WIN_BIN_DIR/xrEngine.exe" >&2
+        exit 1
+    fi
+    for dll in "${WIN_DLLS[@]}"; do
+        if [[ ! -f "$WIN_BIN_DIR/$dll" ]]; then
+            echo "Error: missing Windows runtime DLL: $WIN_BIN_DIR/$dll" >&2
+            exit 1
+        fi
+    done
+    if ! WIN_DXC_SRC="$(resolve_win_dxc)"; then
+        echo "Error: missing Windows DXC runtime DLL: dxcompiler.dll (checked $WIN_BIN_DIR, $REPO/build/windows-x64-cross-release/bin, $SOURCE_ANOMALY/bin)" >&2
+        exit 1
+    fi
+    if [[ "$LEGACY_SOURCE" == "monolith" ]]; then
+        for r in 1 2 3; do
+            if [[ ! -f "$WIN_BIN_DIR/xrEngine_R$r.exe" ]]; then
+                echo "Error: missing Monolith-VK v3 legacy binary: $WIN_BIN_DIR/xrEngine_R$r.exe" >&2
+                exit 1
+            fi
+            if [[ ! -f "$LEGACY_BASELINE_BIN_DIR/xrEngine_R$r.exe" ]]; then
+                echo "Error: missing Monolith-VK baseline legacy binary: $LEGACY_BASELINE_BIN_DIR/xrEngine_R$r.exe" >&2
+                exit 1
+            fi
+        done
+    else
+        for legacy in "${WIN_VANILLA_LEGACY_FILES[@]}"; do
+            if [[ ! -f "$SOURCE_ANOMALY/bin/$legacy" ]]; then
+                echo "Error: missing vanilla legacy file for hybrid bin: $SOURCE_ANOMALY/bin/$legacy" >&2
+                exit 1
+            fi
+        done
+    fi
+fi
+
+mkdir -p "$TARGET" "$TARGET/bin"
+
+if [[ "$SYNC_ONLY" -eq 0 ]]; then
+    for root_file in fsgame.ltx default-44100.mhr default-48000.mhr; do
+        if [[ -f "$SOURCE_ANOMALY/$root_file" ]]; then
+            cp -a "$SOURCE_ANOMALY/$root_file" "$TARGET/$root_file"
+        else
+            echo "Error: missing $SOURCE_ANOMALY/$root_file" >&2
+            exit 1
+        fi
+    done
+
+    if [[ "$PLATFORM" == "linux" ]]; then
+        printf '%s\n' '-r5 -smap4096' > "$TARGET/commandline.txt"
+    else
+        printf '%s\r\n' '-r5 -smap4096' > "$TARGET/commandline.txt"
+    fi
+
+    if [[ ! -e "$TARGET/db" ]]; then
+        cp -a --reflink=auto "$SOURCE_ANOMALY/db" "$TARGET/db"
+    fi
+
+    if [[ -d "$SOURCE_ANOMALY/tools" && ! -e "$TARGET/tools" ]]; then
+        cp -a --reflink=auto "$SOURCE_ANOMALY/tools" "$TARGET/tools"
+    fi
+
+    mkdir -p "$TARGET/appdata/logs" "$TARGET/appdata/savedgames" "$TARGET/appdata/shaders_cache"
+    if [[ ! -f "$TARGET/appdata/user.ltx" && -f "$SOURCE_ANOMALY/appdata/user.ltx" ]]; then
+        cp -a "$SOURCE_ANOMALY/appdata/user.ltx" "$TARGET/appdata/user.ltx"
+    fi
+
+    if [[ "$NO_SAVES" -eq 0 && -d "$SOURCE_ANOMALY/appdata/savedgames" ]]; then
+        shopt -s nullglob
+        saves=("$SOURCE_ANOMALY/appdata/savedgames"/*)
+        shopt -u nullglob
+        if [[ ${#saves[@]} -gt 0 ]]; then
+            cp -an --reflink=auto "${saves[@]}" "$TARGET/appdata/savedgames/"
+        fi
+    fi
+
+    if [[ "$CLEAN_GAMEDATA" -eq 0 && ! -e "$TARGET/gamedata" && -d "$SOURCE_ANOMALY/gamedata" ]]; then
+        cp -a --reflink=auto "$SOURCE_ANOMALY/gamedata" "$TARGET/gamedata"
+    fi
+fi
+
+mkdir -p "$TARGET/gamedata"
+if command -v rsync >/dev/null 2>&1; then
+    rsync -a --exclude='.vscode/' "$REPO/gamedata/" "$TARGET/gamedata/"
+else
+    cp -a "$REPO/gamedata/." "$TARGET/gamedata/"
+fi
+rm -rf "$TARGET/gamedata/scripts/.vscode"
+
+python3 "$REPO/tools/integrate_ua_localization.py" --refresh-overrides --anomaly-dir "$TARGET"
+
+# Strictly populate bin/ with whitelist for selected platform
+rm -rf "$TARGET/bin"
+mkdir -p "$TARGET/bin"
+
+if [[ "$PLATFORM" == "linux" ]]; then
+    rm -f "$TARGET/run_anomaly_vk.sh"
+    cp -a "$LINUX_BIN_DIR/AnomalyVK" "$TARGET/AnomalyVK"
+    chmod +x "$TARGET/AnomalyVK"
+
+    cp -a "$LINUX_BIN_DIR/xrEngine" "$TARGET/bin/xrEngine"
+    chmod +x "$TARGET/bin/xrEngine"
+    cp -a "$LINUX_DXC_SRC" "$TARGET/bin/libdxcompiler.so"
+else
+    rm -f "$TARGET/run_anomaly_vk.bat"
+    cp -a "$WIN_BIN_DIR/AnomalyLauncher.exe" "$TARGET/AnomalyLauncher.exe"
+
+    cp -a "$WIN_BIN_DIR/xrEngine.exe" "$TARGET/bin/AnomalyVK.exe"
+    cp -a --reflink=auto "$WIN_BIN_DIR/xrEngine.exe" "$TARGET/bin/AnomalyDX11AVX.exe"
+    if [[ "$LEGACY_SOURCE" == "monolith" && -f "$LEGACY_BASELINE_BIN_DIR/xrEngine.exe" ]]; then
+        DX11_BASE_SRC="$LEGACY_BASELINE_BIN_DIR/xrEngine.exe"
+        DX11_BASE_PROFILE="baseline"
+    else
+        DX11_BASE_SRC="$WIN_BIN_DIR/xrEngine.exe"
+        DX11_BASE_PROFILE="x86-64-v3"
+    fi
+    cp -a --reflink=auto "$DX11_BASE_SRC" "$TARGET/bin/AnomalyDX11.exe"
+
+    for dll in "${WIN_DLLS[@]}"; do
+        cp -a "$WIN_BIN_DIR/$dll" "$TARGET/bin/$dll"
+    done
+    cp -a "$WIN_DXC_SRC" "$TARGET/bin/dxcompiler.dll"
+
+    GIT_REV="$(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+    MANIFEST="$TARGET/bin/staging_manifest.txt"
+    {
+        echo "# Anomaly Monolith-VK staging manifest"
+        echo "revision=$GIT_REV"
+        echo "legacy_source=$LEGACY_SOURCE"
+        echo "dxcompiler_src=$WIN_DXC_SRC"
+    } > "$MANIFEST"
+
+    verify_and_record_exe() {
+        local dst_name="$1"
+        local src_path="$2"
+        local cmake_target="$3"
+        local cpu_profile="$4"
+        local dst_path="$TARGET/bin/$dst_name"
+        local src_hash dst_hash
+        src_hash="$(sha256sum "$src_path" | awk '{print $1}')"
+        dst_hash="$(sha256sum "$dst_path" | awk '{print $1}')"
+        if [[ "$src_hash" != "$dst_hash" ]]; then
+            echo "Error: post-copy SHA-256 mismatch for $dst_name ($dst_hash != $src_hash)" >&2
+            exit 1
+        fi
+        echo "$dst_name target=$cmake_target profile=$cpu_profile sha256=$dst_hash src=$src_path" >> "$MANIFEST"
+    }
+
+    verify_and_record_exe "AnomalyVK.exe" "$WIN_BIN_DIR/xrEngine.exe" "xrEngine" "x86-64-v3"
+    verify_and_record_exe "AnomalyDX11AVX.exe" "$WIN_BIN_DIR/xrEngine.exe" "xrEngine" "x86-64-v3"
+    verify_and_record_exe "AnomalyDX11.exe" "$DX11_BASE_SRC" "xrEngine" "$DX11_BASE_PROFILE"
+
+    if [[ "$LEGACY_SOURCE" == "monolith" ]]; then
+        for r in 1 2 3; do
+            dx=$((r + 7))
+            cp -a "$LEGACY_BASELINE_BIN_DIR/xrEngine_R$r.exe" "$TARGET/bin/AnomalyDX${dx}.exe"
+            cp -a "$WIN_BIN_DIR/xrEngine_R$r.exe" "$TARGET/bin/AnomalyDX${dx}AVX.exe"
+            verify_and_record_exe "AnomalyDX${dx}.exe" "$LEGACY_BASELINE_BIN_DIR/xrEngine_R$r.exe" "xrEngine_R$r" "baseline"
+            verify_and_record_exe "AnomalyDX${dx}AVX.exe" "$WIN_BIN_DIR/xrEngine_R$r.exe" "xrEngine_R$r" "x86-64-v3"
+        done
+    else
+        for legacy in "${WIN_VANILLA_LEGACY_FILES[@]}"; do
+            cp -a --reflink=auto "$SOURCE_ANOMALY/bin/$legacy" "$TARGET/bin/$legacy"
+        done
+    fi
+
+    if [[ -f "$SOURCE_ANOMALY/bin/alsoft.ini" ]]; then
+        cp -a "$SOURCE_ANOMALY/bin/alsoft.ini" "$TARGET/bin/alsoft.ini"
+    fi
+
+    if [[ ! -f "$TARGET/AnomalyLauncher.cfg" ]]; then
+        printf 'VK_R5\r\nAVX\r\n1\r\n2560\r\n1440\r\nNODBG\r\n4\r\nNOSNDFIX\r\nNOSNDPREFETCH\r\nR5THREAD\r\n' > "$TARGET/AnomalyLauncher.cfg"
+    fi
+fi
+
+echo "Staged $PLATFORM Anomaly Monolith-VK at: $TARGET"

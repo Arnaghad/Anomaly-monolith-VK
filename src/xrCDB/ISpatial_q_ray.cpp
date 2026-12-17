@@ -1,4 +1,4 @@
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "ISpatial.h"
 #pragma warning(push)
 #pragma warning(disable:4995)
@@ -6,8 +6,11 @@
 #pragma warning(pop)
 
 // can you say "barebone"?
-#ifndef _MM_ALIGN16
-#	define _MM_ALIGN16		__declspec(align(16))
+#undef _MM_ALIGN16
+#if defined(__GNUC__) || defined(__clang__)
+#define _MM_ALIGN16 __attribute__((aligned(16)))
+#else
+#define _MM_ALIGN16 __declspec(align(16))
 #endif // _MM_ALIGN16
 
 struct _MM_ALIGN16 vec_t : public Fvector3
@@ -29,6 +32,9 @@ struct _MM_ALIGN16 ray_t
 	vec_t inv_dir;
 	vec_t fwd_dir;
 };
+
+static_assert(alignof(vec_t) == 16 && alignof(aabb_t) == 16 && alignof(ray_t) == 16,
+              "SSE ray types must be 16-byte aligned");
 
 struct ray_segment_t
 {

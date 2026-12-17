@@ -5,16 +5,16 @@
 #include <d3dx9.h>
 #ifndef _EDITOR
 #pragma comment( lib, "d3dx9.lib"		)
-#include "../../xrEngine/render.h"
+#include "../../xrEngine/IRender.h"
 #endif
 #pragma warning(default:4995)
 
-#include <D3DX10Core.h>
+#include <D3DX10core.h>
 
 #include "../xrRender/ResourceManager.h"
 #include "../xrRender/tss.h"
-#include "../xrRender/blenders/blender.h"
-#include "../xrRender/blenders/blender_recorder.h"
+#include "../xrRender/blenders/Blender.h"
+#include "../xrRender/blenders/Blender_Recorder.h"
 
 #include "../xrRenderDX10/dx10BufferUtils.h"
 #include "../xrRenderDX10/dx10ConstantBuffer.h"

@@ -2,10 +2,11 @@
 #ifndef SkeletonCustomH
 #define SkeletonCustomH
 
-#include		"fhierrarhyvisual.h"
+#include		"FHierrarhyVisual.h"
 #include		"../../xrEngine/bone.h"
 #include		"../../Include/xrRender/Kinematics.h"
 #include "../../xrEngine/IRenderable.h"
+#include <atomic>
 #include <optional>
 
 // refs
@@ -24,7 +25,9 @@ class CSkeletonWallmark : public intrusive_base // 4+4+4+12+4+16+16 = 60 + 4 = 6
 #pragma warning(pop)
 	CKinematics* m_Parent; // 4
 	const Fmatrix* m_XForm; // 4
+#ifndef XRAY_NATIVE_R5
 	ref_shader m_Shader; // 4
+#endif
 	Fvector3 m_ContactPoint; // 12		model space
 	float m_fTimeStart; // 4
 	float m_fTimeEnd; // 4
@@ -46,6 +49,7 @@ public:
 public:
 	Fsphere m_Bounds; // 16		world space
 public:
+#ifndef XRAY_NATIVE_R5
 	CSkeletonWallmark(CKinematics* p, const Fmatrix* m, ref_shader s, const Fvector& cp, float ts, float te):
 		m_Parent(p), m_XForm(m), m_Shader(s), m_fTimeStart(ts), m_ContactPoint(cp), m_fTimeEnd(te)
 	{
@@ -53,6 +57,8 @@ public:
 						used_in_render = u32(-1);
 #endif
 	}
+
+#endif
 
 	~CSkeletonWallmark()
 #ifdef DEBUG
@@ -64,16 +70,21 @@ public:
 
 	IC CKinematics* Parent() { return m_Parent; }
 	IC u32 VCount() { return m_Faces.size() * 3; }
+#ifndef XRAY_NATIVE_R5
 	IC bool Similar(ref_shader& sh, const Fvector& cp, float eps)
 	{
 		return (m_Shader == sh) && m_ContactPoint.similar(cp, eps);
 	}
 
+#endif
+
 	IC float TimeStart() { return m_fTimeStart; }
 	IC float TimeEnd() { return m_fTimeEnd; }
 	IC const Fmatrix* XFORM() { return m_XForm; }
 	IC const Fvector3& ContactPoint() { return m_ContactPoint; }
+#ifndef XRAY_NATIVE_R5
 	IC ref_shader Shader() { return m_Shader; }
+#endif
 };
 
 DEFINE_VECTOR(intrusive_ptr<CSkeletonWallmark>, SkeletonWMVec, SkeletonWMVecIt);
@@ -114,7 +125,7 @@ public:
 	}
 
 public:
-	dxRender_Visual* m_lod;
+	iRender_Visual* m_lod;
 
 #ifdef OPTIMIZE_CALCULATE_BONES
 	IC bool canBeOptimized()
@@ -141,15 +152,16 @@ protected:
 	accel* bone_map_P; // bones  associations	(shared)	- sorted by name-pointer
 
 	BOOL Update_Visibility;
-	u32 UCalc_Time;
+	std::atomic<u32> UCalc_Time{0};
+	std::atomic<u32> UCalc_Serial{0};
 	s32 UCalc_Visibox;
 	bool UCalc_ThisFrame;
 
 	xrCriticalSection UCalc_Mutex;
 	xrCriticalSection UCalc_Mutex2;
 
-	Flags64 visimask;
-	Flags64 hidden_bones;
+	BoneVisMask128 visimask;
+	BoneVisMask128 hidden_bones;
 
 	CSkeletonX* LL_GetChild(u32 idx);
 
@@ -171,9 +183,15 @@ public:
 	void* Update_Callback_Param;
 public:
 	// wallmarks
+
+#ifndef XRAY_NATIVE_R5
 	void AddWallmark(const Fmatrix* parent, const Fvector3& start, const Fvector3& dir, ref_shader shader, float size, float ttl = 0.f);
+#endif
 	void CalculateWallmarks();
+
+#ifndef XRAY_NATIVE_R5
 	void RenderWallmark(intrusive_ptr<CSkeletonWallmark> wm, FVF::LIT* & verts);
+#endif
 	void ClearWallmarks();
 public:
 
@@ -237,8 +255,7 @@ public:
 
 	u16 LL_VisibleBoneCount()
 	{
-		u64 F = visimask.flags & ((u64(1) << u64(LL_BoneCount())) - 1);
-		return (u16)btwCount1(F);
+		return visimask.count_visible(LL_BoneCount());
 	}
 
 	ICF Fmatrix& _BCL LL_GetTransform(u16 bone_id) { return LL_GetBoneVisible(bone_id) ? LL_GetBoneInstance(bone_id).mTransform : LL_GetBoneInstance(bone_id).mTransformHidden; }
@@ -266,22 +283,27 @@ public:
 	BOOL _BCL LL_GetBoneVisible(u16 bone_id)
 	{
 		VERIFY(bone_id<LL_BoneCount());
-		return visimask.is(u64(1) << bone_id);
+		return visimask.is(bone_id) ? TRUE : FALSE;
 	}
 
 	const BOOL _BCL LL_GetBoneVisible(u16 bone_id) const
 	{
 		VERIFY(bone_id < LL_BoneCount());
-		return visimask.is(u64(1) << bone_id);
+		return visimask.is(bone_id) ? TRUE : FALSE;
 	}
 
 	void LL_SetBoneVisible(u16 bone_id, BOOL val, BOOL bRecursive);
-	u64 _BCL LL_GetBonesVisible() { return visimask.get(); }
+	u64 _BCL LL_GetBonesVisible() { return visimask.low64(); }
 	void LL_SetBonesVisible(u64 mask);
+	BoneVisMask128 _BCL LL_GetBonesVisible128() override { return visimask; }
+	void LL_SetBonesVisible128(BoneVisMask128 const& mask) override;
 
 	// Main functionality
 	virtual void CalculateBones(BOOL bForceExact = FALSE); // Recalculate skeleton
 	void CalculateBones_Invalidate();
+	bool NeedsCalculateBones() const override;
+	bool CanCalculateBonesParallel() override;
+	u32 LL_GetCalcSerial() const override { return UCalc_Serial.load(std::memory_order_acquire); }
 	bool CopyBonesFrom(IKinematics* from);
 
 	void Callback(UpdateCallback C, void* Param)
@@ -308,7 +330,7 @@ protected:
 public:
 
 	// General "Visual" stuff
-	virtual void Copy(dxRender_Visual* pFrom);
+	virtual void Copy(iRender_Visual* pFrom);
 	virtual void Load(const char* N, IReader* data, u32 dwFlags);
 	virtual void Spawn();
 	virtual void Depart();
@@ -336,6 +358,6 @@ private:
 	bool m_is_original_lod;
 };
 
-IC CKinematics* PCKinematics(dxRender_Visual* V) { return V ? (CKinematics*)V->dcast_PKinematics() : 0; }
+IC CKinematics* PCKinematics(iRender_Visual* V) { return V ? (CKinematics*)V->dcast_PKinematics() : 0; }
 //---------------------------------------------------------------------------
 #endif

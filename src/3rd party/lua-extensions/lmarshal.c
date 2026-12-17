@@ -37,6 +37,19 @@
 #include "lualib.h"
 #include "lauxlib.h"
 #include "lmarshal.h"
+#include "lj_bc_migrate.h"
+
+static uint64_t g_lmarshal_migrated_closures = 0;
+
+uint64_t lmarshal_get_migrated_closure_count(void)
+{
+    return g_lmarshal_migrated_closures;
+}
+
+void lmarshal_reset_migrated_closure_count(void)
+{
+    g_lmarshal_migrated_closures = 0;
+}
 
 
 #define MAR_TREF 1
@@ -304,11 +317,15 @@ static int mar_encode_table(lua_State *L, mar_Buffer *buf, size_t *idx)
 }
 
 #define mar_incr_ptr(l) \
-    if (((*p)-buf)+(l) > len) luaL_error(L, "bad code"); (*p) += (l);
+    if ((size_t)((*p)-buf)+(size_t)(l) > len) luaL_error(L, "bad code"); (*p) += (l);
 
-#define mar_next_len(l,T) \
-    if (((*p)-buf)+sizeof(T) > len) luaL_error(L, "bad code"); \
-    l = *(T*)*p; (*p) += sizeof(T);
+#define mar_next_len(l,T) do { \
+    T _tmp_v; \
+    if ((size_t)((*p)-buf)+sizeof(T) > len) luaL_error(L, "bad code"); \
+    memcpy(&_tmp_v, *p, sizeof(T)); \
+    l = _tmp_v; \
+    (*p) += sizeof(T); \
+} while (0)
 
 static void mar_decode_value
     (lua_State *L, const char *buf, size_t len, const char **p, size_t *idx)
@@ -321,10 +338,14 @@ static void mar_decode_value
         lua_pushboolean(L, *(char*)*p);
         mar_incr_ptr(MAR_CHR);
         break;
-    case LUA_TNUMBER:
-        lua_pushnumber(L, *(lua_Number*)*p);
-        mar_incr_ptr(MAR_I64);
+    case LUA_TNUMBER: {
+        lua_Number num_val;
+        if ((size_t)((*p)-buf)+sizeof(lua_Number) > len) luaL_error(L, "bad code");
+        memcpy(&num_val, *p, sizeof(lua_Number));
+        lua_pushnumber(L, num_val);
+        (*p) += MAR_I64;
         break;
+    }
     case LUA_TSTRING:
         mar_next_len(l, uint32_t);
         lua_pushlstring(L, *p, l);
@@ -374,12 +395,27 @@ static void mar_decode_value
             lua_rawgeti(L, SEEN_IDX, ref);
         }
         else {
+            int load_rc = 0;
             mar_next_len(l, uint32_t);
-            dec_buf.data = (char*)*p;
-            dec_buf.size = l;
-            dec_buf.head = l;
-            dec_buf.seek = 0;
-            lua_load(L, (lua_Reader)buf_read, &dec_buf, "=marshal");
+            if ((size_t)((*p) - buf) + l > len) {
+                luaL_error(L, "bad code");
+            }
+            if (lj_bc_needs_migration(*p, l)) {
+                load_rc = lj_bc_load_migrated(L, *p, l, "=marshal_migrated");
+                if (load_rc == 0) {
+                    g_lmarshal_migrated_closures++;
+                }
+            } else {
+                dec_buf.data = (char*)*p;
+                dec_buf.size = l;
+                dec_buf.head = l;
+                dec_buf.seek = 0;
+                load_rc = lua_load(L, (lua_Reader)buf_read, &dec_buf, "=marshal");
+            }
+            if (load_rc != 0) {
+                const char *err = lua_tostring(L, -1);
+                luaL_error(L, "marshal failed to load closure: %s", err ? err : "unknown error");
+            }
             mar_incr_ptr(l);
 
             lua_pushvalue(L, -1);
@@ -531,7 +567,7 @@ static int mar_clone(lua_State* L)
     return 1;
 }
 
-static const struct luaL_reg R[] =
+static const luaL_Reg R[] =
 {
     {"encode",      mar_encode},
     {"decode",      mar_decode},

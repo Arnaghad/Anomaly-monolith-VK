@@ -188,7 +188,7 @@ function axr_trade_manager.npc_trade_buy_sell(npc)
 					-- Increase NPC rank because he is a good boy
 					game_statistics.increment_npc_statistic(npc,"items_sold")
 					
-					printf("- NPC Trade | %s sold [%s] for %s RU", npc:name(), sec, money)
+					printf("- NPC Trade | %s sold [%s] for %s K", npc:name(), sec, money)
 
 					-- Only sell enough till reach keep-in-stock count (param 1)
 					if (i <= tonumber(buy_sell[1])) then
@@ -261,7 +261,7 @@ function axr_trade_manager.npc_trade_buy_sell(npc)
 							buy_sell_items[size_t] = sec
 							alife_create_item(sec, npc)
 							npc:transfer_money(total_cost,seller)
-							printf("- NPC Trade | %s bought [%s] for %s RU", npc:name(), sec, total_cost)
+							printf("- NPC Trade | %s bought [%s] for %s K", npc:name(), sec, total_cost)
 							money = money - total_cost
 						end
 					end
@@ -273,7 +273,7 @@ function axr_trade_manager.npc_trade_buy_sell(npc)
 							buy_sell_items[size_t] = sec
 							alife_create_item(sec, npc)
 							npc:transfer_money(total_cost,seller)
-							printf("- NPC Trade | %s bought [%s] for %s RU", npc:name(), sec, total_cost)
+							printf("- NPC Trade | %s bought [%s] for %s K", npc:name(), sec, total_cost)
 							money = money - total_cost
 						end
 					end
@@ -375,7 +375,7 @@ function axr_trade_manager.npc_tech_upgrade_sell(npc)
 					-- Increase NPC rank because he is a good boy
 					game_statistics.increment_npc_statistic(npc,"items_sold")
 					
-					printf("- NPC Tech | %s sold [%s] for %s RU", npc:name(), sec, money)
+					printf("- NPC Tech | %s sold [%s] for %s K", npc:name(), sec, money)
 
 					-- Only sell enough till reach keep-in-stock count (param 1)
 					if (i <= tonumber(buy_sell[1])) then
@@ -462,7 +462,7 @@ function axr_trade_manager.npc_tech_upgrade_sell(npc)
 				then
 					axr_trade_manager.picked_set(picked, gr, ind)
 					money = money - cost
-					printf("/ NPC Tech | %s installed upgrade [%s] for %s RU", npc:name(), section, cost)
+					printf("/ NPC Tech | %s installed upgrade [%s] for %s K", npc:name(), section, cost)
 					break
 				end
 			end

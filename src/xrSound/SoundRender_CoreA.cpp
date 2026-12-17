@@ -9,6 +9,29 @@
 #include "../xrEngine/XR_IOConsole.h"
 
 #include <AL/efx.h>
+#ifndef _WIN32
+#include <cstdlib>
+#ifndef ALC_HRTF_SOFT
+#define ALC_HRTF_SOFT 0x1992
+#endif
+namespace
+{
+const ALCint* build_openal_context_attribs(ALCdevice* dev, ALCint out[4])
+{
+	if (dev && std::getenv("ALSOFT_CONF") == nullptr &&
+		(!Core.Params || std::strstr(Core.Params, "-hrtf") == nullptr) &&
+		alcIsExtensionPresent(dev, "ALC_SOFT_HRTF"))
+	{
+		out[0] = ALC_HRTF_SOFT;
+		out[1] = ALC_FALSE;
+		out[2] = 0;
+		Msg("SOUND: OpenAL: HRTF disabled by default on Linux (use -hrtf or ALSOFT_CONF to enable)");
+		return out;
+	}
+	return nullptr;
+}
+}
+#endif
 
 BOOL reverb_overwrite = FALSE;
 
@@ -62,6 +85,9 @@ CSoundRender_CoreA::CSoundRender_CoreA() : CSoundRender_Core()
 	pDevice = nullptr;
 	pDeviceList = nullptr;
 	pContext = nullptr;
+#ifndef _WIN32
+	m_is_supported = false;
+#endif
 }
 
 CSoundRender_CoreA::~CSoundRender_CoreA()
@@ -76,11 +102,26 @@ void CSoundRender_CoreA::DestroyEffect()
 		alDeleteEffects(1, &effect);
 		if (alIsAuxiliaryEffectSlot(slot))
 			alDeleteAuxiliaryEffectSlots(1, &slot);
+#ifndef _WIN32
+		m_is_supported = false;
+#endif
 	}
 }
 
 void CSoundRender_CoreA::LoadEffect()
 {
+#ifndef _WIN32
+	if (!psSoundFlags.test(ss_EFX))
+	{
+		Msg("SOUND: OpenAL: EFX disabled");
+		return;
+	}
+	if (!alcIsExtensionPresent(pDevice, "ALC_EXT_EFX"))
+	{
+		Msg("SOUND: OpenAL: EFX unavailable on the active device");
+		return;
+	}
+#endif
 	alGenEffects(1, &effect);
 
 	load_reverb(effect, &reverbs[0]);
@@ -320,7 +361,12 @@ void CSoundRender_CoreA::switch_device(LPCSTR device_name)
 		return;
 	}
 
+#ifdef _WIN32
 	ALCcontext* newContext = alcCreateContext(newDevice, nullptr);
+#else
+	ALCint ctx_attribs[4] = {};
+	ALCcontext* newContext = alcCreateContext(newDevice, build_openal_context_attribs(newDevice, ctx_attribs));
+#endif
 	if (!newContext)
 	{
 		Msg("! SOUND: Failed to create context for device: %s", deviceDesc.name);
@@ -405,7 +451,12 @@ void CSoundRender_CoreA::_initialize(int stage)
 	deviceSpecifier = alcGetString(pDevice, ALC_DEVICE_SPECIFIER);
 
 	// Create context
+#ifdef _WIN32
 	pContext = alcCreateContext(pDevice, NULL);
+#else
+	ALCint ctx_attribs[4] = {};
+	pContext = alcCreateContext(pDevice, build_openal_context_attribs(pDevice, ctx_attribs));
+#endif
 	if (pContext == nullptr) {
 		CHECK_OR_EXIT(0, "SOUND: OpenAL: Failed to create context.");
 		bPresent = FALSE;
@@ -527,6 +578,9 @@ void CSoundRender_CoreA::_clear()
 		T->_destroy();
 		xr_delete(T);
 	}
+#ifndef _WIN32
+	DestroyEffect();
+#endif
 	// Reset the current context to NULL.
 	alcMakeContextCurrent(NULL);
 	// Release the context and the device.

@@ -8,24 +8,25 @@
 
 #include "pch_script.h"
 #include "ai_stalker.h"
+#include "../../r5_stk_probe.h"
 #include "../ai_monsters_misc.h"
-#include "../../weapon.h"
-#include "../../hit.h"
-#include "../../phdestroyable.h"
+#include "../../Weapon.h"
+#include "../../Hit.h"
+#include "../../PHDestroyable.h"
 #include "../../CharacterPhysicsSupport.h"
 #include "../../script_entity_action.h"
 #include "../../game_level_cross_table.h"
 #include "../../game_graph.h"
-#include "../../inventory.h"
-#include "../../artefact.h"
-#include "../../phmovementcontrol.h"
-#include "../../../xrServerEntities/xrserver_objects_alife_monsters.h"
+#include "../../Inventory.h"
+#include "../../Artefact.h"
+#include "../../PHMovementControl.h"
+#include "../../../xrServerEntities/xrServer_Objects_ALife_Monsters.h"
 #include "../../cover_evaluators.h"
-#include "../../xrserver.h"
+#include "../../xrServer.h"
 #include "../../xr_level_controller.h"
 #include "../../../Include/xrRender/Kinematics.h"
 #include "../../../xrServerEntities/character_info.h"
-#include "../../actor.h"
+#include "../../Actor.h"
 #include "../../relation_registry.h"
 #include "../../stalker_animation_manager.h"
 #include "../../stalker_planner.h"
@@ -39,7 +40,7 @@
 #include "../../sight_manager.h"
 #include "../../ai_object_location.h"
 #include "../../stalker_movement_manager_smart_cover.h"
-#include "../../entitycondition.h"
+#include "../../EntityCondition.h"
 #include "../../../xrServerEntities/script_engine.h"
 #include "ai_stalker_impl.h"
 
@@ -53,7 +54,7 @@ CAgentManager& CAI_Stalker::agent_manager() const
 #include "../../stalker_sound_data_visitor.h"
 #include "ai_stalker_space.h"
 #include "../../mt_config.h"
-#include "../../effectorshot.h"
+#include "../../EffectorShot.h"
 #include "../../visual_memory_manager.h"
 #include "../../enemy_manager.h"
 #include "../../../xrServerEntities/alife_human_brain.h"
@@ -71,7 +72,7 @@ CAgentManager& CAI_Stalker::agent_manager() const
 #ifdef DEBUG
 #	include "../../alife_simulator.h"
 #	include "../../alife_object_registry.h"
-#	include "../../level.h"
+#	include "../../Level.h"
 #	include "../../map_location.h"
 #	include "../../map_manager.h"
 #endif // DEBUG
@@ -1133,8 +1134,11 @@ CPHDestroyable* CAI_Stalker::ph_destroyable()
 
 BOOL NPCsLookAtActor = TRUE;
 float NPCsLookAtActorMinDistance = 3.5f;
+using r5_probe::StkPhase;
+
 void CAI_Stalker::shedule_Update(u32 DT)
 {
+	if (g_r5_stk_sample) ++g_r5_stk_count;
 	// Optimization update
 //	if (Device.dwFrame % 2) return;
 
@@ -1165,12 +1169,16 @@ void CAI_Stalker::shedule_Update(u32 DT)
 			{
 				animation().play_delayed_callbacks();
 
-				::luabind::functor<bool> funct;
-				float distance = Actor()->Position().distance_to(Position());
-				auto luaObject = lua_game_object();
-				if (luaObject && distance < NPCsLookAtActorMinDistance && ai().script_engine().functor("_G.CNPCBeforeLookAtActor", funct))
+				float const dist_sqr = Actor()->Position().distance_to_sqr(Position());
+				if (dist_sqr < NPCsLookAtActorMinDistance * NPCsLookAtActorMinDistance)
 				{
-					LookAtActorLuaResult = funct(luaObject, distance);
+					StkPhase _stk(4);
+					::luabind::functor<bool> funct;
+					auto luaObject = lua_game_object();
+					if (luaObject && ai().script_engine().functor("_G.CNPCBeforeLookAtActor", funct))
+					{
+						LookAtActorLuaResult = funct(luaObject, _sqrt(dist_sqr));
+					}
 				}
 
 #ifndef USE_SCHEDULER_IN_AGENT_MANAGER
@@ -1185,11 +1193,13 @@ void CAI_Stalker::shedule_Update(u32 DT)
 					Device.seqParallel.push_back(fastdelegate::FastDelegate0<>(this, &CCustomMonster::Exec_Visibility));
 				else
 				{
+					StkPhase _stk(0);
 					START_PROFILE("stalker/schedule_update/vision")
 						Exec_Visibility();
 					STOP_PROFILE
 				}
 
+				StkPhase _stk_mem(1);
 				START_PROFILE("stalker/schedule_update/memory")
 					START_PROFILE("stalker/schedule_update/memory/process")
 						process_enemies();
@@ -1202,9 +1212,12 @@ void CAI_Stalker::shedule_Update(u32 DT)
 				STOP_PROFILE
 			}
 
+			{
+				StkPhase _stk(2);
 			START_PROFILE("stalker/schedule_update/inherited")
 				inherited::inherited::shedule_Update(DT);
 			STOP_PROFILE
+			}
 
 			if (Remote())
 			{
@@ -1214,6 +1227,7 @@ void CAI_Stalker::shedule_Update(u32 DT)
 				// here is monster AI call
 				VERIFY(_valid(Position()));
 				m_fTimeUpdateDelta = dt;
+				StkPhase _stk_think(3);
 				Device.Statistic->AI_Think.Begin();
 				if (GetScriptControl())
 					ProcessScripts();
@@ -1224,12 +1238,14 @@ void CAI_Stalker::shedule_Update(u32 DT)
 					Think();
 				m_dwLastUpdateTime = Device.dwTimeGlobal;
 				Device.Statistic->AI_Think.End();
+				_stk_think.stop();
 				VERIFY(_valid(Position()));
 
 				// Look and action streams
 				float temp = conditions().health();
 				if (temp > 0)
 				{
+					StkPhase _stk_touch(7);
 					START_PROFILE("stalker/schedule_update/feel_touch")
 						Fvector C;
 						float R;
@@ -1263,9 +1279,12 @@ void CAI_Stalker::shedule_Update(u32 DT)
 			}
 			VERIFY(_valid(Position()));
 
+			{
+				StkPhase _stk(5);
 			START_PROFILE("stalker/schedule_update/inventory_owner")
 				UpdateInventoryOwner(DT);
 			STOP_PROFILE
+			}
 
 			//#ifdef DEBUG
 			//	if (psAI_Flags.test(aiALife)) {
@@ -1273,6 +1292,7 @@ void CAI_Stalker::shedule_Update(u32 DT)
 			//	}
 			//#endif
 
+			StkPhase _stk_phys(6);
 			START_PROFILE("stalker/schedule_update/physics")
 				VERIFY(_valid(Position()));
 				m_pPhysics_support->in_shedule_Update(DT);

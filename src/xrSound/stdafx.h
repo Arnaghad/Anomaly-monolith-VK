@@ -8,6 +8,7 @@
 
 #include "../xrCore/xrCore.h"
 
+#ifdef _WIN32
 // mmsystem.h
 #define MMNOSOUND
 #define MMNOMIDI
@@ -23,6 +24,7 @@
 #define NONEWIC
 #define NOBITMAP
 #include <mmreg.h>
+#endif
 
 #include <vorbis/codec.h>
 #include <vorbis/vorbisfile.h>

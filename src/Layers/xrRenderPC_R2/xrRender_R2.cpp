@@ -29,9 +29,17 @@ BOOL DllMainXrRenderR2(HANDLE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
 	return TRUE;
 }
 
+extern BOOL xrRender_test_hw();
+
 extern "C" {
+bool /*_declspec(dllexport)*/ SupportsBaseR2Rendering();
 bool /*_declspec(dllexport)*/ SupportsAdvancedRendering();
 };
+
+bool /*_declspec(dllexport)*/ SupportsBaseR2Rendering()
+{
+	return xrRender_test_hw() ? true : false;
+}
 
 bool /*_declspec(dllexport)*/ SupportsAdvancedRendering()
 {
@@ -49,19 +57,26 @@ bool /*_declspec(dllexport)*/ SupportsAdvancedRendering()
 			prevDpiContext = fnSetCtx(/*DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2*/ (HANDLE)-4);
 	}
 
-	D3DCAPS9 caps;
+	D3DCAPS9 caps{};
 	CHW _HW;
 	_HW.CreateD3D();
-	_HW.pD3D->GetDeviceCaps(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, &caps);
+	HRESULT hr = E_FAIL;
+	if (_HW.pD3D)
+		hr = _HW.pD3D->GetDeviceCaps(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, &caps);
 	_HW.DestroyD3D();
 
 	// Restore DPI awareness context
 	if (fnSetCtx && prevDpiContext)
 		fnSetCtx(prevDpiContext);
 
-	u16 ps_ver_major = u16(u32(u32(caps.PixelShaderVersion) & u32(0xf << 8ul)) >> 8);
+	if (FAILED(hr))
+		return false;
 
-	if (ps_ver_major < 3)
+	u16 ps_ver_major = u16(u32(u32(caps.PixelShaderVersion) & u32(0xf << 8ul)) >> 8);
+	u16 mrt_count = u16(caps.NumSimultaneousRTs);
+	u16 ps_instructions = u16(caps.PS20Caps.NumInstructionSlots);
+
+	if (ps_ver_major < 3 || mrt_count < 3 || ps_instructions < 256)
 		return false;
 	else
 		return true;

@@ -1,12 +1,12 @@
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "PHSkeleton.h"
 #include "PhysicsShellHolder.h"
 #include "xrServer_Objects_ALife.h"
 #include "Level.h"
-#include "../xrphysics/PHDefs.h"
-#include "../xrphysics/PhysicsShell.h"
+#include "../xrPhysics/PHDefs.h"
+#include "../xrPhysics/PhysicsShell.h"
 #include "PHSynchronize.h"
-#include "../xrphysics/MathUtils.h"
+#include "../xrPhysics/MathUtils.h"
 #include "../Include/xrRender/Kinematics.h"
 //#include "PHObject.h"
 //#include "../xrphysics/PHCollideValidator.h"
@@ -49,7 +49,9 @@ void CPHSkeleton::RespawnInit()
 	if (K)
 	{
 		K->LL_SetBoneRoot(0);
-		K->LL_SetBonesVisible(0xffffffffffffffffL);
+		BoneVisMask128 visible_bones;
+		visible_bones.set_all(K->LL_BoneCount());
+		K->LL_SetBonesVisible128(visible_bones);
 		K->CalculateBones_Invalidate();
 		K->CalculateBones(TRUE);
 	}
@@ -329,30 +331,29 @@ void CPHSkeleton::UnsplitSingle(CPHSkeleton* SO)
 	IKinematics* newKinematics = smart_cast<IKinematics*>(O->Visual());
 	IKinematics* pKinematics = smart_cast<IKinematics*>(obj->Visual());
 
-	Flags64 mask0, mask1;
 	u16 split_bone = m_unsplited_shels.front().second;
-	mask1.assign(pKinematics->LL_GetBonesVisible()); //source bones mask
+	auto split_mask = pKinematics->LL_GetBonesVisible128();
 	pKinematics->LL_SetBoneVisible(split_bone,FALSE,TRUE);
 
 	pKinematics->CalculateBones_Invalidate();
 	pKinematics->CalculateBones(TRUE);
 
-	mask0.assign(pKinematics->LL_GetBonesVisible()); //first part mask
-	VERIFY2(mask0.flags, "mask0 -Zero");
-	mask0.invert();
-	mask1.and(mask0.flags); //second part mask
+	auto const remaining_mask = pKinematics->LL_GetBonesVisible128();
+	VERIFY2(remaining_mask.low64() || remaining_mask.high64(), "Empty remaining bone mask");
+	split_mask.words[0] &= ~remaining_mask.low64();
+	split_mask.words[1] &= ~remaining_mask.high64();
 
 
 	newKinematics->LL_SetBoneRoot(split_bone);
-	VERIFY2(mask1.flags, "mask1 -Zero");
-	newKinematics->LL_SetBonesVisible(mask1.flags);
+	VERIFY2(split_mask.low64() || split_mask.high64(), "Empty split bone mask");
+	newKinematics->LL_SetBonesVisible128(split_mask);
 
 	newKinematics->CalculateBones_Invalidate();
 	newKinematics->CalculateBones(TRUE);
 
 	newPhysicsShell->set_Kinematics(newKinematics);
 	VERIFY(_valid(newPhysicsShell->mXFORM));
-	newPhysicsShell->ResetCallbacks(split_bone, mask1);
+	newPhysicsShell->ResetCallbacks(split_bone, split_mask);
 	VERIFY(_valid(newPhysicsShell->mXFORM));
 
 	newPhysicsShell->ObjectInRoot().identity();
@@ -393,12 +394,8 @@ void CPHSkeleton::RecursiveBonesCheck(u16 id)
 	CPhysicsShellHolder* obj = PPhysicsShellHolder();
 	IKinematics* K = smart_cast<IKinematics*>(obj->Visual());
 	CBoneData& BD = K->LL_GetData(u16(id));
-	//////////////////////////////////////////
-	Flags64 mask;
-	mask.assign(K->LL_GetBonesVisible());
-	///////////////////////////////////////////
 	if (
-		mask.is(1ull << (u64)id) &&
+		K->LL_GetBoneVisible(id) &&
 		!(BD.shape.flags.is(SBoneShape::sfRemoveAfterBreak))
 	)
 	{

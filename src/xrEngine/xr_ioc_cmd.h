@@ -582,7 +582,7 @@ public:
 	virtual void Execute(LPCSTR args)
 	{
 		CCC_IVector4::Execute(args);
-		*color = D3DCOLOR_RGBA(value->x, value->y, value->z, value->w);
+		*color = color_rgba(value->x, value->y, value->z, value->w);
 	}
 };
 

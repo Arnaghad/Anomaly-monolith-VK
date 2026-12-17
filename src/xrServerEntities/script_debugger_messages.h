@@ -69,6 +69,10 @@ struct SScriptThread
 #define DEBUGGER_MAIL_SLOT		"\\\\.\\mailslot\\script_debugger_mailslot"
 #define IDE_MAIL_SLOT			"\\\\.\\mailslot\\script_ide_mailslot"
 
+#ifndef WM_USER
+#define WM_USER 0x0400
+#endif
+
 enum dbg_messages
 {
 	_DMSG_FIRST_MSG =WM_USER + 1,

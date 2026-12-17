@@ -300,7 +300,7 @@ public:
 	IC GameMtlIt GetMaterialIt(LPCSTR name)
 	{
 		for (GameMtlIt it = materials.begin(); materials.end() != it; ++it)
-			if (0 == strcmpi(*(*it)->m_Name, name)) return it;
+			if (0 == _stricmp(*(*it)->m_Name, name)) return it;
 		return materials.end();
 	}
 
@@ -416,7 +416,7 @@ extern MTL_EXPORT_API CGameMtlLibrary GMLib;
 //#ifdef _EDITOR
 //extern MTL_EXPORT_API CGameMtlLibrary* PGMLib;
 //#else
-#include "../include/xrapi/xrapi.h"
+#include "../Include/xrAPI/xrAPI.h"
 //#endif
 
 #endif

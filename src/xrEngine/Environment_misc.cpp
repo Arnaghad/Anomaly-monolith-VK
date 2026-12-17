@@ -4,7 +4,7 @@
 #include "Environment.h"
 #include "xr_efflensflare.h"
 #include "thunderbolt.h"
-#include "rain.h"
+#include "Rain.h"
 
 #include "IGame_Level.h"
 #include "../xrServerEntities/object_broker.h"
@@ -432,7 +432,9 @@ void CEnvDescriptorMixer::clear()
 	*/
 }
 
+#ifdef _WIN32
 int get_ref_count(IUnknown* ii);
+#endif
 
 void CEnvDescriptorMixer::lerp(CEnvironment* env, CEnvDescriptor& A, CEnvDescriptor& B, float f, CEnvModifier& Mdf,
                                float modifier_power)

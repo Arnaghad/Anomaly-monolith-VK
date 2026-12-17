@@ -1,13 +1,17 @@
 #include "stdafx.h"
-#include "igame_level.h"
+#include "IGame_Level.h"
+#if defined(XRAY_USE_SDL3)
+#include "pal_window_sdl3.h"
+#endif
 
 //#include "xr_effgamma.h"
 #include "x_ray.h"
-#include "xr_ioconsole.h"
+#include "renderer_selection.h"
+#include "XR_IOConsole.h"
 #include "xr_ioc_cmd.h"
 //#include "fbasicvisual.h"
-#include "cameramanager.h"
-#include "environment.h"
+#include "CameraManager.h"
+#include "Environment.h"
 #include "IGame_Persistent.h"
 #include "xr_input.h"
 #include "CustomHUD.h"
@@ -595,12 +599,25 @@ public:
 			}
 		}
 
-		RECT winRect;
-		GetClientRect(Device.m_hWnd, &winRect);
-		Device.clientWidth = winRect.right;
-		Device.clientHeight = winRect.bottom;
-		MapWindowPoints(Device.m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
-		ClipCursor(&winRect);
+#if defined(XRAY_USE_SDL3)
+		if (Device.m_sdl_window && Device.m_sdl_window->valid())
+		{
+			Device.m_sdl_window->get_client_size(Device.clientWidth, Device.clientHeight);
+		}
+#ifdef _WIN32
+		else
+#endif
+#endif
+#ifdef _WIN32
+		{
+			RECT winRect;
+			GetClientRect(Device.m_hWnd, &winRect);
+			Device.clientWidth = winRect.right;
+			Device.clientHeight = winRect.bottom;
+			MapWindowPoints(Device.m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
+			ClipCursor(&winRect);
+		}
+#endif
 	}
 };
 //-----------------------------------------------------------------------
@@ -711,6 +728,8 @@ u32 renderer_value = 3;
 //void fill_render_mode_list();
 //void free_render_mode_list();
 
+xray::render_select::RuntimeRendererState g_renderer_runtime_state;
+
 class CCC_r2 : public CCC_Token
 {
 	typedef CCC_Token inherited;
@@ -724,32 +743,41 @@ public:
 
 	virtual void Execute(LPCSTR args)
 	{
-		//fill_render_mode_list ();
-		// vid_quality_token must be already created!
 		tokens = vid_quality_token;
 
+#ifdef XRAY_NATIVE_R5
+		if (args && strncmp(args, "renderer_r", 10) == 0 && strcmp(args, "renderer_r5") != 0)
+			args = "renderer_r5";
+#endif
+		if (!g_renderer_runtime_state.on_execute(args ? args : ""))
+			return;
+
 		inherited::Execute(args);
-		// 0 - r1
-		// 1..3 - r2
-		// 4 - r3
+
+		if (!g_renderer_runtime_state.should_apply_active_flags())
+			return;
+
 		LPCSTR renderer_name = "";
-		for (int i = 0; vid_quality_token[i].name; i++)
-			if (i == renderer_value)
+		for (int i = 0; vid_quality_token && vid_quality_token[i].name; i++)
+		{
+			if (vid_quality_token[i].id == static_cast<int>(renderer_value))
+			{
 				renderer_name = vid_quality_token[i].name;
+				break;
+			}
+		}
 
-		bool isR2 = strcmp("renderer_r2a", renderer_name) == 0;
-		isR2 |= strcmp("renderer_r2", renderer_name) == 0;
-		isR2 |= strcmp("renderer_r2.5", renderer_name) == 0;
-		psDeviceFlags.set(rsR2, isR2);
-		psDeviceFlags.set(rsR3, strcmp("renderer_r3", renderer_name) == 0);
-		psDeviceFlags.set(rsR4, strcmp("renderer_r4", renderer_name) == 0);
+		const xray::render_select::RendererFlags flags = xray::render_select::compute_renderer_flags(renderer_name);
+		psDeviceFlags.set(rsR2, flags.rs_r2);
+		psDeviceFlags.set(rsR3, flags.rs_r3);
+#if defined(XRAY_ENABLE_R5_BRIDGE) || defined(XRAY_NATIVE_R5)
+		psDeviceFlags.set(rsR4, flags.rs_r4);
+#else
+		psDeviceFlags.set(rsR4, flags.rs_r4 && strcmp(renderer_name, "renderer_r5") != 0);
+#endif
 
-		r2_sun_static = strcmp("renderer_r1", renderer_name) == 0;
-		r2_sun_static |= strcmp("renderer_r2a", renderer_name) == 0;
-
-		r2_advanced_pp = strcmp("renderer_r2.5", renderer_name) == 0;
-		r2_advanced_pp |= strcmp("renderer_r3", renderer_name) == 0;
-		r2_advanced_pp |= strcmp("renderer_r4", renderer_name) == 0;
+		r2_sun_static = flags.r2_sun_static ? TRUE : FALSE;
+		r2_advanced_pp = flags.r2_advanced_pp ? TRUE : FALSE;
 	}
 
 	virtual void Status(TStatus& S)
@@ -759,7 +787,7 @@ public:
 		if (tokens == nullptr)
 			Engine.External.CreateRendererList();
 
-		while (tokens->name)
+		while (tokens && tokens->name)
 		{
 			if (tokens->id == (int)(*value))
 			{
@@ -774,12 +802,19 @@ public:
 
 	virtual void Save(IWriter* F)
 	{
-		//fill_render_mode_list ();
 		tokens = vid_quality_token;
-		if (!strstr(Core.Params, "-r2"))
+		LPCSTR current_name = "";
+		for (int i = 0; tokens && tokens[i].name; i++)
 		{
-			inherited::Save(F);
+			if (tokens[i].id == static_cast<int>(*value))
+			{
+				current_name = tokens[i].name;
+				break;
+			}
 		}
+		const std::string to_save = g_renderer_runtime_state.token_to_save(current_name);
+		if (!to_save.empty())
+			F->w_printf("%s %s\r\n", cName, to_save.c_str());
 	}
 
 	virtual xr_token* GetToken()
@@ -868,9 +903,14 @@ public:
 		HMONITOR h = ResolveSelectedMonitor();
 		if (!h)
 		{
+#ifdef _WIN32
 			POINT p;
 			GetCursorPos(&p);
 			h = MonitorFromPoint(p, MONITOR_DEFAULTTOPRIMARY);
+#else
+			ResetStartupMonitor();
+			h = GetStartupMonitor();
+#endif
 		}
 
 		if (!Device.ChangeOutputMonitor(h))

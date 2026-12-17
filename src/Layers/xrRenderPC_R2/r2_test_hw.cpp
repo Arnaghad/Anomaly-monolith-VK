@@ -2,14 +2,21 @@
 
 BOOL xrRender_test_hw()
 {
-	D3DCAPS9 caps;
+	D3DCAPS9 caps{};
 	CHW _HW;
 	_HW.CreateD3D();
 
-	VERIFY(_HW.pD3D);
+	if (!_HW.pD3D)
+	{
+		_HW.DestroyD3D();
+		return FALSE;
+	}
 
-	_HW.pD3D->GetDeviceCaps(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, &caps);
+	const HRESULT hr = _HW.pD3D->GetDeviceCaps(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, &caps);
 	_HW.DestroyD3D();
+	if (FAILED(hr))
+		return FALSE;
+
 	u16 ps_ver_major = u16(u32(u32(caps.PixelShaderVersion) & u32(0xf << 8ul)) >> 8);
 	u16 ps_instructions = u16(caps.PS20Caps.NumInstructionSlots);
 	u16 mrt_count = u16(caps.NumSimultaneousRTs);

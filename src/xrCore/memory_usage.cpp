@@ -1,13 +1,20 @@
 #include "stdafx.h"
+#include "stdafx.h"
 #include <malloc.h>
 #include <errno.h>
+#ifdef _WIN32
 #include <psapi.h>
+#else
+#include <cstdio>
+#include <unistd.h>
+#endif
 
 XRCORE_API void vminfo(size_t* _free, size_t* reserved, size_t* committed)
 {
+	*_free = *reserved = *committed = 0;
+#ifdef _WIN32
 	MEMORY_BASIC_INFORMATION memory_info;
 	memory_info.BaseAddress = 0;
-	*_free = *reserved = *committed = 0;
 	while (VirtualQuery(memory_info.BaseAddress, &memory_info, sizeof(memory_info)))
 	{
 		switch (memory_info.State)
@@ -24,6 +31,7 @@ XRCORE_API void vminfo(size_t* _free, size_t* reserved, size_t* committed)
 		}
 		memory_info.BaseAddress = (char*)memory_info.BaseAddress + memory_info.RegionSize;
 	}
+#endif
 }
 
 XRCORE_API void log_vminfo()
@@ -40,7 +48,18 @@ XRCORE_API void log_vminfo()
 
 size_t xrMemory::mem_usage()
 {
-#if defined(XRAY_USE_MIMALLOC) || (defined(__GNUC__) && !defined(_MSC_VER))
+#if !defined(_WIN32)
+	unsigned long total_pages = 0;
+	unsigned long rss_pages = 0;
+	if (FILE* f = std::fopen("/proc/self/statm", "r"))
+	{
+		if (std::fscanf(f, "%lu %lu", &total_pages, &rss_pages) != 2)
+			rss_pages = 0;
+		std::fclose(f);
+	}
+	long page_sz = ::sysconf(_SC_PAGESIZE);
+	return (page_sz > 0) ? static_cast<size_t>(rss_pages) * static_cast<size_t>(page_sz) : 0;
+#elif defined(XRAY_USE_MIMALLOC) || (defined(__GNUC__) && !defined(_MSC_VER))
 	PROCESS_MEMORY_COUNTERS pmc = {};
 	if (GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc)))
 		return pmc.WorkingSetSize;

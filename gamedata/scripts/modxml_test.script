@@ -5,7 +5,7 @@ function on_xml_read()
 
 		-- Test 1: Find and replace text in string table
 		if xml_file_name == [[text\eng\_game_version.xml]]
-		or xml_file_name == [[text\rus\_game_version.xml]]
+		or xml_file_name == [[text\ukr\_game_version.xml]]
 		then
 			-- Find string element with "id=ui_st_game_version" text inside it
 			local res = xml_obj:query("string[id=ui_st_game_version] > text")

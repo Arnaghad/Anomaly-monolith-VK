@@ -3,9 +3,17 @@
 //#include "resourcemanager.h"
 #include "../Include/xrRender/DrawUtils.h"
 //#include "xr_effgamma.h"
-#include "render.h"
+#include "IRender.h"
 #include "dedicated_server_only.h"
-#include "../xrcdb/xrxrc.h"
+#include "../xrCDB/xrXRC.h"
+#if defined(XRAY_USE_SDL3)
+#include "pal_window_sdl3.h"
+#ifndef _WIN32
+#include "MonitorList.h"
+#include "stalker_icon_ico.h"
+#include <SDL3/SDL_video.h>
+#endif
+#endif
 
 //#include "securom_api.h"
 
@@ -173,28 +181,68 @@ PROTECT_API void CRenderDevice::Create()
 
 	u32 w, h;
 	GetMonitorResolution(w, h);
+#ifdef _WIN32
 	int monX, monY;
 	GetMonitorPosition(monX, monY);
+#endif
 	if (psCurrentVidMode[0] == 0 || psCurrentVidMode[1] == 0)
 	{
 		psCurrentVidMode[0] = w;
 		psCurrentVidMode[1] = h;
 	}
 
-	DWORD style;
-	if (g_screenmode == 0)
+#ifndef _WIN32
+	if (m_sdl_window)
 	{
-		style = WS_OVERLAPPEDWINDOW;
-		w = psCurrentVidMode[0];
-		h = psCurrentVidMode[1];
+		xray::pal::SdlWindowConfig cfg;
+		cfg.display = static_cast<SDL_DisplayID>(reinterpret_cast<std::uintptr_t>(GetStartupMonitor()));
+		cfg.vulkan = true;
+		// Both non-windowed modes cover the desktop without changing its video mode.
+		cfg.mode = g_screenmode == 0 ? xray::pal::WindowMode::Windowed : xray::pal::WindowMode::Fullscreen;
+		cfg.width = g_screenmode == 0 ? psCurrentVidMode[0] : w;
+		cfg.height = g_screenmode == 0 ? psCurrentVidMode[1] : h;
+		R_ASSERT2(m_sdl_window->create(cfg), "Failed to create SDL3 render window");
+		m_sdl_window->set_icon_from_ico(kStalkerIconIco, sizeof(kStalkerIconIco));
+		m_surface = m_sdl_window->surface_handle();
+		m_sdl_window->get_client_size(clientWidth, clientHeight);
+		Msg("* vid_monitor: requested %u, SDL output %u, drawable %ux%u",
+			cfg.display, SDL_GetDisplayForWindow(m_sdl_window->sdl_handle()), clientWidth, clientHeight);
+	}
+#else
+	if (m_sdl_window && m_sdl_window->valid())
+	{
+		const xray::pal::WindowMode mode =
+			(g_screenmode == 0) ? xray::pal::WindowMode::Windowed :
+			(g_screenmode == 1) ? xray::pal::WindowMode::Borderless :
+			                      xray::pal::WindowMode::Fullscreen;
+		if (g_screenmode == 0)
+		{
+			w = psCurrentVidMode[0];
+			h = psCurrentVidMode[1];
+		}
+		m_sdl_window->set_position(monX, monY);
+		m_sdl_window->set_mode(mode, w, h);
+		m_surface = m_sdl_window->surface_handle();
+		m_hWnd = static_cast<HWND>(m_sdl_window->win32_hwnd());
 	}
 	else
 	{
-		style = WS_POPUP;
-	}
+		DWORD style;
+		if (g_screenmode == 0)
+		{
+			style = WS_OVERLAPPEDWINDOW;
+			w = psCurrentVidMode[0];
+			h = psCurrentVidMode[1];
+		}
+		else
+		{
+			style = WS_POPUP;
+		}
 
-	SetWindowLongPtr(m_hWnd, GWL_STYLE, style);
-	SetWindowPos(m_hWnd, HWND_TOP, monX, monY, w, h, SWP_FRAMECHANGED);
+		SetWindowLongPtr(m_hWnd, GWL_STYLE, style);
+		SetWindowPos(m_hWnd, HWND_TOP, monX, monY, w, h, SWP_FRAMECHANGED);
+	}
+#endif
 
 	Statistic = xr_new<CStats>();
 #ifdef DEBUG
@@ -216,8 +264,9 @@ PROTECT_API void CRenderDevice::Create()
 
 	fFOV = 90.f;
 	fASPECT = 1.f;
+#ifdef _WIN32
 	m_pRender->Create(
-		m_hWnd,
+		m_surface.valid() ? m_surface : xray::pal::native_surface_handle::from_win32_hwnd(m_hWnd, GetModuleHandle(0)),
 		dwWidth,
 		dwHeight,
 		fWidth_2,
@@ -229,14 +278,42 @@ PROTECT_API void CRenderDevice::Create()
 	);
 
 	DisableProcessWindowsGhosting();
+#else
+	m_pRender->Create(
+		m_surface,
+		dwWidth,
+		dwHeight,
+		fWidth_2,
+		fHeight_2,
+		true
+	);
+#endif
 
-	RECT winRect;
-	GetClientRect(m_hWnd, &winRect);
-	clientWidth = winRect.right;
-	clientHeight = winRect.bottom;
-	MapWindowPoints(m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
-	ClipCursor(&winRect);
-	SetActiveWindow(m_hWnd);
+#if defined(XRAY_USE_SDL3)
+	if (m_sdl_window && m_sdl_window->valid())
+	{
+		m_sdl_window->get_client_size(clientWidth, clientHeight);
+#ifdef _WIN32
+		m_sdl_window->set_cursor_visible(false);
+		m_sdl_window->set_mouse_grab(true);
+		m_sdl_window->raise_window();
+#endif
+	}
+#ifdef _WIN32
+	else
+#endif
+#endif
+#ifdef _WIN32
+	{
+		RECT winRect;
+		GetClientRect(m_hWnd, &winRect);
+		clientWidth = winRect.right;
+		clientHeight = winRect.bottom;
+		MapWindowPoints(m_hWnd, nullptr, reinterpret_cast<LPPOINT>(&winRect), 2);
+		ClipCursor(&winRect);
+		SetActiveWindow(m_hWnd);
+	}
+#endif
 
 	string_path fname;
 	FS.update_path(fname, "$game_data$", "shaders.xr");

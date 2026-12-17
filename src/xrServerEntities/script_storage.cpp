@@ -27,9 +27,33 @@
 extern "C"
 {
 #include <lua.h>
+#ifndef _WIN32
+#include <xr_lj_fs_hooks.h>
+#endif
 	int luaopen_marshal(lua_State* L);
 
 }
+#ifndef _WIN32
+namespace
+{
+extern "C" FILE* xr_script_lj_fopen(const char* path, const char* mode)
+{
+	return xr_posix_fopen(path, mode);
+}
+extern "C" int xr_script_lj_remove(const char* path)
+{
+	return xr_posix_remove(path);
+}
+extern "C" int xr_script_lj_rename(const char* oldpath, const char* newpath)
+{
+	return xr_posix_rename(oldpath, newpath);
+}
+extern "C" int xr_script_lj_resolve_path(const char* raw, int for_create, char* out, size_t out_size)
+{
+	return xr_posix_resolve_path_buf(raw, for_create, out, out_size);
+}
+}
+#endif
 struct luajit
 {
 	static void open_lib(lua_State* L, pcstr module_name, lua_CFunction function)
@@ -390,6 +414,14 @@ bool LoadKernelScriptToGlobal(lua_State* L, const char* name)
 BOOL lua_debug = FALSE;
 void CScriptStorage::reinit()
 {
+#ifndef _WIN32
+	xr_lj_set_fs_hooks(
+		xr_script_lj_fopen,
+		xr_script_lj_remove,
+		xr_script_lj_rename,
+		xr_script_lj_resolve_path
+	);
+#endif
 	if (m_virtual_machine)
 		lua_close(m_virtual_machine);
 

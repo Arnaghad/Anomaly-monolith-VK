@@ -6,6 +6,7 @@ class CNoGravityZone :
 {
 	typedef CCustomZone inherited;
 public:
+	virtual ~CNoGravityZone();
 protected:
 	virtual void enter_Zone(SZoneObjectInfo& io);
 	virtual void exit_Zone(SZoneObjectInfo& io);

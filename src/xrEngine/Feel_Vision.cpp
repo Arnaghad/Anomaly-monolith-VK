@@ -1,16 +1,17 @@
 #include "stdafx.h"
-#include "feel_vision.h"
-#include "render.h"
+#include "Feel_Vision.h"
+#include "IRender.h"
 #include "xr_object.h"
 #include "xr_collide_form.h"
-#include "igame_level.h"
+#include "IGame_Level.h"
 #include "cl_intersect.h"
 
 namespace Feel
 {
 	Vision::Vision(CObject const* owner) :
 		pure_relcase(&Vision::feel_vision_relcase),
-		m_owner(owner)
+		m_owner(owner),
+		m_trace_cursor(0)
 	{
 	}
 
@@ -73,6 +74,7 @@ namespace Feel
 		I.fuzzy = -EPS_S;
 		I.cp_LP = O->get_new_local_point_on_mesh(I.bone_id);
 		I.cp_LAST = O->get_last_local_point_on_mesh(I.cp_LP, I.bone_id);
+		I.cache_ttl = 0;
 	}
 
 	void Vision::o_delete(CObject* O)
@@ -92,6 +94,7 @@ namespace Feel
 		query.clear();
 		diff.clear();
 		feel_visible.clear();
+		m_trace_cursor = 0;
 	}
 
 	void Vision::feel_vision_relcase(CObject* object)
@@ -183,9 +186,15 @@ namespace Feel
 	void Vision::o_trace(Fvector& P, float dt, float vis_threshold)
 	{
 		RQR.r_clear();
-		xr_vector<feel_visible_Item>::iterator I = feel_visible.begin(), E = feel_visible.end();
-		for (; I != E; I++)
+		u32 const count = static_cast<u32>(feel_visible.size());
+		if (count == 0u)
+			return;
+		constexpr u32 k_max_distant_occluded_rays = 16u;
+		u32 const start_idx = m_trace_cursor % count;
+		u32 fresh_rays = 0u;
+		for (u32 step = 0u; step < count; ++step)
 		{
+			feel_visible_Item* I = &feel_visible[(start_idx + step) % count];
 			if (0 == I->O->CFORM())
 			{
 				I->fuzzy = -1;
@@ -214,17 +223,50 @@ namespace Feel
 			if (f > fuzzy_guaranteed)
 			{
 				D.div(f);
-				// setup ray defs & feel params
+				// check cache (tolerate idle breathing jitter with a short refresh TTL)
+				bool const cache_match = I->Cache.result
+					&& P.similar(I->Cache.start, 0.015f)
+					&& fsimilar(1.f, I->Cache.dir.dotproduct(D), 0.0005f)
+					&& fsimilar(f, I->Cache.range, 0.05f);
+				SFeelParam feel_params(this, I, vis_threshold);
+				bool use_cache = false;
+				bool fresh_query = false;
+				if (cache_match)
+				{
+					if (I->cache_ttl > 1)
+					{
+						--I->cache_ttl;
+						use_cache = true;
+					}
+					else
+					{
+						I->cache_ttl = 0;
+						// Advance to the next bone probe point right when the expired occluded cache refreshes.
+						if (I->Cache_vis < vis_threshold)
+						{
+							I->cp_LP = I->O->get_new_local_point_on_mesh(I->bone_id);
+							I->cp_LAST = I->O->get_last_local_point_on_mesh(I->cp_LP, I->bone_id);
+							OP = I->cp_LAST;
+							D.sub(OP, P);
+							f = D.magnitude();
+							if (fis_zero(f) || f <= fuzzy_guaranteed)
+							{
+								I->fuzzy += fuzzy_update_vis * dt;
+								clamp(I->fuzzy, -.5f, 1.f);
+								continue;
+							}
+							D.div(f);
+						}
+					}
+				}
 				collide::ray_defs RD(P, D, f, CDB::OPT_CULL,
 				                     collide::rq_target(
 					                     collide::rqtStatic | /**/collide::rqtObject | /**/collide::rqtObstacle));
-				SFeelParam feel_params(this, &*I, vis_threshold);
-				// check cache
-				if (I->Cache.result && I->Cache.similar(P, D, f))
+				u32 const item_hash = static_cast<u32>(reinterpret_cast<uintptr_t>(I->O) >> 4);
+				if (use_cache)
 				{
 					// similar with previous query
 					feel_params.vis = I->Cache_vis;
-					// Log("cache 0");
 				}
 				else
 				{
@@ -232,75 +274,92 @@ namespace Feel
 					if (CDB::TestRayTri(P, D, I->Cache.verts, _u, _v, _range, false) && (_range > 0 && _range < f))
 					{
 						feel_params.vis = 0.f;
-						// Log("cache 1");
+						I->Cache.set(P, D, f, TRUE);
+						I->Cache_vis = 0.f;
+						I->cache_ttl = static_cast<u8>(4u + (item_hash & 3u));
+					}
+					else if (I->Cache.result && I->Cache_vis < vis_threshold && f >= 15.0f && fresh_rays >= k_max_distant_occluded_rays)
+					{
+						feel_params.vis = I->Cache_vis;
 					}
 					else
 					{
-						// cache outdated. real query.
+						// cache outdated. real query: test static geometry first so wall-occluded rays
+						// skip dynamic spatial+mesh ray queries completely (vis multiplication is commutative).
 						VERIFY(!fis_zero(RD.dir.magnitude()));
-
+						++fresh_rays;
+						collide::ray_defs RD_static(P, D, f, CDB::OPT_CULL, collide::rqtStatic);
+						BOOL hit_static = g_pGameLevel->ObjectSpace.RayQuery(
+							RQR, RD_static, feel_vision_callback, &feel_params, NULL, const_cast<CObject*>(m_owner));
+						BOOL hit_dyn = FALSE;
+						if (feel_params.vis > feel_params.vis_threshold)
+						{
+							collide::ray_defs RD_dyn(P, D, f, CDB::OPT_CULL,
+								collide::rq_target(collide::rqtObject | collide::rqtObstacle));
 #ifdef SPATIAL_CHANGE
-					    if (g_pGameLevel->ObjectSpace.RayQuery(RQR, RD, feel_vision_callback, &feel_params, feel_vision_test_callback, const_cast<CObject*>(m_owner)))
+							hit_dyn = g_pGameLevel->ObjectSpace.RayQuery(
+								RQR, RD_dyn, feel_vision_callback, &feel_params, feel_vision_test_callback, const_cast<CObject*>(m_owner));
 #else
-					    if (g_pGameLevel->ObjectSpace.RayQuery(RQR, RD, feel_vision_callback, &feel_params, NULL, const_cast<CObject*>(m_owner)))
+							hit_dyn = g_pGameLevel->ObjectSpace.RayQuery(
+								RQR, RD_dyn, feel_vision_callback, &feel_params, NULL, const_cast<CObject*>(m_owner));
 #endif
-						{
-							I->Cache_vis = feel_params.vis;
-							I->Cache.set(P, D, f, TRUE);
 						}
-						else
-						{
-							// feel_params.vis = 0.f;
-							// I->Cache_vis = feel_params.vis ;
-							I->Cache.set(P, D, f, FALSE);
-						}
-						// Log("query");
+						I->Cache.set(P, D, f, TRUE);
+						I->cache_ttl = static_cast<u8>((hit_static || hit_dyn) ? (4u + (item_hash & 3u)) : (3u + (item_hash & 3u)));
+						fresh_query = true;
 					}
 				}
-				// Log("Vis",feel_params.vis);
-				r_spatial.clear_not_free();
-				g_SpatialSpace->q_ray(r_spatial, 0, STYPE_VISIBLEFORAI, P, D, f);
-
-				RD.flags = CDB::OPT_ONLYFIRST;
-
-				bool collision_found = false;
-				xr_vector<ISpatial*>::const_iterator i = r_spatial.begin();
-				xr_vector<ISpatial*>::const_iterator e = r_spatial.end();
-				for (; i != e; ++i)
+				// Only query dynamic AI-visible blockers on a fresh query (the result is stored in
+				// Cache_vis and reused for the cache TTL, same as other dynamic blockers).
+				if (fresh_query && feel_params.vis >= feel_params.vis_threshold)
 				{
-					if (*i == m_owner)
-						continue;
+					r_spatial.clear_not_free();
+					g_SpatialSpace->q_ray(r_spatial, 0, STYPE_VISIBLEFORAI, P, D, f);
 
-					if (*i == I->O)
-						continue;
+					RD.flags = CDB::OPT_ONLYFIRST;
 
-					CObject const* object = (*i)->dcast_CObject();
+					bool collision_found = false;
+					xr_vector<ISpatial*>::const_iterator i = r_spatial.begin();
+					xr_vector<ISpatial*>::const_iterator e = r_spatial.end();
+					for (; i != e; ++i)
+					{
+						if (*i == m_owner)
+							continue;
+
+						if (*i == I->O)
+							continue;
+
+						CObject const* object = (*i)->dcast_CObject();
 
 #ifdef SPATIAL_CHANGE
-					if (object && object->spatial.type & STYPE_FEELVISIONIGNORE)
-					{
-						/* See through objects that have the flag. */
-						continue;
-					}
+						if (object && object->spatial.type & STYPE_FEELVISIONIGNORE)
+						{
+							/* See through objects that have the flag. */
+							continue;
+						}
 #endif
 
-					RQR.r_clear();
-					if (object && object->collidable.model && !object->collidable.model->_RayQuery(RD, RQR))
-						continue;
+						RQR.r_clear();
+						if (object && object->collidable.model && !object->collidable.model->_RayQuery(RD, RQR))
+							continue;
 
-					collision_found = true;
-					break;
+						collision_found = true;
+						break;
+					}
+
+					if (collision_found)
+						feel_params.vis = 0.f;
 				}
-
-				if (collision_found)
-					feel_params.vis = 0.f;
+				if (fresh_query)
+					I->Cache_vis = feel_params.vis;
 
 				if (feel_params.vis < feel_params.vis_threshold)
 				{
-					// INVISIBLE, choose next point
+					// INVISIBLE, choose next point only when TTL is exhausted so cached occluded checks stay valid.
 					I->fuzzy -= fuzzy_update_novis * dt;
 					clamp(I->fuzzy, -.5f, 1.f);
-					I->cp_LP = I->O->get_new_local_point_on_mesh(I->bone_id);
+					if (I->cache_ttl <= 1)
+						I->cp_LP = I->O->get_new_local_point_on_mesh(I->bone_id);
 				}
 				else
 				{
@@ -316,5 +375,6 @@ namespace Feel
 				clamp(I->fuzzy, -.5f, 1.f);
 			}
 		}
+		m_trace_cursor = (start_idx + k_max_distant_occluded_rays) % count;
 	}
 };

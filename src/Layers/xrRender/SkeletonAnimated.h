@@ -2,8 +2,8 @@
 #ifndef SkeletonAnimatedH
 #define SkeletonAnimatedH
 
-#include		"skeletoncustom.h"
-#include		"animation.h"
+#include		"SkeletonCustom.h"
+#include		"Animation.h"
 #include		"../../xrEngine/SkeletonMotions.h"
 
 #include		"../../Include/xrRender/KinematicsAnimated.h"
@@ -65,6 +65,8 @@ private:
 public:
 
 	virtual void OnCalculateBones();
+	bool CanCalculateBonesParallel() override;
+	void PreCalculateBones_MainThread() override;
 public:
 #ifdef _EDITOR
 public:
@@ -180,7 +182,7 @@ public:
 	const CPartition& partitions() const { return *m_Partition; };
 
 	// General "Visual" stuff
-	virtual void Copy(dxRender_Visual* pFrom);
+	virtual void Copy(iRender_Visual* pFrom);
 	virtual void Load(const char* N, IReader* data, u32 dwFlags);
 	virtual void Release();
 	virtual void Spawn();

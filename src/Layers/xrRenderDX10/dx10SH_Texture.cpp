@@ -4,7 +4,7 @@
 #include "../xrRender/ResourceManager.h"
 
 #ifndef _EDITOR
-#include "../../xrEngine/render.h"
+#include "../../xrEngine/IRender.h"
 #endif
 
 #include "../../xrEngine/tntQAVI.h"

@@ -3,11 +3,12 @@
 #include "stdafx.h"
 #pragma hdrstop
 
+#ifdef _WIN32
 #include <mmsystem.h>
 #include <objbase.h>
-#include "xrCore.h"
-
 #pragma comment(lib,"winmm.lib")
+#endif
+#include "xrCore.h"
 
 #ifdef DEBUG
 # include <malloc.h>
@@ -54,6 +55,8 @@ void xrCore::_initialize(LPCSTR _ApplicationName, LogCallback cb, BOOL init_fs, 
 		// HRESULT co_res =
 		Params = xr_strdup(GetCommandLine());
 		xr_strlwr(Params);
+		ProcessParams = xr_strdup(Params);
+		CommandLineFileParams = xr_strdup("");
 		if (!strstr(Params, "-editor"))
 			CoInitializeEx(NULL, COINIT_MULTITHREADED);
 
@@ -114,6 +117,7 @@ void xrCore::_initialize(LPCSTR _ApplicationName, LogCallback cb, BOOL init_fs, 
 		std::ifstream cmdlineTxt;
 		char path_A[MAX_PATH];
 		strcpy(path_A, Core.ApplicationPath);
+#ifdef _WIN32
 		strcat(path_A, "\\..\\commandline.txt");
 		cmdlineTxt.open(path_A);
 		
@@ -124,20 +128,41 @@ void xrCore::_initialize(LPCSTR _ApplicationName, LogCallback cb, BOOL init_fs, 
 			strcat(path_A, "\\commandline.txt");
 			cmdlineTxt.open(path_A);
 		}
+#else
+		strcat(path_A, "/../commandline.txt");
+		cmdlineTxt.open(xr_posix_resolve_existing_path(path_A).c_str());
+
+		if (!cmdlineTxt)
+		{
+			cmdlineTxt.close();
+			strcpy(path_A, Core.WorkingPath);
+			strcat(path_A, "/commandline.txt");
+			cmdlineTxt.open(xr_posix_resolve_existing_path(path_A).c_str());
+		}
+#endif
 
 		if (cmdlineTxt)
 		{
 			Msg("Found commandline file!");
 			std::string line;
+			std::string file_only;
 			char temp[2048];
 			sprintf(temp, Params);
 			strcat(temp, " ");
 			while (std::getline(cmdlineTxt, line))
 			{
+				if (!line.empty() && line.back() == '\r')
+					line.pop_back();
 				strcat(temp, line.c_str());
 				strcat(temp, " ");
+				if (!file_only.empty())
+					file_only += ' ';
+				file_only += line;
 			}
+			xr_free(Params);
 			Params = xr_strdup(temp);
+			xr_free(CommandLineFileParams);
+			CommandLineFileParams = xr_strdup(file_only.c_str());
 		}
 		cmdlineTxt.close();
 	}
@@ -200,11 +225,16 @@ void xrCore::_destroy()
 		}
 #endif
 		xr_free(Params);
+		Params = nullptr;
+		xr_free(ProcessParams);
+		ProcessParams = nullptr;
+		xr_free(CommandLineFileParams);
+		CommandLineFileParams = nullptr;
 		Memory._destroy();
 	}
 }
 
-#ifndef XRCORE_STATIC
+#if !defined(XRCORE_STATIC) && defined(_WIN32)
 
 //. why ???
 #ifdef _EDITOR

@@ -17,6 +17,7 @@ IC ai_obstacle::ai_obstacle(CGameObject* object)
 
 	m_min_box = MagicBox3(Fidentity, Fvector().set(.5, 1.f, .5f));
 	m_min_box.Center().y += 1.f;
+	m_cached_position.set(flt_max, flt_max, flt_max);
 }
 
 IC void ai_obstacle::compute()

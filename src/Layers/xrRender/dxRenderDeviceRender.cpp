@@ -126,7 +126,7 @@ void dxRenderDeviceRender::DestroyHW()
 	HW.DestroyDevice();
 }
 
-void dxRenderDeviceRender::Reset(HWND hWnd, u32& dwWidth, u32& dwHeight, float& fWidth_2, float& fHeight_2)
+void dxRenderDeviceRender::Reset(const xray::pal::native_surface_handle& surface, u32& dwWidth, u32& dwHeight, float& fWidth_2, float& fHeight_2)
 {
 #ifdef DEBUG
     _SHOW_REF("*ref -CRenderDevice::ResetTotal: DeviceREF:",HW.pDevice);
@@ -142,6 +142,7 @@ void dxRenderDeviceRender::Reset(HWND hWnd, u32& dwWidth, u32& dwHeight, float& 
 		ResourcesDeferredUnload();
 #endif
 
+	HWND hWnd = static_cast<HWND>(surface.as_win32_hwnd_raw());
 	HW.Reset(hWnd);
 
 #if defined(USE_DX11)
@@ -242,9 +243,10 @@ void dxRenderDeviceRender::OnDeviceCreate(LPCSTR shName)
 	//#endif
 }
 
-void dxRenderDeviceRender::Create(HWND hWnd, u32& dwWidth, u32& dwHeight, float& fWidth_2, float& fHeight_2,
+void dxRenderDeviceRender::Create(const xray::pal::native_surface_handle& surface, u32& dwWidth, u32& dwHeight, float& fWidth_2, float& fHeight_2,
                                   bool move_window)
 {
+	HWND hWnd = static_cast<HWND>(surface.as_win32_hwnd_raw());
 	HW.CreateDevice(hWnd, move_window);
 #if defined(USE_DX11)
 	dwWidth = HW.m_ChainDesc.Width;
@@ -582,10 +584,12 @@ static void FinalizeMonitorGeometry(const MONITORINFO& mi, HWND hWnd,
                  SWP_FRAMECHANGED | SWP_NOCOPYBITS | SWP_DRAWFRAME);
 }
 
-bool dxRenderDeviceRender::SwitchOutputMonitor(HMONITOR hTargetMon, HWND hWnd,
+bool dxRenderDeviceRender::SwitchOutputMonitor(u64 targetMonitorHandle, const xray::pal::native_surface_handle& surface,
                                                u32 g_screenmode_,
                                                u32& vidModeW, u32& vidModeH)
 {
+    HMONITOR hTargetMon = reinterpret_cast<HMONITOR>(static_cast<std::uintptr_t>(targetMonitorHandle));
+    HWND hWnd = static_cast<HWND>(surface.as_win32_hwnd_raw());
     if (hTargetMon == NULL)
         return false;
 

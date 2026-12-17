@@ -1,14 +1,14 @@
 #include "stdafx.h"
 #pragma hdrstop
 
-#include "../../xrEngine/igame_persistent.h"
-#include "../../xrEngine/igame_level.h"
-#include "../../xrEngine/environment.h"
-#include "../../xrEngine/fmesh.h"
+#include "../../xrEngine/IGame_Persistent.h"
+#include "../../xrEngine/IGame_Level.h"
+#include "../../xrEngine/Environment.h"
+#include "../../xrEngine/Fmesh.h"
 
 #include "../../build_config_defines.h"
 
-#include "ftreevisual.h"
+#include "FTreeVisual.h"
 
 shared_str m_xform;
 shared_str m_xform_v;
@@ -36,28 +36,35 @@ FTreeVisual::~FTreeVisual(void)
 
 void FTreeVisual::Release()
 {
-	dxRender_Visual::Release();
+	iRender_Visual::Release();
 }
 
 void FTreeVisual::Load(const char* N, IReader* data, u32 dwFlags)
 {
-	dxRender_Visual::Load(N, data, dwFlags);
+	iRender_Visual::Load(N, data, dwFlags);
 
+#ifndef XRAY_NATIVE_R5
 	D3DVERTEXELEMENT9* vFormat = NULL;
+#endif
 
 	// read vertices
 	R_ASSERT(data->find_chunk(OGF_GCONTAINER));
 	{
 		// verts
-		u32 ID = data->r_u32();
+		[[maybe_unused]] u32 ID = data->r_u32();
 		vBase = data->r_u32();
 		vCount = data->r_u32();
-		vFormat = RImplementation.getVB_Format(ID);
+#ifndef XRAY_NATIVE_R5
+		if (HW.pDevice)
+		{
+			vFormat = RImplementation.getVB_Format(ID);
 
-		VERIFY(NULL==p_rm_Vertices);
+			VERIFY(NULL==p_rm_Vertices);
 
-		p_rm_Vertices = RImplementation.getVB(ID);
-		p_rm_Vertices->AddRef();
+			p_rm_Vertices = RImplementation.getVB(ID);
+			p_rm_Vertices->AddRef();
+		}
+#endif
 
 		// indices
 		dwPrimitives = 0;
@@ -66,9 +73,14 @@ void FTreeVisual::Load(const char* N, IReader* data, u32 dwFlags)
 		iCount = data->r_u32();
 		dwPrimitives = iCount / 3;
 
+#ifndef XRAY_NATIVE_R5
 		VERIFY(NULL==p_rm_Indices);
-		p_rm_Indices = RImplementation.getIB(ID);
-		p_rm_Indices->AddRef();
+		if (HW.pDevice)
+		{
+			p_rm_Indices = RImplementation.getIB(ID);
+			p_rm_Indices->AddRef();
+		}
+#endif
 	}
 
 	// load tree-def
@@ -86,8 +98,10 @@ void FTreeVisual::Load(const char* N, IReader* data, u32 dwFlags)
 		//Msg				("hemi[%f / %f], sun[%f / %f]",c_scale.hemi,c_bias.hemi,c_scale.sun,c_bias.sun);
 	}
 
+#ifndef XRAY_NATIVE_R5
 	// Geom
-	rm_geom.create(vFormat, p_rm_Vertices, p_rm_Indices);
+	if (HW.pDevice)
+		rm_geom.create(vFormat, p_rm_Vertices, p_rm_Indices);
 
 	// Get constants
 	m_xform = "m_xform";
@@ -105,8 +119,11 @@ void FTreeVisual::Load(const char* N, IReader* data, u32 dwFlags)
 	c_c_PrevBendersPos = "benders_prevpos";
 	c_c_BendersPos = "benders_pos";
 	c_c_BendersSetup = "benders_setup";
+#endif
+
 }
 
+#ifndef XRAY_NATIVE_R5
 struct FTreeVisual_setup
 {
 	u32 dwFrame;
@@ -243,24 +260,36 @@ void FTreeVisual::Render(float LOD)
 #endif
 }
 
+#endif
+
 #define PCOPY(a)	a = pFrom->a
 
-void FTreeVisual::Copy(dxRender_Visual* pSrc)
+#ifdef XRAY_NATIVE_R5
+void FTreeVisual::Render(float) {}
+#endif
+
+void FTreeVisual::Copy(iRender_Visual* pSrc)
 {
-	dxRender_Visual::Copy(pSrc);
+	iRender_Visual::Copy(pSrc);
 
 	FTreeVisual* pFrom = fast_dynamic_cast<FTreeVisual*>(pSrc);
 
+#ifndef XRAY_NATIVE_R5
 	PCOPY(rm_geom);
 
 	PCOPY(p_rm_Vertices);
 	if (p_rm_Vertices) p_rm_Vertices->AddRef();
 
+#endif
+
 	PCOPY(vBase);
 	PCOPY(vCount);
 
+#ifndef XRAY_NATIVE_R5
 	PCOPY(p_rm_Indices);
 	if (p_rm_Indices) p_rm_Indices->AddRef();
+
+#endif
 
 	PCOPY(iBase);
 	PCOPY(iCount);
@@ -294,13 +323,15 @@ void FTreeVisual_ST::Load(const char* N, IReader* data, u32 dwFlags)
 
 void FTreeVisual_ST::Render(float LOD)
 {
+#ifndef XRAY_NATIVE_R5
 	inherited::Render(LOD);
 	RCache.set_Geometry(rm_geom);
 	RCache.Render(D3DPT_TRIANGLELIST, vBase, 0, vCount, iBase, dwPrimitives);
 	RCache.stat.r.s_flora.add(vCount);
+#endif
 }
 
-void FTreeVisual_ST::Copy(dxRender_Visual* pSrc)
+void FTreeVisual_ST::Copy(iRender_Visual* pSrc)
 {
 	inherited::Copy(pSrc);
 }
@@ -326,15 +357,19 @@ void FTreeVisual_PM::Release()
 void FTreeVisual_PM::Load(const char* N, IReader* data, u32 dwFlags)
 {
 	inherited::Load(N, data, dwFlags);
+#ifndef XRAY_NATIVE_R5
 	R_ASSERT(data->find_chunk(OGF_SWICONTAINER));
 	{
 		u32 ID = data->r_u32();
-		pSWI = RImplementation.getSWI(ID);
+		if (HW.pDevice)
+			pSWI = RImplementation.getSWI(ID);
 	}
+#endif
 }
 
 void FTreeVisual_PM::Render(float LOD)
 {
+#ifndef XRAY_NATIVE_R5
 	inherited::Render(LOD);
 	int lod_id = last_lod;
 	if (LOD >= 0.f)
@@ -347,9 +382,10 @@ void FTreeVisual_PM::Render(float LOD)
 	RCache.set_Geometry(rm_geom);
 	RCache.Render(D3DPT_TRIANGLELIST, vBase, 0, SW.num_verts, iBase + SW.offset, SW.num_tris);
 	RCache.stat.r.s_flora.add(SW.num_verts);
+#endif
 }
 
-void FTreeVisual_PM::Copy(dxRender_Visual* pSrc)
+void FTreeVisual_PM::Copy(iRender_Visual* pSrc)
 {
 	inherited::Copy(pSrc);
 	FTreeVisual_PM* pFrom = fast_dynamic_cast<FTreeVisual_PM*>(pSrc);

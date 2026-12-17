@@ -1,0 +1,74 @@
+local section = "h3_probe"
+local id, started, baseline, phase
+local last_actor
+local probe_requested
+
+local function remove_saved_probes()
+    local simulator = alife()
+    for _, object in pairs(simulator:objects(false, false)) do
+        if object:section_name() == section then
+            simulator:release(object, true)
+        end
+    end
+end
+
+local function separation(object)
+    local left = object:bone_position(95)
+    local right = object:bone_position(127)
+    return left:distance_to(right)
+end
+
+local function update()
+    if not db.actor or not alife() then return end
+    if last_actor ~= db.actor then
+        last_actor = db.actor
+        remove_saved_probes()
+        id, started, baseline, phase = nil, nil, nil, nil
+    end
+    if not probe_requested or level.name() ~= "l01_escape" or phase == 3 then return end
+    if not id then
+        local actor = db.actor
+        local position = actor:position()
+        local facing = device().cam_dir
+        position.x = position.x + facing.x * 2.5
+        position.y = position.y + 0.6
+        position.z = position.z + facing.z * 2.5
+        local server_object = alife():create(section, position, actor:level_vertex_id(), actor:game_vertex_id())
+        if not server_object then error("H3 probe could not spawn the Blender rig") end
+        id = server_object.id
+        return
+    end
+    local object = level.object_by_id(id)
+    if not object then return end
+    if not started then
+        assert(object:get_bone_id("bone_095") == 95, "unexpected bone 95")
+        assert(object:get_bone_id("bone_127") == 127, "unexpected bone 127")
+        baseline = separation(object)
+        object:play_cycle("probe_idle", false)
+        started = time_global()
+        phase = 1
+        printf("[H3 probe] Blender OGF: bones 95 and 127 resolved at runtime")
+        get_console():execute("flush")
+    elseif phase == 1 and math.abs(separation(object) - baseline) > 0.10 then
+        printf("[H3 probe] Blender animation moved bones 95 and 127")
+        object:set_bone_visible(127, false, false)
+        assert(not object:bone_visible(127) and object:bone_visible(95), "upper visibility bits are not independent")
+        phase = 2
+        started = time_global()
+        printf("[H3 probe] Bone 127 hidden, bone 95 visible")
+        get_console():execute("flush")
+    elseif phase == 2 and time_global() - started > 1500 then
+        object:set_bone_visible(127, true, false)
+        assert(object:bone_visible(127), "could not restore bone 127")
+        printf("[H3 probe] PASS: animation and independent visibility of bone 127")
+        get_console():execute("flush")
+        local server_object = alife():object(id)
+        if server_object then alife():release(server_object, true) end
+        phase = 3
+    end
+end
+
+function on_game_start()
+    probe_requested = string.find(" " .. command_line() .. " ", "%s%-h3%-probe%s") ~= nil
+    RegisterScriptCallback("actor_on_update", update)
+end

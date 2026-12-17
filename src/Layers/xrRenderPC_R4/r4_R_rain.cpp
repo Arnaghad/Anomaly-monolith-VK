@@ -1,6 +1,6 @@
 #include "stdafx.h"
-#include "../../xrEngine/igame_persistent.h"
-#include "../../xrEngine/irenderable.h"
+#include "../../xrEngine/IGame_Persistent.h"
+#include "../../xrEngine/IRenderable.h"
 #include "../xrRender/FBasicVisual.h"
 
 #include "r4_R_sun_support.h"
@@ -122,7 +122,7 @@ void CRender::render_rain()
 		for (u32 s = 0; s < Sectors.size(); s++)
 		{
 			CSector* S = (CSector*)Sectors[s];
-			dxRender_Visual* V = S->root();
+			iRender_Visual* V = S->root();
 			float vol = V->vis.box.getvolume();
 			if (vol > largest_sector_vol)
 			{

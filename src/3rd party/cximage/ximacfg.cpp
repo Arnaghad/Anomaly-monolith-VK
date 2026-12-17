@@ -1,6 +1,8 @@
 #include "ximacfg.h"
 
-#ifdef CXIMAGE_AS_SHARED_LIBRARY
+#if defined(CXIMAGE_AS_SHARED_LIBRARY) || !defined(_WIN32)
+#include "xrCore/xrCore.h"
+
 void*	cxalloc(size_t size)
 {
 	return xr_malloc(size);
@@ -16,4 +18,5 @@ void*	cxrealloc(void* ptr, size_t size)
 	return xr_realloc(ptr, size);
 }
 
-#endif //#ifdef CXIMAGE_AS_SHARED_LIBRARY
+#endif //#if defined(CXIMAGE_AS_SHARED_LIBRARY) || !defined(_WIN32)
+#include "xrCore/xrCore.h"

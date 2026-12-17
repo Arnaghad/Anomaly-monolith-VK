@@ -44,6 +44,7 @@ add_library(xrPhysics STATIC
     PHStaticGeomShell.cpp
     phvalide.cpp
     PHWorld.cpp
+    PHBulletIslandSolver.cpp
     Physics.cpp
     PhysicsExternalCommon.cpp
     PhysicsShell.cpp
@@ -79,3 +80,8 @@ target_link_libraries(xrPhysics PUBLIC
     xrSound
     ode
 )
+
+if(XRAY_PHYSICS_USE_BULLET)
+    target_compile_definitions(xrPhysics PRIVATE XRAY_PHYSICS_USE_BULLET)
+    target_link_libraries(xrPhysics PUBLIC xrPhysics_bullet)
+endif()

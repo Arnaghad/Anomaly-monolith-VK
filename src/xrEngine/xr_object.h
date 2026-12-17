@@ -1,12 +1,12 @@
 #ifndef __XR_OBJECT_H__
 #define __XR_OBJECT_H__
 
-#include "../xrcdb/ispatial.h"
-#include "isheduled.h"
+#include "../xrCDB/ISpatial.h"
+#include "ISheduled.h"
 //#include "iinputreceiver.h"
-#include "irenderable.h"
-#include "icollidable.h"
-#include "engineapi.h"
+#include "IRenderable.h"
+#include "ICollidable.h"
+#include "EngineAPI.h"
 #include "device.h"
 // refs
 //class ENGINE_API IRender_Visual;
@@ -63,6 +63,7 @@ private:
 	BENCH_SEC_SCRAMBLEVTBL2
 	// Some property variables
 	ObjectProperties Props;
+	std::atomic<u8> m_crow_flag{0};
 	shared_str NameObject;
 	shared_str NameSection;
 	shared_str NameVisual;
@@ -88,9 +89,9 @@ public:
 #endif
 	void MakeMeCrow();
 
-	ICF void IAmNotACrowAnyMore() { Props.crow = false; }
+	ICF void IAmNotACrowAnyMore() { m_crow_flag.store(0, std::memory_order_release); }
 	virtual BOOL AlwaysTheCrow() { return FALSE; }
-	ICF bool AmICrow() const { return !!Props.crow; }
+	ICF bool AmICrow() const { return m_crow_flag.load(std::memory_order_acquire) != 0; }
 
 	// Network
 	ICF BOOL Local() const { return Props.net_Local; }

@@ -1,9 +1,9 @@
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "string_table.h"
 
 #include "ui/xrUIXmlParser.h"
 #include "xr_level_controller.h"
-#include "..\..\xrEngine\x_ray.h"
+#include "../../xrEngine/x_ray.h"
 #include "MainMenu.h"
 #include "UIGameCustom.h"
 #include <regex>
@@ -45,6 +45,8 @@ void CStringTable::Init()
 
 	//имя языка, если не задано (NULL), то первый <text> в <string> в XML
 	pData->m_sLanguage = READ_IF_EXISTS(pSettings, r_string, "string_table", "language", "eng");
+	if (xr_strcmp(pData->m_sLanguage, "rus") == 0)
+		pData->m_sLanguage = "ukr";
 
 	// demonized: parse english files first, then they will be replaced by current locale
 	if (use_english_text_for_missing_translations && xr_strcmp(pData->m_sLanguage, "eng") != 0) {
@@ -84,6 +86,8 @@ void CStringTable::Init()
 #ifdef DEBUG
 	Msg("StringTable: loaded %d files", fset.size());
 #endif // #ifdef DEBUG
+	if (pData->m_StringTable.find("ui_mm_lst_renderer_r5") == pData->m_StringTable.end())
+		pData->m_StringTable["ui_mm_lst_renderer_r5"] = "Vulkan (R5)";
 	//---
 	ReparseKeyBindings();
 
@@ -148,7 +152,10 @@ void CStringTable::ReparseKeyBindings()
 
 void CStringTable::ReloadLanguage()
 {
-	if (0 == xr_strcmp(READ_IF_EXISTS(pSettings, r_string, "string_table", "language", "eng"), *(pData->m_sLanguage)))
+	LPCSTR new_lang = READ_IF_EXISTS(pSettings, r_string, "string_table", "language", "eng");
+	if (xr_strcmp(new_lang, "rus") == 0)
+		new_lang = "ukr";
+	if (0 == xr_strcmp(new_lang, *(pData->m_sLanguage)))
 		return;
 
 	//reload language

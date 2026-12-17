@@ -1,8 +1,20 @@
 #ifndef __XR_INPUT__
 #define __XR_INPUT__
 
+#include <memory>
+#include "xr_input_keys.h"
+
+#if !defined(XRAY_USE_SDL3)
 #define DIRECTINPUT_VERSION 0x0800
 #include <dinput.h>
+#endif
+
+union SDL_Event;
+
+namespace xray::pal
+{
+class SdlInputBackend;
+}
 
 class ENGINE_API IInputReceiver;
 
@@ -29,6 +41,16 @@ public:
 		COUNT_KB_BUTTONS = 256
 	};
 
+#if defined(XRAY_USE_SDL3)
+	struct sxr_mouse
+	{
+		u32 mouse_dt;
+	};
+
+	struct sxr_key
+	{
+	};
+#else
 	struct sxr_mouse
 	{
 		DIDEVCAPS capabilities;
@@ -43,9 +65,17 @@ public:
 		DIDEVICEINSTANCE deviceInfo;
 		DIDEVICEOBJECTINSTANCE objectInfo;
 	};
+#endif
 
 private:
 	BENCH_SEC_SCRAMBLEMEMBER1
+#if defined(XRAY_USE_SDL3)
+	std::unique_ptr<xray::pal::SdlInputBackend> m_sdl_backend;
+	bool m_ui_cursor_visible = false;
+	bool m_app_active = false;
+	bool m_sdl_relative_mode = false;
+	void UpdateSdlMouseMode();
+#else
 	LPDIRECTINPUT8 pDI; // The DInput object
 	LPDIRECTINPUTDEVICE8 pMouse; // The DIDevice7 interface
 	LPDIRECTINPUTDEVICE8 pKeyboard; // The DIDevice7 interface
@@ -61,6 +91,7 @@ private:
 	HRESULT CreateInputDevice(LPDIRECTINPUTDEVICE8* device, GUID guidDevice,
 	                          const DIDATAFORMAT* pdidDataFormat, u32 dwFlags,
 	                          u32 buf_size);
+#endif
 
 	// xr_stack<IInputReceiver*> cbStack;
 	xr_vector<IInputReceiver*> cbStack;
@@ -82,10 +113,14 @@ public:
 	void iRelease(IInputReceiver* pc);
 	BOOL iGetAsyncKeyState(int dik);
 	BOOL iGetAsyncBtnState(int btn);
-	void iGetLastMouseDelta(Ivector2& p) { p.set(offs[0], offs[1]); }
+	void iGetLastMouseDelta(Ivector2& p);
 
 	CInput(BOOL bExclusive = true, int deviceForInit = default_key);
 	~CInput();
+
+#if defined(XRAY_USE_SDL3)
+	void feed_sdl_event(const SDL_Event& ev);
+#endif
 
 	virtual void _BCL OnFrame(void);
 	virtual void OnAppActivate(void);
@@ -97,6 +132,8 @@ public:
 public:
 	void exclusive_mode(const bool& exclusive);
 	bool get_exclusive_mode();
+	void set_ui_cursor_visible(bool visible);
+	void reset_mouse_deltas();
 	void unacquire();
 	void acquire(const bool& exclusive);
 	bool get_dik_name(int dik, LPSTR dest, int dest_sz);

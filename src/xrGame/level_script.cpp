@@ -8,16 +8,16 @@
 
 #include "pch_script.h"
 #include "../xrEngine/LightAnimLibrary.h"
-#include "level.h"
-#include "actor.h"
+#include "Level.h"
+#include "Actor.h"
 #include "script_game_object.h"
 #include "patrol_path_storage.h"
 #include "xrServer.h"
 #include "client_spawn_manager.h"
-#include "../xrEngine/igame_persistent.h"
+#include "../xrEngine/IGame_Persistent.h"
 #include "game_cl_base.h"
 #include "UIGameCustom.h"
-#include "UI/UIDialogWnd.h"
+#include "ui/UIDialogWnd.h"
 #include "date_time.h"
 #include "ai_space.h"
 #include "level_graph.h"
@@ -34,19 +34,19 @@
 #include "physics_world_scripted.h"
 #include "alife_simulator.h"
 #include "alife_time_manager.h"
-#include "UI/UIGameTutorial.h"
+#include "ui/UIGameTutorial.h"
 #include "string_table.h"
 #include "ui/UIInventoryUtilities.h"
 #include "alife_object_registry.h"
 #include "xrServer_Objects_ALife_Monsters.h"
-#include "hudmanager.h"
-#include "ui\UIMainIngameWnd.h"
-#include "ui\UIHudStatesWnd.h"
-#include "ui\UIPdaWnd.h"
-#include "ui\UITaskWnd.h"
-#include "ui\UIMapWnd.h"
+#include "HUDManager.h"
+#include "ui/UIMainIngameWnd.h"
+#include "ui/UIHudStatesWnd.h"
+#include "ui/UIPdaWnd.h"
+#include "ui/UITaskWnd.h"
+#include "ui/UIMapWnd.h"
 #include "raypick.h"
-#include "../xrcdb/xr_collide_defs.h"
+#include "../xrCDB/xr_collide_defs.h"
 #include "../xrEngine/Rain.h"
 #include "Level_Bullet_Manager.h"
 #include "../xrEngine/xr_efflensflare.h"
@@ -60,8 +60,8 @@
 #include "LevelDebugScript.h"
 #include "script_attachment_manager.h"
 
-#include "ui\UIPdaMsgListItem.h"
-#include "ui\UILogsWnd.h"
+#include "ui/UIPdaMsgListItem.h"
+#include "ui/UILogsWnd.h"
 #include "game_news.h"
 #include "alife_registry_wrappers.h"
 #include "cover_manager.h"
@@ -837,7 +837,7 @@ void iterate_sounds2(LPCSTR prefix, u32 max_count, ::luabind::object object, ::l
 	iterate_sounds(prefix, max_count, temp);
 }
 
-#include "actoreffector.h"
+#include "ActorEffector.h"
 
 float add_cam_effector(LPCSTR fn, int id, bool cyclic, LPCSTR cb_func)
 {
@@ -1125,7 +1125,7 @@ void remove_complex_effector(int id)
 	RemoveEffector(Actor(), id);
 }
 
-#include "postprocessanimator.h"
+#include "PostprocessAnimator.h"
 
 void add_pp_effector(LPCSTR fn, int id, bool cyclic)
 {
@@ -1278,24 +1278,30 @@ void refresh_npc_names()
 
 void LevelPressAction(int cmd)
 {
+#ifdef _WIN32
 	if ((cmd == MOUSE_1 || cmd == MOUSE_2) && !!GetSystemMetrics(SM_SWAPBUTTON))
 		cmd = cmd == MOUSE_1 ? MOUSE_2 : MOUSE_1;
+#endif
 
 	Level().IR_OnKeyboardPress(cmd);
 }
 
 void LevelReleaseAction(int cmd)
 {
+#ifdef _WIN32
 	if ((cmd == MOUSE_1 || cmd == MOUSE_2) && !!GetSystemMetrics(SM_SWAPBUTTON))
 		cmd = cmd == MOUSE_1 ? MOUSE_2 : MOUSE_1;
+#endif
 
 	Level().IR_OnKeyboardRelease(cmd);
 }
 
 void LevelHoldAction(int cmd)
 {
+#ifdef _WIN32
 	if ((cmd == MOUSE_1 || cmd == MOUSE_2) && !!GetSystemMetrics(SM_SWAPBUTTON))
 		cmd = cmd == MOUSE_1 ? MOUSE_2 : MOUSE_1;
+#endif
 
 	Level().IR_OnKeyboardHold(cmd);
 }
@@ -2658,7 +2664,7 @@ void IterateAttachments(::luabind::functor<bool> functor)
 }
 
 // Antglobes: Export Screenshot Func + variable resolution & encoding
-void take_screenshot(LPCSTR path, Fvector2 dimensions, IRender_interface::DxEncoding dx_encoding)
+void take_screenshot(LPCSTR path, Fvector2 dimensions, IRender_interface::iEncoding dx_encoding)
 {
 	Render->TakeScreenshot(path, dimensions, dx_encoding);
 }
@@ -2946,13 +2952,13 @@ void CLevel::script_register(lua_State* L)
 	// Antglobes: DirectX Encodings (Parsed as DX10/11 equivalent if renderer 3+ used)
 	module(L)
 		[
-			class_<enum_exporter<IRender_interface::DxEncoding>>("DxEncoding")
+			class_<enum_exporter<IRender_interface::iEncoding>>("DxEncoding")
 				.enum_("DxEncoding")
 				[
-					value("A8R8G8B8", int(IRender_interface::eDXE_A8R8G8B8)),
-					value("DXT1", int(IRender_interface::eDXE_DXT1)),
-					value("DXT5", int(IRender_interface::eDXE_DXT5)),
-					value("BC7", int(IRender_interface::eDXE_BC7))
+					value("A8R8G8B8", int(IRender_interface::eIE_A8R8G8B8)),
+					value("DXT1", int(IRender_interface::eIE_DXT1)),
+					value("DXT5", int(IRender_interface::eIE_DXT5)),
+					value("BC7", int(IRender_interface::eIE_BC7))
 				]
 		];
 
@@ -2983,7 +2989,7 @@ void CLevel::script_register(lua_State* L)
 			// antglobes: Check if the weather is clear
 			def("is_sun_visible", ((bool (*)()) & is_sun_visible)),
 			// Antglobes: Export Screenshot Func + variable resolution & encoding
-			def("take_screenshot", ((void (*)(LPCSTR, Ivector2, IRender_interface::DxEncoding)) &take_screenshot)),
+			def("take_screenshot", ((void (*)(LPCSTR, Ivector2, IRender_interface::iEncoding)) &take_screenshot)),
 			// def("add_cam_effector", ((float (*)(LPCSTR, int, bool, LPCSTR))&add_cam_effector)),
 
 			// demonized: get result of crosshair ray query

@@ -2,8 +2,8 @@
 #define SoundRender_TargetAH
 #pragma once
 
-#include "soundrender_Target.h"
-#include "soundrender_CoreA.h"
+#include "SoundRender_Target.h"
+#include "SoundRender_CoreA.h"
 
 class CSoundRender_TargetA : public CSoundRender_Target
 {
@@ -18,6 +18,7 @@ public:
 	ALuint Slot;
 
 	ALuint buf_block;
+	u32 m_queued_initial;
 private:
 	void fill_block(ALuint BufferID);
 public:

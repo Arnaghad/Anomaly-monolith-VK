@@ -38,6 +38,7 @@ namespace smart_cover
 		void add_actions();
 
 	public:
+		virtual ~target_selector();
 		virtual void setup(animation_planner* object, CPropertyStorage* storage);
 		virtual void update();
 		virtual LPCSTR object_name() const;

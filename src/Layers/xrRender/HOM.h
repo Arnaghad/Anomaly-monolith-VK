@@ -3,6 +3,7 @@
 //////////////////////////////////////////////////////////////////////
 #pragma once
 
+#include <atomic>
 #include "../../xrEngine/IGame_Persistent.h"
 
 class occTri;
@@ -25,7 +26,10 @@ private:
 #endif
 
 	xrCriticalSection MT;
-	volatile u32 MT_frame_rendered;
+	std::atomic<u32> MT_frame_rendered{0};
+	Fmatrix m_render_xform;
+	Fvector m_render_cop;
+	Fvector m_last_dir;
 
 	void Render_DB(CFrustum& base);
 public:
@@ -46,6 +50,9 @@ public:
 	ICF void MT_SYNC()
 	{
 		if (g_pGamePersistent->m_pMainMenu && g_pGamePersistent->m_pMainMenu->IsActive())
+			return;
+
+		if (MT_frame_rendered.load(std::memory_order_acquire) == Device.dwFrame)
 			return;
 
 		MT_RENDER();

@@ -2,7 +2,10 @@
 #pragma hdrstop
 
 #include "xr_input.h"
-#include "iinputreceiver.h"
+#include "IInputReceiver.h"
+#if defined(XRAY_USE_SDL3)
+#include "pal_window_sdl3.h"
+#endif
 
 void IInputReceiver::IR_Capture()
 {
@@ -54,17 +57,42 @@ BOOL IInputReceiver::IR_GetBtnState(int btn)
 
 void IInputReceiver::IR_GetMousePosScreen(Ivector2& p)
 {
+#ifdef _WIN32
 	GetCursorPos((LPPOINT)&p);
+#else
+	if (RDEVICE.m_sdl_window && RDEVICE.m_sdl_window->valid())
+		RDEVICE.m_sdl_window->get_mouse_position(p.x, p.y);
+	else
+		p.set(0, 0);
+#endif
 }
 
 void IInputReceiver::IR_GetMousePosReal(HWND hwnd, Ivector2& p)
 {
+#if defined(XRAY_USE_SDL3)
+	if (RDEVICE.m_sdl_window && RDEVICE.m_sdl_window->valid() && (!hwnd || hwnd == RDEVICE.m_hWnd))
+	{
+		RDEVICE.m_sdl_window->get_mouse_position(p.x, p.y);
+		return;
+	}
+#endif
 	IR_GetMousePosScreen(p);
+#ifdef _WIN32
 	if (hwnd) ScreenToClient(hwnd, (LPPOINT)&p);
+#else
+	(void)hwnd;
+#endif
 }
 
 void IInputReceiver::IR_GetMousePosReal(Ivector2& p)
 {
+#if defined(XRAY_USE_SDL3)
+	if (RDEVICE.m_sdl_window && RDEVICE.m_sdl_window->valid())
+	{
+		RDEVICE.m_sdl_window->get_mouse_position(p.x, p.y);
+		return;
+	}
+#endif
 	IR_GetMousePosReal(RDEVICE.m_hWnd, p);
 }
 

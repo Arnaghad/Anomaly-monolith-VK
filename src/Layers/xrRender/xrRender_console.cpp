@@ -2,7 +2,9 @@
 #pragma		hdrstop
 
 #include	"xrRender_console.h"
+#ifndef XRAY_NATIVE_R5
 #include	"dxRenderDeviceRender.h"
+#endif
 
 #include "../../build_config_defines.h"
 
@@ -22,6 +24,7 @@ xr_token qssao_mode_token [ ] = {
 	{"default", 1},
 	{"hdao", 2},
 	{"hbao", 3},
+	{"gtao", 4},
 	{0, 0}
 };
 
@@ -82,6 +85,17 @@ xr_token qmsaa_token [ ] = {
 	{"2x", 1},
 	{"4x", 2},
 	{"8x", 3},
+	{0, 0}
+};
+
+static u32 ps_r5_aa_mode = 0;
+static xr_token r5_aa_mode_token[] = {
+	{"off", 0},
+	{"smaa", 1},
+	{"taa", 2},
+	{"msaa_2x", 3},
+	{"msaa_4x", 4},
+	{"msaa_8x", 5},
 	{0, 0}
 };
 
@@ -251,7 +265,11 @@ int ps_r2_dhemi_count = 5; // 5
 int ps_r2_wait_sleep = 0;
 int ps_r2_qsync = 0;
 
-float ps_r2_lt_smooth = 1.f; // 1.f
+#if defined(R_R4) && RENDER == R_R4
+float ps_r2_lt_smooth = 8.f;
+#else
+float ps_r2_lt_smooth = 1.f;
+#endif
 float ps_r2_slight_fade = 0.5f; // 1.f
 ///////lvutner
 Fvector4 ps_r2_mask_control = {.0f, .0f, .0f, .0f}; // r2-only
@@ -348,6 +366,9 @@ float ps_r4_hdr10_sun_dusk_begin   = 18.5f; // r4-only, 24 hour format
 float ps_r4_hdr10_sun_dusk_end     = 21.0f; // r4-only, 24 hour format
 
 float ps_r2_img_exposure = 1.0f; // r2-only
+float ps_r5_sky_deblock = 2.0f; // r5-only: edge-preserving skybox DXT1 deblocking + dithering
+int ps_r5_perf_hud = 0; // r5-only: on-screen CPU+GPU performance HUD (0=off, 1=compact, 2=extended)
+int ps_r5_render_thread = 1; // r5-only: pipeline Main (Sim N+1) || Render Thread (Frame N)
 float ps_r2_img_gamma = 1.0f; // r2-only
 float ps_r2_img_saturation = 1.0f; // r2-only
 Fvector ps_r2_img_cg = {.0f, .0f, .0f}; // r2-only
@@ -532,11 +553,17 @@ float ps_r2_gloss_factor = 4.0f;
 float ps_r2_gloss_min = 0.0f;
 //- Mad Max
 
+#ifdef XRAY_NATIVE_R5
+float r__dtex_range = 50.f;
+float OLES_SUN_LIMIT_27_01_07 = 100.f;
+#endif
+
 int opt_static = 2;
 int opt_dynamic = 2;
 
 #ifndef _EDITOR
-#include	"../../xrEngine/xr_ioconsole.h"
+#include	"../../xrEngine/XR_IOConsole.h"
+#include "../../xrEngine/x_ray.h"
 #include	"../../xrEngine/xr_ioc_cmd.h"
 #include	"../../xrEngine/shader_bus.h"
 
@@ -550,7 +577,8 @@ public:
 	void apply()
 	{
 #if defined(USE_DX10) || defined(USE_DX11)
-		RImplementation.init_cacades();
+		if (HW.pDevice)
+			RImplementation.init_cacades();
 #endif
 	}
 
@@ -610,6 +638,7 @@ class CCC_tf_Aniso : public CCC_Integer
 public:
 	void apply()
 	{
+#ifndef XRAY_NATIVE_R5
 		if (0 == HW.pDevice) return;
 		int val = *value;
 		clamp(val, 1, 16);
@@ -619,6 +648,7 @@ public:
 		for (u32 i = 0; i < HW.Caps.raster.dwStages; i++)
 			CHK_DX(HW.pDevice->SetSamplerState( i, D3DSAMP_MAXANISOTROPY, val ));
 #endif	//	USE_DX10
+#endif
 	}
 
 	CCC_tf_Aniso(LPCSTR N, int* v) : CCC_Integer(N, v, 1, 16)
@@ -643,6 +673,7 @@ class CCC_tf_MipBias : public CCC_Float
 public:
 	void apply()
 	{
+#ifndef XRAY_NATIVE_R5
 		if (0 == HW.pDevice) return;
 
 #if defined(USE_DX10) || defined(USE_DX11)
@@ -654,6 +685,7 @@ public:
 		for (u32 i = 0; i < HW.Caps.raster.dwStages; i++)
 			CHK_DX(HW.pDevice->SetSamplerState( i, D3DSAMP_MIPMAPLODBIAS, *((LPDWORD) value)));
 #endif	//	USE_DX10
+#endif
 	}
 
 	CCC_tf_MipBias(LPCSTR N, float* v) : CCC_Float(N, v, -3.0f, +3.0f)
@@ -733,7 +765,10 @@ public:
 
 	virtual void Execute(LPCSTR args)
 	{
-		RCache.RestoreQuadIBData();
+#ifndef XRAY_NATIVE_R5
+		if (HW.pDevice)
+			RCache.RestoreQuadIBData();
+#endif
 	}
 };
 
@@ -744,7 +779,10 @@ public:
 
 	virtual void Execute(LPCSTR args)
 	{
-		RImplementation.Models->dump();
+#ifndef XRAY_NATIVE_R5
+		if (HW.pDevice && RImplementation.Models)
+			RImplementation.Models->dump();
+#endif
 	}
 };
 
@@ -802,7 +840,100 @@ public:
 				ps_r2_ls_flags_ext.set(R2FLAGEXT_SSAO_OPT_DATA, 1);
 				break;
 			}
+		case 4:
+			{
+				// Vulkan R5 GTAO; keep HBAO flags as a safe fallback if switching to R4.
+				if (ps_r_ssao == 0)
+				{
+					ps_r_ssao = 1;
+				}
+				ps_r2_ls_flags_ext.set(R2FLAGEXT_SSAO_HBAO, 1);
+				ps_r2_ls_flags_ext.set(R2FLAGEXT_SSAO_HDAO, 0);
+				ps_r2_ls_flags_ext.set(R2FLAGEXT_SSAO_OPT_DATA, 1);
+				break;
+			}
 		}
+	}
+};
+
+class CCC_R5_AA_Mode : public CCC_Token
+{
+	void sync_from_state()
+	{
+		if (ps_r2_ls_flags.test(R2FLAG_AA))
+			*value = 2;
+		else if (ps_r3_msaa == 1)
+			*value = 3;
+		else if (ps_r3_msaa == 2)
+			*value = 4;
+		else if (ps_r3_msaa >= 3)
+			*value = 5;
+		else if (ps_smaa_quality > 0)
+			*value = 1;
+		else
+			*value = 0;
+	}
+
+public:
+	CCC_R5_AA_Mode(LPCSTR N, u32* V, xr_token* T) : CCC_Token(N, V, T)
+	{
+	}
+
+	virtual void Execute(LPCSTR args)
+	{
+		sync_from_state();
+		CCC_Token::Execute(args);
+		switch (*value)
+		{
+		case 0: // off
+			ps_r2_ls_flags.set(R2FLAG_AA, FALSE);
+			ps_smaa_quality = 0;
+			ps_r3_msaa = 0;
+			break;
+		case 1: // smaa
+			ps_r2_ls_flags.set(R2FLAG_AA, FALSE);
+			if (ps_smaa_quality == 0)
+				ps_smaa_quality = 3;
+			ps_r3_msaa = 0;
+			break;
+		case 2: // taa
+			ps_r2_ls_flags.set(R2FLAG_AA, TRUE);
+			ps_smaa_quality = 0;
+			ps_r3_msaa = 0;
+			break;
+		case 3: // msaa_2x
+			ps_r2_ls_flags.set(R2FLAG_AA, FALSE);
+			ps_smaa_quality = 0;
+			ps_r3_msaa = 1;
+			break;
+		case 4: // msaa_4x
+			ps_r2_ls_flags.set(R2FLAG_AA, FALSE);
+			ps_smaa_quality = 0;
+			ps_r3_msaa = 2;
+			break;
+		case 5: // msaa_8x
+			ps_r2_ls_flags.set(R2FLAG_AA, FALSE);
+			ps_smaa_quality = 0;
+			ps_r3_msaa = 3;
+			break;
+		}
+	}
+
+	virtual void Status(TStatus& S)
+	{
+		sync_from_state();
+		CCC_Token::Status(S);
+	}
+
+	virtual void Save(IWriter* F)
+	{
+		// Derived view over r2_aa, r2_smaa, and r3_msaa; those commands persist themselves.
+	}
+
+	virtual void fill_tips(vecTips& tips, u32 mode)
+	{
+		sync_from_state();
+		CCC_Token::fill_tips(tips, mode);
 	}
 };
 
@@ -850,6 +981,9 @@ public :
 
 	virtual void Execute(LPCSTR args)
 	{
+#ifndef XRAY_NATIVE_R5
+		if (!HW.pDevice)
+			return;
 		u32 m_base = 0;
 		u32 c_base = 0;
 		u32 m_lmaps = 0;
@@ -889,12 +1023,15 @@ public :
 		Msg("\nTotal             \t \t %f \t %f \t %f ", vb_video + ib_video + rt_video,
 		    textures_managed + vb_managed + ib_managed + rt_managed,
 		    vb_system + ib_system + rt_system);
+#endif
 	}
 };
 
 
 #if RENDER!=R_R1
+#ifndef XRAY_NATIVE_R5
 #include "r__pixel_calculator.h"
+#endif
 
 class CCC_BuildSSA : public IConsole_Command
 {
@@ -903,7 +1040,7 @@ public:
 
 	virtual void Execute(LPCSTR args)
 	{
-#if !defined(USE_DX10) && !defined(USE_DX11)
+#if !defined(USE_DX10) && !defined(USE_DX11) && !defined(XRAY_NATIVE_R5)
 		//	TODO: DX10: Implement pixel calculator
 		r_pixel_calculator c;
 		c.run();
@@ -1059,14 +1196,18 @@ public:
 
 	virtual void Execute(LPCSTR args)
 	{
-		RImplementation.Models->dump();
-		dxRenderDeviceRender::Instance().Resources->Dump(false);
+#ifndef XRAY_NATIVE_R5
+		if (HW.pDevice && RImplementation.Models)
+			RImplementation.Models->dump();
+		if (HW.pDevice && dxRenderDeviceRender::Instance().Resources)
+			dxRenderDeviceRender::Instance().Resources->Dump(false);
+#endif
 	}
 };
 
 //	Allow real-time fog config reload
 #if	(RENDER == R_R3) || (RENDER == R_R4)
-#ifdef	DEBUG
+#if defined(DEBUG) && !defined(XRAY_NATIVE_R5)
 
 #include "../xrRenderDX10/3DFluid/dx103DFluidManager.h"
 
@@ -1076,7 +1217,8 @@ public:
 	CCC_Fog_Reload(LPCSTR N) : IConsole_Command(N) { bEmptyArgsHandled = TRUE; };
 	virtual void Execute(LPCSTR args) 
 	{
-		FluidManager.UpdateProfiles();
+		if (HW.pDevice)
+			FluidManager.UpdateProfiles();
 	}
 };
 #endif	//	DEBUG
@@ -1295,11 +1437,19 @@ public:
 //-----------------------------------------------------------------------
 void xrRender_initconsole()
 {
+	static bool s_inited = false;
+	if (s_inited)
+		return;
+	s_inited = true;
+
 	CMD3(CCC_Preset, "_preset", &ps_Preset, qpreset_token);
 
 	CMD4(CCC_Integer, "rs_skeleton_update", &psSkeletonUpdate, 2, 128);
 #ifdef	DEBUG
+
+#ifndef XRAY_NATIVE_R5
 	CMD1(CCC_DumpResources,		"dump_resources");
+#endif
 #endif	//	 DEBUG
 
 	CMD4(CCC_Float, "r__dtex_range", &r__dtex_range, 5, 175);
@@ -1308,17 +1458,26 @@ void xrRender_initconsole()
 	CMD1(CCC_Screenshot, "screenshot");
 
 	//	Igor: just to test bug with rain/particles corruption
+
+#ifndef XRAY_NATIVE_R5
 	CMD1(CCC_RestoreQuadIBData, "r_restore_quad_ib_data");
+#endif
 #ifdef DEBUG
 #if RENDER!=R_R1
+
+#ifndef XRAY_NATIVE_R5
 	CMD1(CCC_BuildSSA,	"build_ssa"				);
+#endif
 #endif
 	CMD4(CCC_Integer,	"r__lsleep_frames",		&ps_r__LightSleepFrames,	4,		30		);
 	CMD4(CCC_Float,		"r__ssa_glod_start",	&ps_r__GLOD_ssa_start,		128,	512		);
 	CMD4(CCC_Float,		"r__ssa_glod_end",		&ps_r__GLOD_ssa_end,		16,		96		);
 	CMD4(CCC_Float,		"r__wallmark_shift_pp",	&ps_r__WallmarkSHIFT,		0.0f,	1.f		);
 	CMD4(CCC_Float,		"r__wallmark_shift_v",	&ps_r__WallmarkSHIFT_V,		0.0f,	1.f		);
+
+#ifndef XRAY_NATIVE_R5
 	CMD1(CCC_ModelPoolStat,"stat_models"		);
+#endif
 #endif // DEBUG
 	CMD4(CCC_Float, "r__wallmark_ttl", &ps_r__WallmarkTTL, 1.0f, 10.f*60.f);
 
@@ -1514,6 +1673,9 @@ void xrRender_initconsole()
 	CMD4(CCC_Float,   "r4_hdr10_sun_dusk_end",     &ps_r4_hdr10_sun_dusk_end,      0.0f, 24.0f);
 
 	CMD4(CCC_Float, "r__exposure", &ps_r2_img_exposure, 0.5f, 4.0f);
+	CMD4(CCC_Float, "r5_sky_deblock", &ps_r5_sky_deblock, 0.0f, 3.0f);
+	CMD4(CCC_Integer, "r5_perf_hud", &ps_r5_perf_hud, 0, 2);
+	CMD4(CCC_Integer, "r5_render_thread", &ps_r5_render_thread, 0, 1);
 	CMD4(CCC_Float, "r__gamma", &ps_r2_img_gamma, 0.5f, 2.2f);
 	CMD4(CCC_Float, "r__saturation", &ps_r2_img_saturation, 0.0f, 2.0f);
 
@@ -1705,12 +1867,15 @@ void xrRender_initconsole()
 	CMD4(CCC_Integer, "r2_wait_sleep", &ps_r2_wait_sleep, 0, 1);
 	CMD4(CCC_Integer, "r2_qsync", &ps_r2_qsync, 0, 1);
 
+#if !defined(MASTER_GOLD) || (defined(R_R4) && RENDER == R_R4)
+	CMD4(CCC_Float, "r2_dhemi_smooth", &ps_r2_lt_smooth, 0.f, 10.f);
+#endif
+
 #ifndef MASTER_GOLD
 	CMD4(CCC_Integer,	"r2_dhemi_count",		&ps_r2_dhemi_count,			4,		25		);
 	CMD4(CCC_Float,		"r2_dhemi_sky_scale",	&ps_r2_dhemi_sky_scale,		0.0f,	100.f	);
 	CMD4(CCC_Float,		"r2_dhemi_light_scale",	&ps_r2_dhemi_light_scale,	0,		100.f	);
 	CMD4(CCC_Float,		"r2_dhemi_light_flow",	&ps_r2_dhemi_light_flow,	0,		1.f	);
-	CMD4(CCC_Float,		"r2_dhemi_smooth",		&ps_r2_lt_smooth,			0.f,	10.f	);
 	CMD3(CCC_Mask,		"rs_hom_depth_draw",	&ps_r2_ls_flags_ext,		R_FLAGEXT_HOM_DEPTH_DRAW);
 	CMD3(CCC_Mask,		"r2_shadow_cascede_zcul",&ps_r2_ls_flags_ext,		R2FLAGEXT_SUN_ZCULLING);
 
@@ -1774,6 +1939,7 @@ void xrRender_initconsole()
 
 	//CMD3(CCC_Mask,		"r3_msaa",						&ps_r2_ls_flags,			R3FLAG_MSAA);
 	CMD3(CCC_Token, "r3_msaa", &ps_r3_msaa, qmsaa_token);
+	CMD3(CCC_R5_AA_Mode, "r5_aa_mode", &ps_r5_aa_mode, r5_aa_mode_token);
 	//CMD3(CCC_Mask,		"r3_msaa_hybrid",				&ps_r2_ls_flags,			R3FLAG_MSAA_HYBRID);
 	//CMD3(CCC_Mask,		"r3_msaa_opt",					&ps_r2_ls_flags,			R3FLAG_MSAA_OPT);
 
@@ -1792,7 +1958,7 @@ void xrRender_initconsole()
 
 	//	Allow real-time fog config reload
 #if	(RENDER == R_R3) || (RENDER == R_R4)
-#ifdef	DEBUG
+#if defined(DEBUG) && !defined(XRAY_NATIVE_R5)
 	CMD1(CCC_Fog_Reload,"r3_fog_reload");
 #endif	//	DEBUG
 #endif	//	(RENDER == R_R3) || (RENDER == R_R4)
@@ -1803,7 +1969,10 @@ void xrRender_initconsole()
 	CMD4(CCC_Integer, "r3_dynamic_wet_surfaces_sm_res", &ps_r3_dyn_wet_surf_sm_res, 64, 2048);
 
 	CMD3(CCC_Mask, "r3_volumetric_smoke", &ps_r2_ls_flags, R3FLAG_VOLUMETRIC_SMOKE);
+
+#ifndef XRAY_NATIVE_R5
 	CMD1(CCC_memory_stats, "render_memory_stats");
+#endif
 
 	CMD4(CCC_Vector4, "vignette_control", &ps_vignette_control, Fvector4().set(0.0f, 0.0f, 0.0f, 0.0f), Fvector4().set(1.0f, 1.0f, 1.0f, 1.0f));
 

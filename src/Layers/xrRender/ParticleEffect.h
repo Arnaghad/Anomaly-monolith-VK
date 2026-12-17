@@ -7,15 +7,15 @@
 
 #ifdef _EDITOR
 #	include "../../Layers/xrRender/FBasicVisual.h"
-#	include "../../Layers/xrRender/dxParticleCustom.h"
+#	include "../../Layers/xrRender/iParticleCustom.h"
 #else // _EDITOR
 #	include "../xrRender/FBasicVisual.h"
-#	include "../xrRender/dxParticleCustom.h"
+#	include "../xrRender/iParticleCustom.h"
 #endif // _EDITOR
 
 namespace PS
 {
-	class ECORE_API CParticleEffect : public dxParticleCustom
+	class ECORE_API CParticleEffect : public iParticleCustom
 	{
 		//		friend void ParticleRenderStream( LPVOID lpvParams );
 		friend class CPEDef;
@@ -57,7 +57,7 @@ namespace PS
 
 		u32 RenderTO();
 		virtual void Render(float LOD);
-		virtual void Copy(dxRender_Visual* pFrom);
+		virtual void Copy(iRender_Visual* pFrom);
 
 		virtual void OnDeviceCreate();
 		virtual void OnDeviceDestroy();
