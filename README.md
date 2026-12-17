@@ -81,13 +81,11 @@ ctest --preset linux-x64-pal-release --output-on-failure
 
 # Cross-compile Windows x64 (R1–R5 AVX2/V3 + Launcher)
 cmake --preset windows-x64-cross-legacy-release
-cmake --build --preset windows-x64-cross-legacy-release 
-  --target xrEngine xrEngine_R1 xrEngine_R2 xrEngine_R3 AnomalyLauncher
+cmake --build --preset windows-x64-cross-legacy-release --target xrEngine xrEngine_R1 xrEngine_R2 xrEngine_R3 AnomalyLauncher
 
 # Cross-compile Windows x64 baseline (R1–R4 non-AVX)
 cmake --preset windows-x64-cross-legacy-baseline
-cmake --build --preset windows-x64-cross-legacy-baseline 
-  --target xrEngine xrEngine_R1 xrEngine_R2 xrEngine_R3
+cmake --build --preset windows-x64-cross-legacy-baseline --target xrEngine xrEngine_R1 xrEngine_R2 xrEngine_R3
 ```
 
 ---
