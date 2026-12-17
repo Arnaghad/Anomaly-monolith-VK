@@ -1,5 +1,6 @@
 #include <cerrno>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <string>
@@ -56,13 +57,22 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    const fs::path engine_path = root_dir / "bin" / "xrEngine";
+    const fs::path bin_dir = root_dir / "bin";
+    const fs::path engine_path = bin_dir / "xrEngine";
     if (::access(engine_path.c_str(), X_OK) != 0)
     {
         std::fprintf(stderr, "AnomalyVK: engine binary is missing or not executable: '%s' (%s)\n",
                      engine_path.c_str(), std::strerror(errno));
         return 1;
     }
+
+    std::string ld_library_path = bin_dir.string();
+    if (const char* existing_ld = std::getenv("LD_LIBRARY_PATH"); existing_ld && *existing_ld)
+    {
+        ld_library_path.push_back(':');
+        ld_library_path.append(existing_ld);
+    }
+    ::setenv("LD_LIBRARY_PATH", ld_library_path.c_str(), 1);
 
     bool has_renderer_flag = false;
     for (int i = 1; i < argc; ++i)
