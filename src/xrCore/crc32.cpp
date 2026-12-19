@@ -80,15 +80,7 @@ u32 crc32(const void* P, u32 len)
         return crc32_sse42(P, len);
     }
 
-    u32 ulCRC = 0xffffffff;
-    u8* buffer = (u8*)P;
-
-    while (len--)
-    {
-        ulCRC = (ulCRC >> 8) ^ crc32_table[(ulCRC & 0xFF) ^ *buffer++];
-    }
-
-    return ulCRC ^ 0xffffffff;
+    return crc32_ieee(P, len);
 }
 
 u32 crc32(const void* P, u32 len, u32 starting_crc)
@@ -98,15 +90,18 @@ u32 crc32(const void* P, u32 len, u32 starting_crc)
         return crc32_sse42(P, len, ~starting_crc);
     }
 
-    u32 ulCRC = 0xffffffff ^ starting_crc;
-    u8* buffer = (u8*)P;
+    return crc32_ieee(P, len, starting_crc);
+}
 
-    while (len--)
+u32 crc32_ieee(const void* data, u32 size, u32 previous_crc)
+{
+    u32 crc = ~previous_crc;
+    const auto* bytes = static_cast<const u8*>(data);
+    while (size--)
     {
-        ulCRC = (ulCRC >> 8) ^ crc32_table[(ulCRC & 0xFF) ^ *buffer++];
+        crc = (crc >> 8) ^ crc32_table[(crc & 0xFF) ^ *bytes++];
     }
-
-    return ulCRC ^ 0xffffffff;
+    return ~crc;
 }
 
 u32 path_crc32(const char* path, u32 len)

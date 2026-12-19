@@ -330,6 +330,8 @@ DEFINE_VECTOR(xr_rtoken, RTokenVec, RTokenVecIt);
 // CRC32 functions
 XRCORE_API u32 crc32(const void* P, u32 len);
 XRCORE_API u32 crc32(const void* P, u32 len, u32 starting_crc);
+// IEEE CRC-32 for data exchanged between builds. Pass the previous result to append bytes.
+XRCORE_API u32 crc32_ieee(const void* data, u32 size, u32 previous_crc = 0);
 XRCORE_API u32 path_crc32(const char* path, u32 len);
 
 // destructor

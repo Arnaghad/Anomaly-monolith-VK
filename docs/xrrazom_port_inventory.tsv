@@ -1,0 +1,341 @@
+Файл xrRazom	Порівняння з Monolith-VK	Додано рядків	Видалено рядків	Згадки xrr_ / Xrr / CXrr у доданому коді
+gamedata/scripts/callbacks_gameobject.script	контекст збігається	18	0	—
+src/Layers/xrRender/HW.cpp	контекст збігається	4	1	—
+src/Layers/xrRender/ModelPool.cpp	ручний розбір	157	126	—
+src/Layers/xrRender/ModelPool.h	ручний розбір	4	1	—
+src/Layers/xrRender/ResourceManager.cpp	ручний розбір	1	1	—
+src/Layers/xrRender/ResourceManager_Resources.cpp	ручний розбір	1	1	—
+src/Layers/xrRender/xr_effgamma.cpp	як у базі	6	2	—
+src/Layers/xrRenderDX10/dx10HW.cpp	ручний розбір	4	1	—
+src/Layers/xrRenderDX10/dx10ResourceManager_Resources.cpp	ручний розбір	1	1	—
+src/Layers/xrRenderDX10/dx10ResourceManager_Scripting.cpp	контекст збігається	39	45	—
+src/Layers/xrRenderDX10/dx10SH_Texture.cpp	ручний розбір	1	1	—
+src/xrCore/LocatorAPI_defs.cpp	ручний розбір	3	2	—
+src/xrCore/Xr_ini.cpp	контекст збігається	54	1	—
+src/xrCore/crc32.cpp	ручний розбір	3	11	—
+src/xrCore/mezz_stringbuffer.cpp	як у базі	1	1	—
+src/xrCore/profiler.h	ручний розбір	2	0	—
+src/xrCore/rt_compressor9.cpp	як у базі	4	4	—
+src/xrCore/xrDebug.cpp	контекст збігається	5	1	—
+src/xrCore/xrDebugNew.cpp	ручний розбір	117	15	—
+src/xrCore/xrParams.h	відсутній	2	0	—
+src/xrCore/xr_ini.h	контекст збігається	18	0	—
+src/xrEngine/Device_Initialize.cpp	контекст збігається	1	1	—
+src/xrEngine/Device_create.cpp	ручний розбір	10	2	—
+src/xrEngine/EngineThreading.cpp	відсутній	118	2	XrrPeerAnchor, xrr_add_peer_bone_spatials, xrr_fog, xrr_on_world_pass_begin, xrr_on_world_pass_end, xrr_peer_anchors, xrr_peer_count, xrr_peer_spatials
+src/xrEngine/ObjectAnimator.h	як у базі	1	0	—
+src/xrEngine/device.cpp	ручний розбір	13	4	xrr_session_active
+src/xrEngine/x_ray.cpp	ручний розбір	23	7	xrr_net_global_init, xrr_net_global_shutdown, xrr_steam_init, xrr_steam_shutdown
+src/xrEngine/xrEngine.vcxproj	ручний розбір	52	42	—
+src/xrEngine/xr_ioc_cmd.cpp	контекст збігається	4	0	—
+src/xrEngine/xr_object_list.cpp	контекст збігається	2	1	—
+src/xrGame/Actor.cpp	ручний розбір	166	64	xrr_busy, xrr_is_player_dummy, xrr_is_remote_actor, xrr_is_remote_authored, xrr_npc_is_busy, xrr_npc_talk_allowed, xrr_on_actor_item_drop, xrr_on_actor_item_take, xrr_on_vehicle_attached, xrr_on_vehicle_detached, xrr_saved_vehicle_seat, xrr_wounded_note_hit
+src/xrGame/Actor.h	контекст збігається	56	2	xrr_device_torso_motion, xrr_full_body_motion, xrr_head_motion, xrr_model_yaw, xrr_play_torso_overlay, xrr_stop_torso_overlay, xrr_torso_pitch_active
+src/xrGame/ActorAnimation.cpp	ручний розбір	217	49	xrr_active_wpn, xrr_binoc, xrr_binoc_anim_slot, xrr_binoc_lowered, xrr_clip, xrr_device_torso_motion, xrr_full_body_motion, xrr_gesture, xrr_head_motion, xrr_ka, xrr_leer_steering_idle_passenger, xrr_local_full_body_motion, xrr_play_torso_overlay, xrr_relaxed, xrr_relaxed_legs_motion, xrr_relaxed_torso_motion, xrr_stop_torso_overlay, xrr_strapped, xrr_torso_pitch_active, xrr_torso_slot, xrr_wounded_full_body_clip
+src/xrGame/ActorCameras.cpp	ручний розбір	10	0	xrr_is_remote_actor, xrr_wounded_rescue_hud_fov
+src/xrGame/ActorCondition.cpp	контекст збігається	54	1	xrr_delta_before, xrr_health_before, xrr_wounded_on_condition_update, xrr_wounded_on_external_health, xrr_wounded_scale_staged_hit
+src/xrGame/ActorCondition.h	як у базі	3	0	—
+src/xrGame/ActorCondition_script.cpp	контекст збігається	1	0	—
+src/xrGame/ActorInput.cpp	контекст збігається	45	7	xrr_chat_toggle_input, xrr_corpse_drag_capture, xrr_corpse_drag_release, xrr_relay_mirror_npc_use, xrr_tag_keypress, xrr_wounded_rescue_locks_input
+src/xrGame/Actor_Events.cpp	ручний розбір	4	1	—
+src/xrGame/Actor_Movement.cpp	ручний розбір	19	3	xrr_is_player_dummy, xrr_wounded_move_scale, xrr_wounded_rescue_locks_input
+src/xrGame/Actor_Network.cpp	ручний розбір	29	6	xrr_on_local_actor_net_spawned, xrr_peer_world, xrr_session_active, xrr_stop_torso_overlay
+src/xrGame/AdvancedDetector.cpp	контекст збігається	5	0	xrr_on_detector_beep, xrr_reveal_keepalive
+src/xrGame/Artefact.cpp	контекст збігається	28	2	xrr_artifact_register, xrr_artifact_unregister, xrr_is_remote_reveal, xrr_on_artifact_revealed
+src/xrGame/Artefact.h	контекст збігається	4	0	—
+src/xrGame/Bolt.cpp	ручний розбір	6	0	xrr_is_remote_authored
+src/xrGame/BreakableObject.cpp	ручний розбір	20	0	xrr_force_break_object, xrr_on_destroyable_destroyed, xrr_send_peer_destroyable_hit
+src/xrGame/BreakableObject.h	контекст збігається	1	0	—
+src/xrGame/Car.cpp	ручний розбір	311	25	xrr_damage_apply, xrr_engine_from_replay, xrr_engine_to_replay, xrr_is_peer_session, xrr_local_actor_mans, xrr_on_car_destroyed, xrr_on_car_weapon_spawn, xrr_send_peer_destroyable_hit, xrr_vehicle_is_kinematic, xrr_vehicle_on_car_damage, xrr_vehicle_on_car_spawned
+src/xrGame/Car.h	контекст збігається	61	2	xrr_damage_apply, xrr_doors, xrr_engine_from_replay, xrr_engine_to_replay, xrr_explode, xrr_gear, xrr_is_on, xrr_lights_on, xrr_rpm_share, xrr_set_gear, xrr_set_lights, xrr_set_rpm_share, xrr_steer, xrr_steering_speed, xrr_steering_wheels, xrr_weapon_state, xrr_wheels
+src/xrGame/CarCameras.cpp	контекст збігається	24	13	—
+src/xrGame/CarDoors.cpp	ручний розбір	2	0	xrr_vehicle_on_car_damage
+src/xrGame/CarInput.cpp	контекст збігається	27	12	xrr_weapon_state
+src/xrGame/CarLights.h	контекст збігається	1	0	xrr_is_on
+src/xrGame/CarWeapon.cpp	контекст збігається	7	1	xrr_car_gun_authority, xrr_car_gun_shooter, xrr_session_active
+src/xrGame/CarWeapon.h	як у базі	1	0	—
+src/xrGame/CarWheels.cpp	ручний розбір	2	0	xrr_vehicle_on_car_damage
+src/xrGame/CharacterPhysicsSupport.cpp	контекст збігається	23	0	—
+src/xrGame/CharacterPhysicsSupport.h	контекст збігається	1	0	—
+src/xrGame/CustomDevice.cpp	контекст збігається	5	3	—
+src/xrGame/CustomMonster.cpp	ручний розбір	86	16	xrr_nearest_peer_dist_sq, xrr_net_push_stamp, xrr_on_npc_invulnerable_set, xrr_peer_wants_crow_id, xrr_peer_world, xrr_peer_world_live, xrr_stat_sched_bubble_hit
+src/xrGame/CustomMonster.h	контекст збігається	4	1	—
+src/xrGame/CustomMonster_inline.h	як у базі	4	4	—
+src/xrGame/CustomOutfit.cpp	контекст збігається	12	0	xrr_is_player_dummy, xrr_on_outfit_worn_changed
+src/xrGame/CustomZone.cpp	ручний розбір	26	0	xrr_is_peer_session, xrr_nearest_peer_dist_sq, xrr_on_zone_state_switch
+src/xrGame/CustomZone.h	контекст збігається	1	0	—
+src/xrGame/DamagableItem.h	контекст збігається	1	0	—
+src/xrGame/DestroyablePhysicsObject.cpp	ручний розбір	31	0	xrr_force_destroy_object, xrr_on_destroyable_destroyed, xrr_send_peer_destroyable_hit
+src/xrGame/DestroyablePhysicsObject.h	як у базі	1	0	—
+src/xrGame/EliteDetector.cpp	ручний розбір	7	0	xrr_reveal_keepalive
+src/xrGame/EntityCondition.cpp	контекст збігається	9	0	xrr_arm_invulnerable, xrr_wounded_clamp_bleed
+src/xrGame/EntityCondition.h	як у базі	17	0	XrrResetConditionTimeBaseline, xrr_arm_invulnerable, xrr_set_last_chance
+src/xrGame/Explosive.cpp	ручний розбір	33	1	xrr_is_peer_explosion, xrr_is_remote_authored_or_corpse_at, xrr_on_explosive_exploded, xrr_peer_world, xrr_remote_initiator
+src/xrGame/Explosive.h	контекст збігається	5	3	xrr_mark_remote_initiator, xrr_remote_initiator
+src/xrGame/ExplosiveItem.cpp	ручний розбір	37	0	xrr_force_explode_object, xrr_hide_explosive_object, xrr_is_explosive_item, xrr_send_peer_destroyable_hit
+src/xrGame/Flashlight.cpp	ручний розбір	30	5	xrr_avatar, xrr_is_remote_authored, xrr_switch_avatar_light
+src/xrGame/Flashlight.h	контекст збігається	3	0	xrr_switch_avatar_light
+src/xrGame/GameObject.cpp	ручний розбір	14	1	xrr_is_remote_authored, xrr_on_object_net_spawn, xrr_server_entity_lost
+src/xrGame/GameObject.h	контекст збігається	1	0	—
+src/xrGame/GamePersistent.cpp	ручний розбір	46	4	xrr_clear_host_menu_block, xrr_has_active_peers, xrr_on_world_pass_begin, xrr_on_world_pass_end, xrr_session_active, xrr_should_hold_load
+src/xrGame/GamePersistent.h	контекст збігається	3	0	—
+src/xrGame/Grenade.cpp	ручний розбір	3	0	xrr_on_actor_item_spent
+src/xrGame/HUDManager.cpp	ручний розбір	7	0	xrr_render_hud
+src/xrGame/HUDManager.h	контекст збігається	4	0	—
+src/xrGame/HUDRecon.cpp	ручний розбір	4	0	xrr_is_player_dummy
+src/xrGame/HangingLamp.cpp	контекст збігається	28	1	xrr_force_kill_lamp, xrr_on_destroyable_destroyed, xrr_send_peer_destroyable_hit
+src/xrGame/HangingLamp.h	контекст збігається	2	0	—
+src/xrGame/Helicopter.cpp	ручний розбір	24	0	xrr_heli_mirror_update_cl, xrr_is_peer_session, xrr_on_heli_destroy, xrr_on_heli_spawn
+src/xrGame/Helicopter2.cpp	ручний розбір	52	0	xrr_is_peer_session, xrr_on_heli_die, xrr_on_heli_explode, xrr_send_peer_heli_hit
+src/xrGame/HelicopterWeapon.cpp	контекст збігається	7	1	xrr_is_peer_session, xrr_mark_remote_initiator
+src/xrGame/HoldProgress.cpp	новий	129	0	—
+src/xrGame/HoldProgress.h	новий	36	0	—
+src/xrGame/HudItem.cpp	ручний розбір	20	0	xrr_is_player_dummy, xrr_owner, xrr_weapon
+src/xrGame/HudItem.h	контекст збігається	4	0	—
+src/xrGame/Inventory.cpp	ручний розбір	15	1	xrr_actor_item_use_refused, xrr_on_actor_item_place_changed, xrr_on_actor_item_use
+src/xrGame/InventoryBox.cpp	ручний розбір	7	4	xrr_on_box_item_added
+src/xrGame/InventoryOwner.cpp	ручний розбір	31	6	xrr_is_peer_session, xrr_is_remote_authored
+src/xrGame/Level.cpp	ручний розбір	47	1	xrr_peer_world, xrr_render_world_overlays, xrr_tick
+src/xrGame/Level.h	ручний розбір	12	1	xrr_net_start_await_cut, xrr_net_start_hold, xrr_net_start_world
+src/xrGame/Level_input.cpp	ручний розбір	55	2	xrr_voice_ptt, xrr_wnd_block, xrr_wounded_input_blocked
+src/xrGame/Level_network.cpp	ручний розбір	15	0	xrr_on_level_net_stop, xrr_on_level_objects_removed, xrr_peer_world
+src/xrGame/Level_network_messages.cpp	ручний розбір	29	4	xrr_host_save_load_refused
+src/xrGame/Level_start.cpp	ручний розбір	54	4	XrrBootHold, xrr_apply_join_world, xrr_await_world_cut, xrr_boot_hold, xrr_net_start_await_cut, xrr_net_start_hold, xrr_net_start_world
+src/xrGame/MainMenu.cpp	ручний розбір	36	6	xrr_active, xrr_has_active_peers, xrr_host_menu_blocked, xrr_menu_tick, xrr_net_unpause_for_multiplayer, xrr_peer_connected, xrr_session_active
+src/xrGame/MainMenu.h	як у базі	1	0	—
+src/xrGame/Missile.cpp	ручний розбір	88	4	xrr_is_remote_authored_or_corpse, xrr_missile_relay_actor_throw, xrr_on_missile_destroy, xrr_send_grenade_throw, xrr_send_local_weapon_state_edge
+src/xrGame/Missile.h	контекст збігається	5	0	xrr_missile_relay_actor_throw
+src/xrGame/NET_Queue.h	як у базі	21	3	—
+src/xrGame/PDA.cpp	контекст збігається	7	2	—
+src/xrGame/PHCollisionDamageReceiver.cpp	контекст збігається	6	1	xrr_is_peer_kinematic_prop
+src/xrGame/PHDestroyable.cpp	контекст збігається	7	1	xrr_is_peer_session
+src/xrGame/PHSkeleton.cpp	контекст збігається	43	0	xrr_is_peer_session, xrr_peer_block_breaking, xrr_pending_split_bone, xrr_split_at
+src/xrGame/PHSkeleton.h	контекст збігається	3	0	xrr_pending_split_bone, xrr_split_at
+src/xrGame/ParticlesPlayer.cpp	контекст збігається	1	1	—
+src/xrGame/PhysicsShellHolder.cpp	ручний розбір	15	0	xrr_on_phys_impulse, xrr_session_active
+src/xrGame/ShootingObject.cpp	ручний розбір	5	0	xrr_is_remote_authored_or_corpse
+src/xrGame/SimpleDetector.cpp	контекст збігається	5	0	xrr_on_detector_beep, xrr_reveal_keepalive
+src/xrGame/Torch.cpp	контекст збігається	11	0	—
+src/xrGame/TorridZone.cpp	контекст збігається	2	0	—
+src/xrGame/TorridZone.h	ручний розбір	4	0	—
+src/xrGame/UIDialogHolder.cpp	ручний розбір	19	0	—
+src/xrGame/UIDialogHolder.h	ручний розбір	1	0	—
+src/xrGame/UIGameSP.cpp	контекст збігається	33	10	xrr_request_container_open, xrr_trade_acquire_lock, xrr_trade_request_stock_if_needed
+src/xrGame/UIGameSP.h	контекст збігається	1	2	—
+src/xrGame/UsableScriptObject.cpp	як у базі	3	0	xrr_on_object_use
+src/xrGame/Weapon.cpp	ручний розбір	144	21	xrr_is_host_session, xrr_is_remote_authored, xrr_nearest_peer_dist_sq, xrr_on_weapon_addon_change, xrr_on_weapon_state_switch, xrr_peer_wants_crow_id, xrr_peer_world, xrr_take_pending_scope
+src/xrGame/Weapon.h	ручний розбір	31	8	xrr_set_zoom_state
+src/xrGame/WeaponAK74.cpp	контекст збігається	9	1	xrr_on_item_ammo_set
+src/xrGame/WeaponAutomaticShotgun.cpp	контекст збігається	1	1	—
+src/xrGame/WeaponFire.cpp	контекст збігається	4	1	xrr_on_weapon_fire_end
+src/xrGame/WeaponKnife.cpp	контекст збігається	1	1	—
+src/xrGame/WeaponMagazined.cpp	контекст збігається	82	20	xrr_is_remote_authored, xrr_on_weapon_addon_attached, xrr_on_weapon_addon_detached, xrr_on_weapon_reload, xrr_on_weapon_shot
+src/xrGame/WeaponMagazined.h	контекст збігається	12	0	xrr_play_reload_sound
+src/xrGame/WeaponMagazinedWGrenade.cpp	ручний розбір	97	4	xrr_is_remote_authored, xrr_on_gl_grenade_change, xrr_on_weapon_addon_attached, xrr_on_weapon_addon_detached, xrr_on_weapon_shot, xrr_send_local_weapon_state_edge
+src/xrGame/WeaponMagazinedWGrenade.h	контекст збігається	23	0	—
+src/xrGame/WeaponRG6.cpp	ручний розбір	24	0	xrr_is_remote_authored
+src/xrGame/WeaponRG6.h	контекст збігається	1	0	—
+src/xrGame/WeaponRPG7.cpp	контекст збігається	9	0	—
+src/xrGame/WeaponRPG7.h	ручний розбір	1	0	—
+src/xrGame/WeaponSSRS.cpp	ручний розбір	14	2	xrr_is_npc_mirror
+src/xrGame/WeaponSSRS.h	контекст збігається	1	0	—
+src/xrGame/WeaponShotgun.cpp	контекст збігається	1	1	—
+src/xrGame/ZoneCampfire.cpp	ручний розбір	3	0	xrr_on_campfire_toggle
+src/xrGame/actor_anim_defs.h	як у базі	5	13	—
+src/xrGame/actor_communication.cpp	контекст збігається	56	3	XrrTalkResult, xrr_is_player_dummy, xrr_npc_is_busy, xrr_talk_host_is_locked, xrr_talk_host_lock, xrr_talk_peer_request, xrr_talk_release_pending
+src/xrGame/actor_memory.cpp	ручний розбір	4	1	xrr_is_remote_actor
+src/xrGame/actor_mp_client.h	контекст збігається	4	0	—
+src/xrGame/ai/crow/ai_crow.cpp	ручний розбір	2	0	xrr_on_crow_die
+src/xrGame/ai/monsters/anti_aim_ability.cpp	контекст збігається	70	14	xrr_avatar_weapon_in_hands, xrr_hit_local_actor, xrr_is_player_dummy, xrr_send_monster_ability_effect
+src/xrGame/ai/monsters/anti_aim_ability.h	контекст збігається	7	0	xrr_hit_local_actor
+src/xrGame/ai/monsters/basemonster/base_monster.cpp	контекст збігається	36	2	xrr_mirror_monster_resnap, xrr_on_mirror_hit, xrr_peer_world, xrr_peer_world_live, xrr_turn
+src/xrGame/ai/monsters/basemonster/base_monster.h	контекст збігається	13	0	xrr_ability, xrr_enemy_host_id, xrr_mirror_anim, xrr_mirror_monster_resnap, xrr_turn, xrr_turn_sync
+src/xrGame/ai/monsters/basemonster/base_monster_feel.cpp	ручний розбір	5	7	xrr_peer_world_live
+src/xrGame/ai/monsters/basemonster/base_monster_script.cpp	ручний розбір	9	1	xrr_enemy_host_id, xrr_mirror_anim, xrr_peer_world_live, xrr_resolve_aim_target
+src/xrGame/ai/monsters/basemonster/base_monster_startup.cpp	контекст збігається	5	0	xrr_ability, xrr_enemy_host_id, xrr_mirror_anim, xrr_turn, xrr_turn_sync
+src/xrGame/ai/monsters/basemonster/base_monster_think.cpp	контекст збігається	4	0	xrr_mirror_anim
+src/xrGame/ai/monsters/bloodsucker/bloodsucker.cpp	контекст збігається	4	0	xrr_vampire_forced, xrr_vampire_proxy
+src/xrGame/ai/monsters/bloodsucker/bloodsucker.h	контекст збігається	3	0	xrr_vampire_forced, xrr_vampire_proxy
+src/xrGame/ai/monsters/bloodsucker/bloodsucker_predator_inline.h	ручний розбір	2	1	xrr_any_player_sees
+src/xrGame/ai/monsters/bloodsucker/bloodsucker_vampire_execute_inline.h	ручний розбір	90	51	xrr_ability, xrr_pick_player_target, xrr_send_monster_ability_effect, xrr_vampire_can_grab, xrr_vampire_forced, xrr_vampire_proxy
+src/xrGame/ai/monsters/bloodsucker/bloodsucker_vampire_inline.h	як у базі	14	5	xrr_is_player_dummy
+src/xrGame/ai/monsters/burer/burer.cpp	контекст збігається	63	8	xrr_ability, xrr_dummy_is_reloading_weapon, xrr_is_player_dummy, xrr_send_monster_ability_effect
+src/xrGame/ai/monsters/burer/burer.h	контекст збігається	3	0	xrr_dummy_is_reloading_weapon
+src/xrGame/ai/monsters/burer/burer_state_attack_gravi_inline.h	ручний розбір	6	0	xrr_broadcast_monster_ability_effect
+src/xrGame/ai/monsters/burer/burer_state_attack_shield_inline.h	як у базі	3	0	xrr_dummy_is_reloading_weapon
+src/xrGame/ai/monsters/burer/burer_state_attack_tele_inline.h	ручний розбір	14	1	xrr_session_active, xrr_tele_on_activate, xrr_tele_on_deactivate, xrr_tele_on_fire_t
+src/xrGame/ai/monsters/control_animation_base.cpp	контекст збігається	1	1	xrr_mirror_anim
+src/xrGame/ai/monsters/control_animation_base.h	контекст збігається	9	0	xrr_clear_override_animation_force
+src/xrGame/ai/monsters/control_animation_base_update.cpp	ручний розбір	29	2	xrr_clear_override_animation_force, xrr_force_clear_override_animation, xrr_mirror_anim, xrr_mirror_turn_animation, xrr_turn
+src/xrGame/ai/monsters/control_jump.cpp	ручний розбір	53	2	xrr_mirror_anim, xrr_send_monster_jump_begin, xrr_send_monster_jump_end, xrr_send_monster_jump_ground
+src/xrGame/ai/monsters/control_jump.h	ручний розбір	8	3	—
+src/xrGame/ai/monsters/control_manager.cpp	контекст збігається	15	0	xrr_mirror_anim
+src/xrGame/ai/monsters/control_manager_custom.cpp	контекст збігається	66	0	—
+src/xrGame/ai/monsters/control_manager_custom.h	як у базі	10	0	—
+src/xrGame/ai/monsters/control_melee_jump.h	як у базі	3	0	—
+src/xrGame/ai/monsters/control_rotation_jump.cpp	контекст збігається	67	7	xrr_mirror_anim, xrr_send_monster_rotation_jump_begin, xrr_send_monster_rotation_jump_end
+src/xrGame/ai/monsters/control_rotation_jump.h	як у базі	8	0	—
+src/xrGame/ai/monsters/control_threaten.cpp	контекст збігається	31	2	xrr_mirror_anim, xrr_send_monster_threaten_begin, xrr_send_monster_threaten_end
+src/xrGame/ai/monsters/control_threaten.h	як у базі	8	0	—
+src/xrGame/ai/monsters/controller/controller.cpp	контекст збігається	22	0	xrr_is_player_dummy, xrr_send_monster_ability_effect
+src/xrGame/ai/monsters/controller/controller.h	контекст збігається	7	0	xrr_control_hit_effector, xrr_control_hit_sound
+src/xrGame/ai/monsters/controller/controller_psy_hit.cpp	ручний розбір	236	111	xrr_ability, xrr_mirror_anim, xrr_pick_player_target, xrr_send_monster_ability_effect, xrr_send_monster_psy_hit_begin, xrr_send_monster_psy_hit_end
+src/xrGame/ai/monsters/controller/controller_psy_hit.h	як у базі	12	0	—
+src/xrGame/ai/monsters/dog/dog.cpp	ручний розбір	10	0	xrr_is_player_dummy
+src/xrGame/ai/monsters/monster_enemy_manager.cpp	ручний розбір	11	8	xrr_arena_walkin_ignores
+src/xrGame/ai/monsters/monster_enemy_memory.cpp	контекст збігається	22	2	xrr_add_avatar_enemies, xrr_any_player_sees, xrr_is_player_downed
+src/xrGame/ai/monsters/poltergeist/poltergeist.cpp	контекст збігається	176	31	xrr_find_nearest_proxy, xrr_is_host_session, xrr_is_player_dummy, xrr_peer_world, xrr_peer_world_live, xrr_send_monster_ability_effect
+src/xrGame/ai/monsters/poltergeist/poltergeist.h	контекст збігається	30	3	xrr_set_detection_factor
+src/xrGame/ai/monsters/poltergeist/poltergeist_ability.cpp	ручний розбір	9	0	xrr_broadcast_monster_ability_effect, xrr_is_host_session
+src/xrGame/ai/monsters/poltergeist/poltergeist_flame_thrower.cpp	ручний розбір	22	16	xrr_broadcast_monster_ability_effect, xrr_pick_player_target
+src/xrGame/ai/monsters/poltergeist/poltergeist_telekinesis.cpp	ручний розбір	35	19	xrr_is_player_dummy, xrr_pick_player_target, xrr_session_active, xrr_tele_on_activate, xrr_tele_on_fire_t
+src/xrGame/ai/monsters/pseudodog/psy_dog.cpp	ручний розбір	37	5	xrr_is_player_dummy, xrr_mirror_forget, xrr_peer_world, xrr_send_entity_released
+src/xrGame/ai/monsters/pseudogigant/pseudo_gigant.cpp	ручний розбір	50	15	xrr_has_active_peers, xrr_is_player_dummy, xrr_on_pseudogiant_stomp
+src/xrGame/ai/monsters/pseudogigant/pseudo_gigant.h	контекст збігається	11	0	—
+src/xrGame/ai/monsters/states/monster_state_attack_inline.h	ручний розбір	7	2	xrr_is_player_dummy
+src/xrGame/ai/monsters/zombie/zombie.cpp	ручний розбір	27	2	xrr_peer_world, xrr_send_zombie_fake_death_begin, xrr_send_zombie_fake_death_end
+src/xrGame/ai/stalker/ai_stalker.cpp	ручний розбір	41	10	xrr_mirror_stalker_update_cl, xrr_peer_wants_crow_id, xrr_peer_world
+src/xrGame/ai/stalker/ai_stalker.h	контекст збігається	13	0	xrr_mirror_stalker_update_cl
+src/xrGame/ai/stalker/ai_stalker_events.cpp	ручний розбір	5	0	xrr_on_npc_item_added
+src/xrGame/ai/stalker/ai_stalker_fire.cpp	ручний розбір	29	0	xrr_on_mirror_hit, xrr_peer_world
+src/xrGame/alife_dynamic_object.cpp	ручний розбір	27	6	xrr_is_peer_session, xrr_nearest_actor_distance, xrr_peer_blocks_online, xrr_peer_keeps_row_client_data, xrr_peer_online_waits
+src/xrGame/alife_graph_registry.cpp	ручний розбір	7	0	xrr_relocate_join_actor
+src/xrGame/alife_group_abstract.cpp	контекст збігається	6	4	xrr_nearest_actor_distance
+src/xrGame/alife_human_abstract.cpp	контекст збігається	6	0	xrr_is_peer_session
+src/xrGame/alife_monster_abstract.cpp	контекст збігається	7	1	xrr_is_peer_session, xrr_peer_world
+src/xrGame/alife_object.cpp	ручний розбір	11	0	xrr_peer_world_build_active
+src/xrGame/alife_online_offline_group.cpp	контекст збігається	87	4	xrr_is_host_creature_se, xrr_nearest_actor_distance, xrr_on_alife_squad_changed, xrr_peer_blocks_online, xrr_peer_link_members, xrr_peer_unlink_members, xrr_peer_world
+src/xrGame/alife_simulator_base.cpp	контекст збігається	19	2	xrr_on_alife_actor_item_release, xrr_on_alife_entity_release, xrr_on_item_created_in_parent, xrr_requested_id
+src/xrGame/alife_simulator_base.h	як у базі	4	1	xrr_requested_id
+src/xrGame/alife_simulator_base2.cpp	контекст збігається	4	0	xrr_on_alife_object_added
+src/xrGame/alife_simulator_script.cpp	ручний розбір	131	15	xrr_alife_teleport_routed, xrr_client_alife_create_blocked, xrr_create_direct, xrr_gated_create, xrr_gated_kill_entity, xrr_gated_register, xrr_gated_release, xrr_gated_set_switch_offline, xrr_gated_set_switch_online, xrr_gated_spawn_ammo, xrr_gated_spawn_item, xrr_gated_spawn_item2, xrr_gated_spawn_item3, xrr_gated_spawn_on_level, xrr_gated_spawn_on_level2, xrr_gated_teleport, xrr_note_client_alife_create, xrr_on_alife_actor_item_release, xrr_peer_kill_entity_refused, xrr_peer_release_blocked_se, xrr_peer_switch_write_refused, xrr_session_active
+src/xrGame/alife_storage_manager.cpp	ручний розбір	12	0	xrr_on_alife_ids_restored, xrr_on_alife_save
+src/xrGame/alife_surge_manager.cpp	ручний розбір	3	0	xrr_peer_build_begin, xrr_peer_build_end
+src/xrGame/alife_switch_manager.cpp	ручний розбір	5	1	xrr_on_alife_npc_online, xrr_on_alife_object_offline, xrr_peer_keeps_row_client_data
+src/xrGame/alife_trader.cpp	контекст збігається	5	0	xrr_peer_world_build_active
+src/xrGame/alife_trader_abstract.cpp	ручний розбір	37	27	xrr_is_remote_authored_or_corpse_se
+src/xrGame/alife_update_manager.cpp	контекст збігається	42	3	xrr_intercept_level_change, xrr_level_change_refused, xrr_loaded_from_save, xrr_on_alife_ids_restored, xrr_on_alife_load, xrr_on_level_change_holder, xrr_peer_world, xrr_set_level_change_hook_active
+src/xrGame/attachable_item.cpp	ручний розбір	136	48	xrr_hand_offset_pos, xrr_hand_offset_rot
+src/xrGame/attachable_item.h	ручний розбір	5	3	xrr_set_attach
+src/xrGame/client_spawn_manager.cpp	контекст збігається	6	3	—
+src/xrGame/console_commands.cpp	ручний розбір	101	5	xrr_broadcast_game_saved, xrr_device_time_factor_blocked, xrr_is_peer_session, xrr_register_console_commands, xrr_send_peer_load_last_save_request, xrr_send_peer_quicksave_request
+src/xrGame/eatable_item.cpp	контекст збігається	5	0	xrr_on_remaining_uses_changed
+src/xrGame/enemy_manager.cpp	ручний розбір	26	6	xrr_arena_walkin_ignores, xrr_is_player_downed, xrr_is_player_dummy
+src/xrGame/entity_alive.cpp	ручний розбір	25	1	xrr_is_remote_authored, xrr_is_remote_authored_or_corpse, xrr_on_entity_die, xrr_session_active
+src/xrGame/flare.cpp	контекст збігається	1	1	—
+src/xrGame/game_cl_base.cpp	контекст збігається	7	0	xrr_route_ground_pickup
+src/xrGame/helicopter.h	контекст збігається	12	0	xrr_heli_mirror_update_cl
+src/xrGame/id_generator.h	контекст збігається	57	0	—
+src/xrGame/inventory_item.cpp	контекст збігається	6	0	xrr_on_item_condition_set
+src/xrGame/inventory_owner_info.cpp	контекст збігається	12	0	xrr_npc_info_write_blocked, xrr_on_info_changed
+src/xrGame/inventory_upgrade_manager.cpp	контекст збігається	6	0	xrr_on_item_upgrade_installed
+src/xrGame/level_script.cpp	ручний розбір	31	2	xrr_on_engine_time_advanced, xrr_on_engine_time_factor_changed, xrr_on_lua_spot_added, xrr_on_lua_spot_hint_changed, xrr_on_lua_spot_removed, xrr_on_weather_fx_started, xrr_time_advance_blocked, xrr_time_factor_blocked
+src/xrGame/level_sounds.cpp	контекст збігається	131	5	xrr_is_host_session, xrr_is_peer_session
+src/xrGame/level_sounds.h	як у базі	21	1	—
+src/xrGame/map_location.cpp	ручний розбір	166	7	—
+src/xrGame/map_location.h	як у базі	63	1	—
+src/xrGame/map_manager.cpp	ручний розбір	57	0	—
+src/xrGame/map_manager.h	ручний розбір	7	0	—
+src/xrGame/map_manager_script.cpp	відсутній	64	0	—
+src/xrGame/map_marks.cpp	новий	736	0	xrr_is_peer_session, xrr_map_mark_forward, xrr_on_map_mark_applied, xrr_waypoint_location
+src/xrGame/map_marks.h	новий	99	0	—
+src/xrGame/map_sticky_pointers.cpp	новий	119	0	—
+src/xrGame/map_sticky_pointers.h	новий	48	0	—
+src/xrGame/memory_manager.cpp	ручний розбір	2	1	—
+src/xrGame/object_handler.cpp	контекст збігається	11	3	xrr_peer_world
+src/xrGame/physics_shell_scripted.cpp	контекст збігається	3	0	xrr_on_item_shell_frozen
+src/xrGame/relation_registry.cpp	контекст збігається	27	2	XrrCommunityGoodwillChangeScope, xrr_change, xrr_debug_goodwill_write, xrr_gw, xrr_on_community_goodwill_written, xrr_on_community_relation_set, xrr_proxy_goodwill_fallback
+src/xrGame/relation_registry_actions.cpp	контекст збігається	5	1	XrrOwnGoodwillScope, xrr_own
+src/xrGame/saved_game_wrapper.cpp	контекст збігається	11	0	—
+src/xrGame/saved_game_wrapper.h	як у базі	8	0	—
+src/xrGame/saved_game_wrapper_inline.h	як у базі	16	0	—
+src/xrGame/script_attachment_manager.h	контекст збігається	3	1	—
+src/xrGame/script_game_object.cpp	ручний розбір	32	2	xrr_health_writable, xrr_on_item_ammo_set, xrr_on_item_condition_set, xrr_script_health_write_refused
+src/xrGame/script_game_object2.cpp	ручний розбір	17	4	xrr_is_explosive_item, xrr_is_peer_session, xrr_send_npc_script_anim
+src/xrGame/script_game_object3.cpp	ручний розбір	21	0	xrr_is_peer_session, xrr_on_item_ammo_set, xrr_on_remaining_uses_changed, xrr_peer_release_blocked, xrr_script_ammo_write_refused
+src/xrGame/script_game_object4.cpp	контекст збігається	2	0	xrr_script_health_write_refused
+src/xrGame/script_game_object_inventory_owner.cpp	ручний розбір	59	4	xrr_notify_container_move, xrr_notify_trade_transfer, xrr_on_npc_community_change, xrr_on_npc_item_attach, xrr_on_weapon_magazine_unloaded, xrr_peer_dialog_active, xrr_queue_game_news, xrr_route_container_addon_detach, xrr_route_transfer_item, xrr_route_weapon_unload, xrr_suppress_if_container
+src/xrGame/script_game_object_use.cpp	ручний розбір	4	0	xrr_peer_script_kill_refused
+src/xrGame/script_zone.cpp	ручний розбір	11	0	xrr_nearest_peer_dist_sq
+src/xrGame/script_zone.h	контекст збігається	1	0	—
+src/xrGame/sight_manager_target.cpp	ручний розбір	4	0	xrr_is_remote_actor
+src/xrGame/sound_player.cpp	контекст збігається	50	2	xrr_on_npc_sound_play, xrr_session_active
+src/xrGame/sound_player.h	як у базі	3	0	—
+src/xrGame/stalker_animation_manager.cpp	контекст збігається	16	1	xrr_peer_world_live
+src/xrGame/stalker_animation_manager.h	ручний розбір	24	1	—
+src/xrGame/stalker_animation_manager_impl.h	як у базі	18	0	xrr_peer_world_live
+src/xrGame/stalker_animation_manager_inline.h	як у базі	0	6	—
+src/xrGame/stalker_animation_manager_update.cpp	ручний розбір	36	0	xrr_peer_world_live
+src/xrGame/stalker_animation_script.cpp	як у базі	37	0	xrr_send_npc_script_anim, xrr_send_npc_script_anim_clear
+src/xrGame/stalker_animation_torso.cpp	ручний розбір	11	2	—
+src/xrGame/stalker_movement_manager_base.h	як у базі	3	0	—
+src/xrGame/stalker_movement_manager_base_inline.h	як у базі	12	0	—
+src/xrGame/stalker_property_evaluators.cpp	ручний розбір	18	6	xrr_is_host_session, xrr_pick_player_target
+src/xrGame/step_manager.cpp	контекст збігається	19	2	xrr_is_player_dummy, xrr_nearest_peer_dist_sq, xrr_on_avatar_footstep
+src/xrGame/string_table.cpp	ручний розбір	28	1	xrr_mod_version, xrr_note_translation
+src/xrGame/ui/UIActorMenu.h	контекст збігається	1	0	—
+src/xrGame/ui/UIActorMenuDeadBodySearch.cpp	ручний розбір	12	0	xrr_notify_container_move, xrr_suppress_if_container
+src/xrGame/ui/UIActorMenuTrade.cpp	контекст збігається	1	0	—
+src/xrGame/ui/UIBinocularsVision.cpp	ручний розбір	4	1	xrr_is_player_dummy
+src/xrGame/ui/UICustomEdit.cpp	контекст збігається	0	5	—
+src/xrGame/ui/UICustomEdit.h	контекст збігається	1	1	—
+src/xrGame/ui/UIDialogWnd.cpp	ручний розбір	3	0	—
+src/xrGame/ui/UIMMShniaga.cpp	контекст збігається	31	0	—
+src/xrGame/ui/UIMMShniaga.h	контекст збігається	9	0	—
+src/xrGame/ui/UIMap.h	контекст збігається	1	1	—
+src/xrGame/ui/UIMapWnd.cpp	ручний розбір	198	140	xrr_tag_place_from_map
+src/xrGame/ui/UIMapWnd.h	контекст збігається	6	2	—
+src/xrGame/ui/UIMessageBox.cpp	контекст збігається	43	1	xrr_message_box_xml_file
+src/xrGame/ui/UIMessageBox.h	контекст збігається	9	0	—
+src/xrGame/ui/UIMessageBoxEx.cpp	ручний розбір	26	12	—
+src/xrGame/ui/UIMessageBoxEx.h	контекст збігається	4	0	—
+src/xrGame/ui/UIMessageBox_script.cpp	як у базі	6	0	—
+src/xrGame/ui/UIMotionIcon.cpp	ручний розбір	2	1	—
+src/xrGame/ui/UIPdaWnd.cpp	ручний розбір	20	0	xrr_session_active
+src/xrGame/ui/UIPdaWnd.h	контекст збігається	1	0	—
+src/xrGame/ui/UISecondTaskWnd.cpp	ручний розбір	2	0	—
+src/xrGame/ui/UITalkWnd.cpp	ручний розбір	7	0	xrr_on_talk_dialog_closed, xrr_on_talk_dialog_opened
+src/xrGame/ui/UIWindow.cpp	контекст збігається	10	0	—
+src/xrGame/ui/UIWindow.h	контекст збігається	1	0	—
+src/xrGame/ui/UIWindow_script.cpp	як у базі	2	1	—
+src/xrGame/vision_client.cpp	ручний розбір	1	1	—
+src/xrGame/xrGame.vcxproj	ручний розбір	29	11	—
+src/xrGame/xrGame.vcxproj.filters	контекст збігається	18	0	—
+src/xrGame/xrServer.h	контекст збігається	23	0	xrr_id_block_count, xrr_id_block_size, xrr_id_block_used_count, xrr_id_is_free, xrr_id_used_block_top, xrr_id_used_count, xrr_lease_draw
+src/xrGame/xrServer_process_event.cpp	контекст збігається	11	1	xrr_route_actor_item_drop
+src/xrGame/xrServer_process_event_destroy.cpp	контекст збігається	22	4	xrr_on_server_object_destroy
+src/xrGame/xrServer_process_event_ownership.cpp	ручний розбір	2	0	xrr_on_world_item_taken
+src/xrGame/xrServer_process_event_reject.cpp	ручний розбір	3	0	xrr_on_server_item_reject
+src/xrGame/xrServer_process_spawn.cpp	ручний розбір	5	0	xrr_on_item_created_in_parent
+src/xrGame/xr_level_controller.cpp	контекст збігається	3	0	xrr_chat, xrr_tag, xrr_voice_ptt
+src/xrGame/xr_level_controller.h	як у базі	4	0	—
+src/xrGame/xr_time.cpp	контекст збігається	7	1	—
+src/xrPhysics/PHCaptureInit.cpp	контекст збігається	5	2	—
+src/xrPhysics/PHElement.cpp	контекст збігається	4	0	—
+src/xrPhysics/PHFracture.h	як у базі	1	0	—
+src/xrPhysics/PHShell.h	контекст збігається	1	0	—
+src/xrPhysics/PHShellSplitter.cpp	як у базі	32	0	—
+src/xrPhysics/PHShellSplitter.h	контекст збігається	1	0	—
+src/xrPhysics/PhysicsShell.h	контекст збігається	2	0	—
+src/xrServerEntities/alife_monster_brain.cpp	ручний розбір	6	0	xrr_is_peer_session
+src/xrServerEntities/clsid_game.h	як у базі	1	0	—
+src/xrServerEntities/object_factory_register.cpp	контекст збігається	2	0	CXrrPeerAvatar, xrr_avatar
+src/xrServerEntities/script_engine.cpp	ручний розбір	3	10	—
+src/xrServerEntities/script_engine.h	ручний розбір	7	2	—
+src/xrServerEntities/script_engine_export.cpp	контекст збігається	2	0	xrr_script_register
+src/xrServerEntities/script_ini_file_script.cpp	контекст збігається	2	0	—
+src/xrServerEntities/script_storage.cpp	контекст збігається	11	0	xrr_install_lua_rewrite_searcher, xrr_rewrite_script_source
+src/xrServerEntities/xrServer_Objects_ALife_Items.cpp	контекст збігається	8	0	—
+src/xrServerEntities/xrServer_Objects_ALife_Items.h	контекст збігається	4	0	—
+src/xrServerEntities/xrServer_Objects_ALife_Monsters.cpp	контекст збігається	14	0	xrr_note_name_translation
+src/xrServerEntities/xrServer_Objects_ALife_Monsters.h	як у базі	12	1	xrr_peer_link_members, xrr_peer_unlink_members
+src/xrServerEntities/xrServer_Objects_ALife_Monsters_script4.cpp	як у базі	9	1	xrr_gated_kill, xrr_peer_kill_entity_refused
+src/xrServerEntities/xrServer_Objects_ALife_script.cpp	як у базі	16	2	xrr_gated_can_switch_offline, xrr_gated_can_switch_online, xrr_peer_switch_write_refused
+src/xrSound/Sound.h	ручний розбір	7	0	—
+src/xrSound/SoundRender_Core.h	контекст збігається	3	1	—
+src/xrSound/SoundRender_CoreA.cpp	контекст збігається	20	1	—
+src/xrSound/SoundRender_CoreA.h	ручний розбір	1	0	—
+src/xrSound/SoundRender_Emitter.cpp	контекст збігається	1	0	—
+src/xrSound/SoundRender_Emitter.h	контекст збігається	2	0	—
+src/xrSound/SoundRender_Emitter_FSM.cpp	контекст збігається	6	3	—
+src/xrSound/SoundRender_Emitter_StartStop.cpp	ручний розбір	1	0	—

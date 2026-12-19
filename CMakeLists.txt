@@ -3,6 +3,7 @@ project(AnomalyMonolithVK VERSION 0.1.0 LANGUAGES C CXX)
 
 option(XRAY_USE_MIMALLOC "Use mimalloc instead of legacy pooled allocator / TBB" OFF)
 option(XRAY_ENABLE_TESTS "Build H0/H1 CTest smoke and contract tests" ON)
+option(XRAY_BUILD_XRRAZOM_TRANSPORT_TESTS "Build the standalone xrRazom GameNetworkingSockets transport test" OFF)
 option(XRAY_BUILD_LEGACY_R1_R3 "Build legacy R1/R2/R3 DX8-10 renderers on Windows x64" OFF)
 option(XRAY_USE_SDL3 "Use SDL3 for windowing and input instead of Win32/DirectInput8" ON)
 option(XRAY_BUILD_PAL_TESTS_ONLY "Build standalone cross-platform H1 PAL + SDL3 library and contract tests" OFF)
@@ -192,6 +193,25 @@ if(XRAY_BUILD_VULKAN_RHI)
 endif()
 
 add_subdirectory("src/3rd party/luajit-2")
+
+if(XRAY_BUILD_XRRAZOM_TRANSPORT_TESTS)
+    find_package(GameNetworkingSockets CONFIG REQUIRED)
+    add_executable(xrr_gns_transport_smoke tests/xrr_gns_transport_smoke.cpp)
+    target_compile_features(xrr_gns_transport_smoke PRIVATE cxx_std_23)
+    if(TARGET GameNetworkingSockets::GameNetworkingSockets_s)
+        target_link_libraries(xrr_gns_transport_smoke PRIVATE GameNetworkingSockets::GameNetworkingSockets_s)
+    else()
+        target_link_libraries(xrr_gns_transport_smoke PRIVATE GameNetworkingSockets::GameNetworkingSockets)
+    endif()
+
+    if(XRAY_ENABLE_TESTS)
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        add_test(NAME xrr_gns_transport_smoke
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/xrr_gns_transport_smoke.py"
+                "$<TARGET_FILE:xrr_gns_transport_smoke>" ${CMAKE_CROSSCOMPILING_EMULATOR})
+        set_tests_properties(xrr_gns_transport_smoke PROPERTIES TIMEOUT 60)
+    endif()
+endif()
 
 add_library(luajit_marshal_migrator STATIC
     "src/3rd party/lua-extensions/lj_bc_migrate.c"
@@ -608,6 +628,10 @@ if(XRAY_ENABLE_TESTS)
     target_link_libraries(h0_lfs_directory PRIVATE lua_extensions)
     add_test(NAME h0_lfs_directory COMMAND h0_lfs_directory)
     set_tests_properties(h0_lfs_directory PROPERTIES TIMEOUT 60)
+
+    add_executable(xrr_crc32_contract tests/xrr_crc32_contract.cpp)
+    target_link_libraries(xrr_crc32_contract PRIVATE xrCore)
+    add_test(NAME xrr_crc32_contract COMMAND xrr_crc32_contract)
 
     add_executable(npc_torch_motion_contract tests/npc_torch_motion_contract.cpp)
     target_link_libraries(npc_torch_motion_contract PRIVATE xrCore)
