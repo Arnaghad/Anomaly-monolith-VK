@@ -54,6 +54,7 @@ def main():
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
     run(server, client, port, "reject", "expect-rejection")
+    run(server, client, port, "serve", "connect-different-config")
     run(server, client, port, "serve", "connect")
     run(server, client, port, "serve", "connect")
 

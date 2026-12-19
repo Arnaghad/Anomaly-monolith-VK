@@ -1,4 +1,5 @@
 #include "xrCore.h"
+#include "net/xrr_content.h"
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -67,10 +68,73 @@ static std::string make_readonly_fsgame(const fs::path& work_dir, const fs::path
     return out_path;
 }
 
-int main()
+static bool check_xrrazom_content(CInifile& system)
 {
+    string_path game_path;
+    FS.update_path(game_path, "$game_config$", "game.ltx");
+    const CInifile game(game_path, TRUE);
+    auto host = xrr::make_content_hello(system, game, 1, "Host");
+    if (!host)
+    {
+        std::cerr << host.error() << '\n';
+        return false;
+    }
+
+    auto& language = system.r_section("string_table").Data;
+    language.emplace_back().first = "language";
+    language.back().second = "test_locale";
+    const auto peer = xrr::make_content_hello(system, game, 2, "Guest");
+    language.pop_back();
+    if (!peer || xrr::check_hello(*host, *peer))
+    {
+        std::cerr << "A display locale change affected the xrRazom handshake\n";
+        return false;
+    }
+
+    auto& alife = system.r_section("alife").Data;
+    alife.emplace_back().first = "process_time";
+    alife.back().second = "20001";
+    const auto modified = xrr::make_content_hello(system, game, 2, "Guest");
+    alife.pop_back();
+    if (!modified || xrr::check_hello(*host, *modified) != xrr::HelloError::config_mismatch)
+    {
+        std::cerr << "A gameplay change was not detected\n";
+        return false;
+    }
+
+    const auto& levels = game.r_section("levels").Data;
+    auto& first_level = game.r_section(levels.front().first).Data;
+    const auto offset = std::ranges::find_if(first_level, [](const auto& entry)
+    {
+        return entry.first.equal("offset");
+    });
+    if (offset == first_level.end())
+        return false;
+    const auto old_offset = offset->second;
+    offset->second = "17,18,19";
+    const auto changed_world = xrr::make_content_hello(system, game, 2, "Guest");
+    offset->second = old_offset;
+    if (!changed_world || xrr::check_hello(*host, *changed_world) != xrr::HelloError::world_mismatch)
+    {
+        std::cerr << "A level offset change was not detected\n";
+        return false;
+    }
+
+    const auto wire = xrr::encode_hello(*host);
+    if (!wire || !xrr::decode_hello(*wire))
+        return false;
+    std::cout << std::hex << "xrRazom config=" << host->config_crc << " tasks=" << host->task_crc
+              << " world=" << host->world_crc << '\n';
+    return true;
+}
+
+int main(int argc, char** argv)
+{
+    const bool xrrazom_content = argc == 2 && std::string_view(argv[1]) == "--xrrazom-content";
     fs::path anomaly_dir(ANOMALY_GAME_DIR);
     fs::path work_dir(TEST_WORK_DIR);
+    if (xrrazom_content)
+        work_dir /= "xrrazom-content";
 
     if (!fs::exists(anomaly_dir / "fsgame.ltx"))
     {
@@ -94,6 +158,13 @@ int main()
     string_path sys_path;
     FS.update_path(sys_path, "$game_config$", "system.ltx");
     CInifile ini(sys_path, TRUE, TRUE, FALSE);
+
+    if (xrrazom_content)
+    {
+        const bool passed = check_xrrazom_content(ini);
+        Core._destroy();
+        return passed ? 0 : 5;
+    }
 
     if (!ini.section_exist("actor") || !ini.section_exist("stalker") || !ini.section_exist("wpn_ak74"))
     {
