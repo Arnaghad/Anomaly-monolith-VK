@@ -76,11 +76,6 @@ IC void update_blend(CBlend* & b)
 		b = 0;
 }
 
-IC float lerp(float t, float a, float b)
-{
-	return (a + t * (b - a));
-}
-
 void y_shift_bones(IKinematics* K, float shift)
 {
 	u16 bc = K->LL_BoneCount();
