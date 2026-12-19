@@ -537,6 +537,56 @@ int main()
         check(r < 35, "lamp shaft fades when viewed edge-on");
         scene.destroy_ogf(gpu_fixture);
 
+        // A one-sided window and a breakable pane can share the transparent
+        // pass. Distinct mip colors expose any sharing of their material mode.
+        auto windows = ogf;
+        auto& pane = windows.meshes.front();
+        pane.shader = "models\\window";
+        pane.texture = "glas\\glas_g-01";
+        auto single = pane;
+        single.texture = "veh\\veh_zaz968";
+        for (auto& vertex : single.vertices)
+            vertex.pos[0] += 2.1f;
+        auto reverse = pane.vertices;
+        for (auto& vertex : reverse)
+            vertex.normal[2] *= -1.0f;
+        pane.vertices.insert(pane.vertices.end(), reverse.begin(), reverse.end());
+        pane.raw_indices = {0, 1, 2, 4, 6, 5, 0, 2, 3, 4, 7, 6};
+        pane.indices = pane.raw_indices;
+        windows.meshes.insert(windows.meshes.begin(), single);
+
+        rhi::texture_desc glass_desc;
+        glass_desc.width = glass_desc.height = 4;
+        glass_desc.mip_levels = 3;
+        std::array<std::array<u8, 4>, 16> base;
+        base.fill({255, 0, 255, 128});
+        std::array<std::array<u8, 4>, 4> stains;
+        stains.fill({0, 255, 255, 128});
+        auto glass = backend.create_texture(glass_desc,
+            {{0, 0, base.data(), sizeof(base), 16}, {1, 0, stains.data(), sizeof(stains), 8}, {2, 0, base.data(), 4, 4}});
+        check(glass != RHI_INVALID_HANDLE, "create window mip chain");
+        auto gpu_windows = scene.upload_ogf(windows, glass);
+        check(gpu_windows.submeshes.size() == 2 && gpu_windows.submeshes[0].double_sided
+            && !gpu_windows.submeshes[1].double_sided, "only paired window faces use backface culling");
+        vulkan::ogf_instance window;
+        window.model = &gpu_windows;
+        auto diffuse = light;
+        std::fill_n(diffuse.sky_tint, 3, 0.0f);
+        std::fill_n(diffuse.sun_color, 3, 0.0f);
+        std::fill_n(diffuse.ambient_color, 3, 1.0f);
+        for (bool secondary : {false, true})
+        {
+            auto const image = render_fixture(secondary, window, diffuse);
+            read_rgb(image, 215, 128, r, g, b);
+            check(r > 100 && g < 30, "single-sided window keeps its original texture");
+            int const single_layer = b;
+            read_rgb(image, 128, 128, r, g, b);
+            check(g > 80 && std::abs(int(b) - single_layer) <= 2,
+                "magnified dirt uses filtered stains and blends only once");
+        }
+        scene.destroy_ogf(gpu_windows);
+        backend.destroy_texture(glass);
+
         // A TV also has a static DDS with the same name. The .seq must win on
         // both recording paths and must not inherit lighting from its casing.
         auto tv = ogf;

@@ -1,9 +1,6 @@
-#ifdef XRAY_NATIVE_R5
-#include "../xrRender_R5/stdafx.h"
-#else
 #include "stdafx.h"
-#endif
 #include "r5_vulkan_render.h"
+#include "r5_level_materials.h"
 
 #include "../../Include/xrRender/DebugRender.h"
 #include "../../Include/xrRender/DrawUtils.h"
@@ -21,14 +18,6 @@
 #include "../../xrEngine/XR_IOConsole.h"
 #include "../../xrEngine/xr_efflensflare.h"
 #include "../../xrEngine/xr_object.h"
-#ifdef XRAY_NATIVE_R5
-#include "../../xrEngine/Properties.h"
-#include "../xrRender/blenders/BlenderDesc.h"
-#include "../xrRender/blenders/Blender_CLSID.h"
-#else
-#include "../xrRender/Blender_BmmD.h"
-#include "blender_deffer_flat.h"
-#endif
 #include "../xrRender/FBasicVisual.h"
 #include "../../xrEngine/Fmesh.h"
 #include "../xrRender/HOM.h"
@@ -71,100 +60,6 @@ extern ENGINE_API char g_r5_hot_lua[300];
 namespace
 {
 namespace vk = xray::render::vulkan;
-
-#ifdef XRAY_NATIVE_R5
-// Blender entries in shaders.xr begin with the common material properties.
-void skip_blender_properties(IReader& entry)
-{
-    xrP_Integer priority;
-    xrP_BOOL strict_sorting;
-    string64 field;
-    entry.advance(sizeof(CBlender_DESC));
-    xrPREAD_MARKER(entry);
-    xrPREAD_PROP(entry, xrPID_INTEGER, priority);
-    xrPREAD_PROP(entry, xrPID_BOOL, strict_sorting);
-    xrPREAD_MARKER(entry);
-    xrPREAD_PROP(entry, xrPID_TEXTURE, field);
-    xrPREAD_PROP(entry, xrPID_MATRIX, field);
-}
-#endif
-
-void read_terrain_materials(vk::level_data& level)
-{
-    IReader* library = FS.r_open("$game_data$", "shaders.xr");
-    if (!library)
-        return;
-    if (IReader* blenders = library->open_chunk(2))
-    {
-        u32 id = 0;
-        IReader* entry = nullptr;
-        while ((entry = blenders->open_chunk_iterator(id, entry)) != nullptr)
-        {
-            if (entry->length() < sizeof(CBlender_DESC))
-                continue;
-            CBlender_DESC desc;
-            entry->r(&desc, sizeof(desc));
-            if (desc.CLS != B_BmmD && desc.CLS != B_DEFAULT)
-                continue;
-            auto const matches = [&desc](vk::level_shader_entry const& shader)
-            {
-                return _stricmp(shader.shader.c_str(), desc.cName) == 0;
-            };
-            if (std::none_of(level.shaders.begin(), level.shaders.end(), matches))
-                continue;
-
-            if (desc.CLS == B_BmmD)
-            {
-#ifdef XRAY_NATIVE_R5
-                entry->rewind();
-                skip_blender_properties(*entry);
-                string64 detail, transform;
-                string64 layers[4] = {"detail\\detail_grnd_grass", "detail\\detail_grnd_asphalt",
-                    "detail\\detail_grnd_earth", "detail\\detail_grnd_yantar"};
-                auto& reader = *entry;
-                xrPREAD_MARKER(reader);
-                xrPREAD_PROP(reader, xrPID_TEXTURE, detail);
-                xrPREAD_PROP(reader, xrPID_MATRIX, transform);
-                if (desc.version >= 3)
-                    for (auto& layer : layers)
-                        xrPREAD_PROP(reader, xrPID_TEXTURE, layer);
-                for (auto& shader : level.shaders)
-                    if (matches(shader))
-                        shader.terrain_details = {layers[0], layers[1], layers[2], layers[3], detail};
-#else
-                CBlender_BmmD blender;
-                entry->rewind();
-                blender.Load(*entry, desc.version);
-                for (auto& shader : level.shaders)
-                    if (matches(shader))
-                        shader.terrain_details = {blender.oR_Name, blender.oG_Name, blender.oB_Name, blender.oA_Name,
-                            blender.oT2_Name};
-#endif
-            }
-            else if (desc.CLS == B_DEFAULT && desc.version > 0)
-            {
-#ifdef XRAY_NATIVE_R5
-                entry->rewind();
-                skip_blender_properties(*entry);
-                xrP_TOKEN value;
-                auto& reader = *entry;
-                xrPREAD_PROP(reader, xrPID_TOKEN, value);
-                u8 const tess = static_cast<u8>(value.IDselected);
-#else
-                CBlender_deffer_flat blender;
-                entry->rewind();
-                blender.Load(*entry, desc.version);
-                u8 const tess = static_cast<u8>(blender.tessellation_method());
-#endif
-                for (auto& shader : level.shaders)
-                    if (matches(shader))
-                        shader.tessellation_method = tess;
-            }
-        }
-        blenders->close();
-    }
-    FS.r_close(library);
-}
 
 void to_vk_matrix(Fmatrix const& m, float (&out)[16]) noexcept
 {
@@ -910,7 +805,11 @@ public:
         auto parsed = vk::vk_game_scene::read_level(*fs);
         if (g_pGameLevel && g_pGameLevel->name() == "l01_escape")
             vk::correct_cordon_fence_lightmaps(parsed);
-        read_terrain_materials(parsed);
+        if (IReader* library = FS.r_open("$game_data$", "shaders.xr"))
+        {
+            vk::read_terrain_materials(*library, parsed);
+            FS.r_close(library);
+        }
         m_level_lights.clear();
         for (auto const& ll : parsed.lights)
         {
@@ -1047,6 +946,7 @@ public:
         }
         FlushLog();
         m_level_loaded = true;
+        m_first_gameplay_frame = true;
     }
 
     void level_Unload() override
@@ -2287,6 +2187,7 @@ private:
         xray::render::rhi::rhi_texture_handle resolved_tex = RHI_INVALID_HANDLE;
         bool additive = false;
         bool is_distort = false;
+        bool hud = false;
         std::vector<vk::scene_vertex> verts;
     };
 
@@ -2554,14 +2455,16 @@ private:
             bool const is_distort = str_contains_ci(sh_name, "distort") || str_contains_ci(tex_name, "pfx_dist");
             bool const additive = !is_distort && (str_contains_ci(sh_name, "add") || str_contains_ci(sh_name, "light"));
 
+            // A first-person shot and an NPC shot can share the same atlas.
+            bool const hud = pe->GetHudMode() != FALSE;
             auto it = std::find_if(snap.particle_batches.begin(), snap.particle_batches.end(),
                 [&](snap_particle_batch const& b)
                 {
-                    return b.is_distort == is_distort && b.additive == additive && b.tex_name == tex_name;
+                    return b.hud == hud && b.is_distort == is_distort && b.additive == additive && b.tex_name == tex_name;
                 });
             if (it == snap.particle_batches.end())
             {
-                snap.particle_batches.push_back({tex_name, RHI_INVALID_HANDLE, additive, is_distort, {}});
+                snap.particle_batches.push_back({tex_name, RHI_INVALID_HANDLE, additive, is_distort, hud, {}});
                 it = std::prev(snap.particle_batches.end());
             }
             std::vector<vk::scene_vertex>* out_verts = &it->verts;
@@ -2851,6 +2754,10 @@ private:
         m_scene->capture_scene_snapshot(snap.scene, ViewBase, sky0, sky1, snap.camera.position, snap.time_global,
             wind_strength, snap_y, ps_current_detail_density, ps_current_detail_height,
             env0, env1, clouds0, clouds1, occ_visible, snap.grass_vp, static_cast<float>(ps_r__detail_radius), opt_static);
+        // Precache rotates the view. Include the first frame with the restored player camera too.
+        bool const precaching = Device.dwPrecacheFrame != 0;
+        snap.scene.require_world_models = precaching || m_first_gameplay_frame;
+        m_first_gameplay_frame = precaching;
 
         capture_particles_to_snapshot(snap, snap.camera);
         capture_weather_to_snapshot(snap, weather);
@@ -3039,15 +2946,18 @@ private:
         snap.c2.hdr10_gamma = ps_r4_hdr10_gamma;
     }
 
-    u32 render_particle_batches(vk_world_frame_snapshot const& snap, bool use_soft,
-        float const* soft_view, float const* soft_proj, u32 viewport_w, u32 viewport_h)
+    u32 render_particle_batches(vk_world_frame_snapshot const& snap, vk::scene_camera const& hud_camera,
+        bool use_soft, u32 viewport_w, u32 viewport_h)
     {
         if (snap.particle_batches.empty() || !m_scene)
             return 0;
         auto& ctx = vk::vk_render_context::instance();
 
-        if (use_soft && soft_view && soft_proj && m_scene_rt.depth_handle() != RHI_INVALID_HANDLE)
+        if (use_soft && m_scene_rt.depth_handle() != RHI_INVALID_HANDLE)
         {
+            float world_proj[16], hud_proj[16];
+            vk::vk_scene_renderer::apply_camera_projection(snap.camera, world_proj);
+            vk::vk_scene_renderer::apply_camera_projection(hud_camera, hud_proj);
             constexpr size_t k_max_quads_per_draw = 16000;
             std::vector<vk::vk_soft_particle_vertex> soft_verts;
             std::vector<u16> soft_indices;
@@ -3088,7 +2998,7 @@ private:
                         soft_indices.push_back(static_cast<u16>(v0 + 2));
                         soft_indices.push_back(static_cast<u16>(v0 + 3));
                     }
-                    ctx.soft_particles.draw(soft_verts, soft_indices, soft_view, soft_proj,
+                    ctx.soft_particles.draw(soft_verts, soft_indices, snap.grass_view, b.hud ? hud_proj : world_proj,
                         b.resolved_tex, m_scene_rt.depth_handle(), sp, viewport_w, viewport_h);
                 }
             }
@@ -3098,7 +3008,7 @@ private:
             for (auto const& b : snap.particle_batches)
             {
                 if (!b.is_distort && !b.verts.empty() && b.resolved_tex != RHI_INVALID_HANDLE)
-                    ctx.effects.draw_3d_quads(snap.camera, b.verts.data(), b.verts.size(), b.resolved_tex, b.additive);
+                    ctx.effects.draw_3d_quads(b.hud ? hud_camera : snap.camera, b.verts.data(), b.verts.size(), b.resolved_tex, b.additive);
             }
         }
         return snap.total_particles;
@@ -3355,9 +3265,10 @@ private:
         if (!merged_world_pass)
             m_scene_rt.begin_pass_preserve();
         m_scene->render_world_extras(snap.camera, snap.world_lighting);
+        auto const hud_particle_cam = vk::hud_particle_camera(snap.camera, snap.proj_hud);
         u32 particle_draws = 0;
         if (!snap.use_soft_particles && has_normal_particles)
-            particle_draws = render_particle_batches(snap, false, nullptr, nullptr, 0, 0);
+            particle_draws = render_particle_batches(snap, hud_particle_cam, false, w, h);
         if (snap.weather_valid)
         {
             if (snap.render_rain)
@@ -3375,11 +3286,7 @@ private:
             if (draw_soft_water)
                 m_scene->render_soft_water(snap.camera, snap.world_lighting, m_scene_rt.depth_handle(), snap.time_global, w, h);
             if (draw_soft_particles)
-            {
-                float soft_proj[16]{};
-                vk::vk_scene_renderer::apply_camera_projection(snap.camera, soft_proj);
-                particle_draws = render_particle_batches(snap, true, snap.grass_view, soft_proj, w, h);
-            }
+                particle_draws = render_particle_batches(snap, hud_particle_cam, true, w, h);
             m_scene_rt.end_pass_for_sampling();
         }
 
@@ -3395,7 +3302,7 @@ private:
                 for (auto const& db : snap.particle_batches)
                 {
                     if (db.is_distort && !db.verts.empty() && db.resolved_tex != RHI_INVALID_HANDLE)
-                        ctx.effects.draw_3d_quads_ex(snap.camera, db.verts.data(), db.verts.size(), db.resolved_tex, vk::vk_fx_blend_mode::distort);
+                        ctx.effects.draw_3d_quads_ex(db.hud ? hud_particle_cam : snap.camera, db.verts.data(), db.verts.size(), db.resolved_tex, vk::vk_fx_blend_mode::distort);
                 }
                 m_distort_rt.end_pass_for_sampling();
                 distort_tex = m_distort_rt.color_handle();
@@ -4228,6 +4135,7 @@ private:
     float m_tm_scale = 1.0f;
     bool m_tm_initialized = false;
     bool m_level_loaded = false;
+    bool m_first_gameplay_frame = true;
     bool m_inc3_logged = false;
     bool m_hud_mode = false;
     bool m_ui3d_mode = false;
@@ -4260,7 +4168,7 @@ void xrRender_R5_Connect()
     Msg("* Renderer R5 initialized: Vulkan");
 }
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(XRAY_NATIVE_R5)
 BOOL DllMainXrRenderR5(HANDLE, DWORD reason, LPVOID)
 {
     if (reason == DLL_PROCESS_ATTACH)

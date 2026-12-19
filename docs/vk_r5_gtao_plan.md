@@ -36,7 +36,7 @@
 - `src/Layers/xrRender_VK/postprocess/vk_postprocess_stack.cpp`:
   - 5-tap сепарабельний (H + V) bilateral-фільтр для half-res `m_ao_rt`, який використовує просторовий Гаус та лінійну глибину з `g_depth` (через `nearest_clamp_sampler`) для зупинки розмиття на межах геометрії.
   - Зберігає канал `alpha` (`wetness`) без змін.
-- `src/Layers/xrRenderPC_R4/r5_vulkan_render.cpp`:
+- `src/Layers/xrRender_R5/r5_vulkan_render.cpp`:
   - Додати проміжний піврозмірний таргет `m_ao_blur_rt` (`r8g8b8a8_unorm`) з очищенням у `destroy()`.
   - Підняти clamp `sss.ssao_mode` до `1..4`, передати `frame_index = use_taa ? Device.dwFrame : 0u`, налаштувати фізичну силу GTAO (`0.68f`).
   - Після `render_ssao` виконувати H+V `render_ao_bilateral_blur` для GTAO (або при увімкненому `r2_ssao_blur`).

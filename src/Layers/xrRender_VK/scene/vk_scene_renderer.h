@@ -293,6 +293,7 @@ struct gpu_ogf_submesh
     scene_material_pass pass = scene_material_pass::opaque;
     bool double_sided = false;
     bool light_plane = false;
+    bool window_dirt = false;
 
     managed_texture const& diffuse_at(u32 time_ms) const noexcept
     {
@@ -301,6 +302,8 @@ struct gpu_ogf_submesh
 
     float material_mode() const noexcept
     {
+        if (window_dirt)
+            return 0.0f;
         return light_plane ? 3.0f : (screen_sequence || pass == scene_material_pass::additive ? 2.0f : 1.0f);
     }
 };

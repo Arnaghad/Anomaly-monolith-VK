@@ -585,8 +585,42 @@ namespace crash_saving {
     extern void _save_impl();
 }
 
+// An autosave can capture a short fall. On fast machines the fixed precache
+// frame count may expire before the character has reached the floor.
+static bool awaiting_autosave_landing(const IGame_Persistent::params& game, u32 start)
+{
+	if (game.m_e_game_type != eGameIDSingle || !g_pGameLevel || !g_pGameLevel->bReady ||
+		!g_actor || !g_actor->g_Alive() || g_actor->Holder() || (g_actor->MovingState() & ACTOR_DEFS::mcClimb) ||
+		Device.Paused() || Device.dwTimeContinual - start >= 2000 || stricmp(game.m_new_or_load, "load") != 0)
+		return false;
+
+	constexpr char suffix[] = " - autosave";
+	constexpr size_t suffix_len = sizeof(suffix) - 1;
+	const size_t len = xr_strlen(game.m_game_or_spawn);
+	if (len <= suffix_len || stricmp(game.m_game_or_spawn + len - suffix_len, suffix) != 0)
+		return false;
+
+	// Leave long falls to the player. Include dynamic supports and tolerate
+	// the normal clearance of the character shape on steps and slopes.
+	constexpr float lift = 0.1f;
+	Fvector origin = g_actor->Position();
+	origin.y += lift;
+	collide::rq_result hit;
+	return Level().ObjectSpace.RayPick(origin, Fvector().set(0, -1, 0), lift + 1.5f,
+		collide::rqtBoth, hit, g_actor) &&
+		(hit.range > lift + 0.1f || (g_actor->MovingState() & ACTOR_DEFS::mcFall));
+}
+
 void CGamePersistent::game_loaded()
 {
+	// End() consumes one precache frame. Keep physics ticking before the
+	// key prompt and its Lua callbacks, which must only run once.
+	if (Device.dwPrecacheFrame == 3 && awaiting_autosave_landing(m_game_params, m_spawn_settle_start))
+	{
+		++Device.dwPrecacheFrame;
+		return;
+	}
+
 	if (Device.dwPrecacheFrame <= 2)
 	{
 		if (g_pGameLevel &&
@@ -704,6 +738,7 @@ void CGamePersistent::OnFrame()
 {
 	if (Device.dwPrecacheFrame == 5 && m_intro_event.empty())
 	{
+		m_spawn_settle_start = Device.dwTimeContinual;
 		m_intro_event.bind(this, &CGamePersistent::game_loaded);
 	}
 

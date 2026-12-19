@@ -32,6 +32,7 @@ class CGamePersistent :
 	Fvector m_dof [4]; // 0-dest 1-current 2-from 3-original
 
 	fastdelegate::FastDelegate0<> m_intro_event;
+	u32 m_spawn_settle_start = 0;
 
 	void xr_stdcall start_logo_intro();
 	void xr_stdcall update_logo_intro();

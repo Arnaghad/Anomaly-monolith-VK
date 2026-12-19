@@ -252,6 +252,43 @@ int main()
     read_rgb(frame, 128, 64, r, g, b);
     check(r > 180 && g > 180 && b < 60, "additive particle rendered yellow");
 
+    // A first-person casing shares its emitter position with the weapon,
+    // even when an NPC uses the same sprite with a much wider world FOV.
+    {
+        auto world = cam;
+        world.position[2] = 0.f;
+        world.target[2] = 1.f;
+        world.aspect = 16.f / 9.f;
+        world.fov_y_rad = 1.74532925f; // 100 degrees
+        float weapon_proj[16];
+        vulkan::vk_scene_renderer::set_perspective_lh_vk(weapon_proj, 0.6518805f, world.aspect, 0.01f, 50.f);
+        auto const hud = vulkan::hud_particle_camera(world, weapon_proj);
+        vulkan::vk_particle_system shell;
+        pt.position[0] = 0.12f;
+        pt.position[1] = -0.06f;
+        pt.position[2] = 0.5f;
+        pt.size = 0.035f;
+        shell.spawn(pt);
+        check(backend.begin_frame(), "begin HUD particle frame");
+        shell.render(fx, world);
+        shell.render(fx, hud);
+        check(backend.end_frame() && backend.present(), "present HUD particle frame");
+        auto const shot = backend.capture_frame();
+        read_rgb(shot, 142, 141, r, g, b);
+        check(r > 180 && g > 180 && b < 60, "world casing keeps scene projection");
+        read_rgb(shot, 179, 173, r, g, b);
+        check(r > 180 && g > 180 && b < 60, "first-person casing projects at the HUD ejection port");
+
+        world.jitter_x = 0.002f;
+        world.jitter_y = -0.003f;
+        float scene_proj[16], shell_proj[16];
+        vulkan::vk_scene_renderer::apply_camera_projection(world, scene_proj);
+        vulkan::vk_scene_renderer::apply_camera_projection(vulkan::hud_particle_camera(world, weapon_proj), shell_proj);
+        for (int i = 0; i < 16; ++i)
+            check(std::abs(shell_proj[i] - ((i == 0 || i == 5) ? weapon_proj[i] : scene_proj[i])) < 1e-5f,
+                "HUD particles preserve scene depth and TAA jitter for soft blending");
+    }
+
     // A blade crosses a thin roof at y=0. Only its underground pixels
     // inside the footprint should disappear, even with a camera outside.
     auto render_roots = [&]()

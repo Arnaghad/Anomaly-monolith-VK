@@ -8,6 +8,13 @@
 #include "../../xrEngine/vis_common.h"
 #include "../../xrParticles/psystem.h"
 #include "../xrRender/xrRender_console.h"
+#ifdef USE_DX11
+// The combined Windows executable shares the visual and particle layouts with DX11.
+#include <d3d11.h>
+#include <d3dcompiler.h>
+#include "../xrRender/xrD3DDefs.h"
+#include "../xrRender/Shader.h"
+#endif
 #include "../xrRender/FBasicVisual.h"
 
 // The shared renderer sources use these values to select asset layouts and

@@ -4,7 +4,7 @@
 
 #include "stdafx.h"
 #if defined(XRAY_ENABLE_R5_BRIDGE) || defined(XRAY_NATIVE_R5)
-#include "../Layers/xrRenderPC_R4/r5_vulkan_render.h"
+#include "../Layers/xrRender_R5/r5_vulkan_render.h"
 #endif
 #include "EngineAPI.h"
 #include "../xrCDB/xrXRC.h"

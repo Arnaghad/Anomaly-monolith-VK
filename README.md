@@ -39,7 +39,8 @@
 | `src/xrCore/pal/` | Cross-platform PAL (Linux/Windows clock, sync, mmap, case-insensitive paths, diagnostics) |
 | `src/xrEngine/` | Engine loop, SDL3 window/input backend, renderer selection, console & profiling |
 | `src/Layers/xrRender_VK/` | Standalone Vulkan 1.4 RHI, scene/OGF/level renderer, shadows, materials, effects, post-process, UI |
-| `src/Layers/xrRenderPC_R4/` | DX11 (R4) renderer and `r5_vulkan_render.cpp` (`IRender_interface` bridge for `-r5`) |
+| `src/Layers/xrRender_R5/` | Vulkan integration (`IRender_interface` for `-r5`), native Linux renderer and Windows bridge |
+| `src/Layers/xrRenderPC_R4/` | Direct3D 11 renderer for `-r4` |
 | `src/Layers/xrRenderPC_R1..R3/` | Legacy DX8/DX9/DX10 renderers ported to CMake/MinGW |
 | `src/xrPhysics/bullet/` | Bullet3 physics world, material matrix, and BVH integration |
 | `src/launcher/` | Native Windows (`AnomalyLauncher.exe`) and Linux (`AnomalyVK`) launchers |
@@ -63,6 +64,7 @@
 | `linux-x64-release` | Linux x64 | Full native engine (`xrEngine`, `AnomalyVK`) with Vulkan 1.4 (`-r5`) and LTO |
 | `linux-x64-pal-release` / `linux-x64-pal-debug` | Linux x64 | PAL, Vulkan RHI, Bullet3, and LuaJIT contract test suite |
 | `windows-x64-cross-release` | Windows x64 | Cross-compiled R4 (DX11) + R5 (Vulkan) `xrEngine.exe` (`x86-64-v3`, LTO) |
+| `windows-x64-cross-r5-release` | Windows x64 | Standalone Vulkan R5 `xrEngine.exe` |
 | `windows-x64-cross-legacy-release` | Windows x64 | Full R1–R5 `x86-64-v3` + Vulkan + `AnomalyLauncher.exe` |
 | `windows-x64-cross-legacy-baseline` | Windows x64 | Baseline x64 R1–R4 (no AVX2/V3, no Vulkan) |
 | `windows-x64-release` / `windows-x64-debug` | Windows x64 | Native Windows MinGW-w64 GCC + Ninja builds |

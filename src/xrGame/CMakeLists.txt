@@ -1270,7 +1270,7 @@ endif()
 target_compile_definitions(xrGame PRIVATE
     XRGAME_EXPORTS
     dSINGLE
-    $<$<NOT:$<BOOL:${WIN32}>>:XRAY_NATIVE_R5>
+    $<$<OR:$<NOT:$<BOOL:${WIN32}>>,$<BOOL:${XRAY_BUILD_WINDOWS_R5_ONLY}>>:XRAY_NATIVE_R5>
 )
 
 target_link_libraries(xrGame PUBLIC

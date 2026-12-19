@@ -161,7 +161,7 @@ target_compile_definitions(xrEngine_lib
     PRIVATE
         ENGINE_BUILD
         $<$<BOOL:${WIN32}>:AL_LIBTYPE_STATIC>
-        $<$<NOT:$<BOOL:${WIN32}>>:XRAY_NATIVE_R5>
+        $<$<OR:$<NOT:$<BOOL:${WIN32}>>,$<BOOL:${XRAY_BUILD_WINDOWS_R5_ONLY}>>:XRAY_NATIVE_R5>
         $<$<NOT:$<BOOL:${WIN32}>>:XRAY_ENABLE_R5_BRIDGE>
     PUBLIC
         $<$<BOOL:${XRAY_USE_SDL3}>:XRAY_USE_SDL3>
@@ -192,7 +192,7 @@ target_link_libraries(xrEngine_lib PUBLIC
 if(WIN32)
     target_link_libraries(xrEngine_lib PUBLIC
         OpenAL-new
-        NVTT
+        $<$<NOT:$<BOOL:${XRAY_BUILD_WINDOWS_R5_ONLY}>>:NVTT>
         ReShadeCompat
         vfw32
         winmm

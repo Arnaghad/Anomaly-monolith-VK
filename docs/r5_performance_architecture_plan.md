@@ -344,9 +344,9 @@
 - **Де:**
   - `src/Layers/xrRender_VK/scene/vk_gpu_skinning.cpp:224–260` (копіювання 8.2 KB `bones[128]` UBO на кожен підмеш + 4 окремі compute→vertex бар'єри у `vk_game_scene.cpp`)
   - `src/Layers/xrRender_VK/vulkan/vulkan_resource_operations.cpp:259–277` (копіювання кожного index buffer в RAM і CPU-скан усіх u16 та u32 індексів навіть у Release)
-  - `src/Layers/xrRenderPC_R4/r5_vulkan_render.cpp:1510–1570` (**три окремі render pass-и** на 8× MSAA `m_scene_rt` з проміжними 8× MSAA resolve + load/store на 2560×1440!)
+  - `src/Layers/xrRender_R5/r5_vulkan_render.cpp` (**три окремі render pass-и** на 8× MSAA `m_scene_rt` з проміжними 8× MSAA resolve + load/store на 2560×1440!)
   - `src/Layers/xrRender_VK/scene/vk_scene_renderer.cpp:620–1050` (Forward-рендеринг без Z-Prepass, із перебором динамічних джерел світла, 4-tap PCF на каскади та 5-шаровим блендингом терейну поверх overdraw)
-  - `src/Layers/xrRenderPC_R4/r5_vulkan_render.cpp:2413`, `2626` (CPU-генерація вершин частинок і погоди на головному потоці щокадру)
+  - `src/Layers/xrRender_R5/r5_vulkan_render.cpp` (CPU-генерація вершин частинок і погоди на головному потоці щокадру)
 
 ---
 
@@ -365,7 +365,7 @@
 
 #### C2. Синхронний `HOM` на головному потоці та вимкнений TBB під MinGW
 - **Де:**
-  - `src/Layers/xrRenderPC_R4/r5_vulkan_render.cpp:1173` (`m_hom.Render(ViewBase)` викликається синхронно в `Calculate()`)
+  - `src/Layers/xrRender_R5/r5_vulkan_render.cpp` (`m_hom.Render(ViewBase)` викликається синхронно в `Calculate()`)
   - `src/Layers/xrRender/HOM.cpp:12–34` (`#ifdef _MSC_VER` для `tbb::parallel_for`; `CHOM::MT_RENDER()` не використовується у `-r5`)
 - **Суть проблеми:**
   - Програмна растеризація occlusion-геометрії (`level.hom`) і сортування трикутників виконуються синхронно в одному потоці щокадру, затримуючи початок culling і рендеру.
@@ -526,7 +526,7 @@
    - Додати бюджет часу для `CSheduler::ProcessStep()` (щоб важкі AI/Lua кроки не перевищували ліміт кадру 1.5–2.0 ms).
 
 5. **Конвеєризація Simulation (Frame N+1) || Render Recording & Submit (Frame N) — "Render Thread":**
-   - **Файли:** `src/xrEngine/device.cpp` (`on_idle`, `mt_Thread`), `src/Layers/xrRenderPC_R4/r5_vulkan_render.cpp`, `src/Layers/xrRender_VK/factories/vk_game_scene.cpp`.
+   - **Файли:** `src/xrEngine/device.cpp` (`on_idle`, `mt_Thread`), `src/Layers/xrRender_R5/r5_vulkan_render.cpp`, `src/Layers/xrRender_VK/factories/vk_game_scene.cpp`.
    - Сформувати подвійно-буферизований **`vk_frame_snapshot`** у кінці `Calculate()`: камера, frustum, список трансформів і кісток видимих OGF, джерела світла, параметри погоди, список частинок, 2D UI draw-list.
    - **Main Thread** формує `snapshot[N]` (≤ 1 ms) і **одразу переходить до `FrameMove()` для кадру `N+1`**, тоді як **Dedicated Render Thread + Worker Pool** паралельно готує й записує всі Vulkan-команди кадру `N` і робить `vkQueueSubmit2` + `vkQueuePresentKHR`.
    - Це підніме утилізацію CPU з 11% до ~30–50% по ядрах, усуне послідовне складання `CPU_Game + CPU_Render` і дасть **+40–70% до CPU-стелі FPS**.

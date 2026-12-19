@@ -1,28 +1,24 @@
+if(WIN32 AND NOT XRAY_BUILD_WINDOWS_R5_ONLY)
+    # The host provides the shared model pool, particles, HOM and render console.
+    add_library(xrRender_R5_bridge STATIC r5_vulkan_render.cpp r5_level_materials.cpp)
+    target_compile_features(xrRender_R5_bridge PRIVATE cxx_std_23)
+    target_compile_definitions(xrRender_R5_bridge PRIVATE USE_DX11)
+    target_include_directories(xrRender_R5_bridge PRIVATE
+        "${MONOLITH_SRC_ROOT}/Include"
+        "${MONOLITH_SRC_ROOT}/Layers/xrRender"
+        "${MONOLITH_SDK_ROOT}/include"
+    )
+    target_include_directories(xrRender_R5_bridge SYSTEM AFTER PRIVATE "${MONOLITH_SDK_ROOT}/include/dxsdk")
+    target_link_libraries(xrRender_R5_bridge PRIVATE xrRender_VK_factories xrCDB xrParticles xrAPI)
+    return()
+endif()
+
+include(../xrRender/engine_visual_sources.cmake)
+
 add_library(xrRender_R5 STATIC
-    ../xrRenderPC_R4/r5_vulkan_render.cpp
-    ../xrRender/Animation.cpp
-    ../xrRender/FBasicVisual.cpp
-    ../xrRender/FHierrarhyVisual.cpp
-    ../xrRender/FLOD.cpp
-    ../xrRender/FProgressive.cpp
-    ../xrRender/FSkinned.cpp
-    ../xrRender/FTreeVisual.cpp
-    ../xrRender/FVisual.cpp
-    ../xrRender/HOM.cpp
-    ../xrRender/iParticleCustom.cpp
-    ../xrRender/ModelPool.cpp
-    ../xrRender/occRasterizer.cpp
-    ../xrRender/occRasterizer_core.cpp
-    ../xrRender/ParticleEffect.cpp
-    ../xrRender/ParticleEffectActions.cpp
-    ../xrRender/ParticleEffectDef.cpp
-    ../xrRender/ParticleGroup.cpp
-    ../xrRender/PSLibrary.cpp
-    ../xrRender/SkeletonAnimated.cpp
-    ../xrRender/SkeletonCustom.cpp
-    ../xrRender/SkeletonRigid.cpp
-    ../xrRender/SkeletonX.cpp
-    ../xrRender/xrRender_console.cpp
+    r5_vulkan_render.cpp
+    r5_level_materials.cpp
+    ${XR_RENDER_ENGINE_VISUAL_SOURCES}
 )
 
 target_compile_features(xrRender_R5 PRIVATE cxx_std_23)
@@ -38,9 +34,12 @@ target_precompile_headers(xrRender_R5 PRIVATE stdafx.h)
 target_link_libraries(xrRender_R5 PUBLIC xrRender_VK_factories xrCDB xrParticles xrAPI xrCPU_Pipe)
 
 if(XRAY_ENABLE_TESTS)
-    # L4 supplies the engine host. The contract test hosts the renderer with
-    # the real portable engine components and a small set of test globals.
-    add_executable(h0_render_r5_linux_smoke
+    if(WIN32)
+        set(_r5_smoke h0_render_r5_windows_smoke)
+    else()
+        set(_r5_smoke h0_render_r5_linux_smoke)
+    endif()
+    add_executable(${_r5_smoke}
         "${CMAKE_SOURCE_DIR}/tests/h0_render_r5_linux_smoke.cpp"
         "${CMAKE_SOURCE_DIR}/tests/h0_render_r5_linux_host.cpp"
         "${MONOLITH_SRC_ROOT}/xrEngine/bone.cpp"
@@ -55,9 +54,13 @@ if(XRAY_ENABLE_TESTS)
         "${MONOLITH_SRC_ROOT}/xrEngine/xrTheora_Stream.cpp"
         "${MONOLITH_SRC_ROOT}/xrEngine/xrTheora_Surface.cpp"
     )
-    target_compile_definitions(h0_render_r5_linux_smoke PRIVATE "TEST_WORK_DIR=\"${CMAKE_BINARY_DIR}/test_work\"")
-    target_include_directories(h0_render_r5_linux_smoke PRIVATE "${MONOLITH_SDK_ROOT}/include")
-    target_link_libraries(h0_render_r5_linux_smoke PRIVATE xrRender_R5 xrSound theora)
-    add_test(NAME h0_render_r5_linux_smoke COMMAND h0_render_r5_linux_smoke)
-    set_tests_properties(h0_render_r5_linux_smoke PROPERTIES ENVIRONMENT "XRAY_NO_DIALOGS=1" TIMEOUT 60)
+    set(_r5_test_work_dir "${CMAKE_BINARY_DIR}/test_work")
+    if(CMAKE_CROSSCOMPILING AND WIN32)
+        set(_r5_test_work_dir "Z:${_r5_test_work_dir}")
+    endif()
+    target_compile_definitions(${_r5_smoke} PRIVATE "TEST_WORK_DIR=\"${_r5_test_work_dir}\"")
+    target_include_directories(${_r5_smoke} PRIVATE "${MONOLITH_SDK_ROOT}/include")
+    target_link_libraries(${_r5_smoke} PRIVATE xrRender_R5 xrSound theora)
+    add_test(NAME ${_r5_smoke} COMMAND ${_r5_smoke})
+    set_tests_properties(${_r5_smoke} PROPERTIES ENVIRONMENT "XRAY_NO_DIALOGS=1" TIMEOUT 60)
 endif()

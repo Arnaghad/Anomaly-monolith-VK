@@ -1234,15 +1234,40 @@ float sample_sun_shadow(float3 world_pos, float3 n, float3 l, out float out_casc
 }
 #endif
 
+float4 sample_ogf_base(Texture2D<float4> tex, float2 uv)
+{
+    float4 base = tex.Sample(g_sampler, uv);
+#if !ENABLE_ALPHA_TEST
+    // A Dead City pane spans only ~72 texels across glas_g-01. When
+    // magnified, retain the broad stains and recover fine grain from the
+    // same texture, without repeating its dark frame or changing the view.
+    if (parameters.w < 0.5f)
+    {
+        float lod = tex.CalculateLevelOfDetailUnclamped(g_sampler, uv);
+        float close_up = 1.0f - smoothstep(-2.5f, -0.5f, lod);
+        float4 stains = tex.SampleLevel(g_sampler, uv, 1.0f);
+        // Stagger the streaks between rows and fade out the frame at tile edges.
+        float2 detail_uv = frac(uv * 4.0f);
+        detail_uv.x = frac(detail_uv.x + floor(uv.y * 4.0f) * 0.37f);
+        float2 edge = min(detail_uv, 1.0f - detail_uv);
+        float weight = smoothstep(0.04f, 0.14f, min(edge.x, edge.y));
+        float4 grain = tex.SampleLevel(g_sampler, detail_uv, clamp(lod + 2.0f, 0.0f, 2.0f))
+                     - tex.SampleLevel(g_sampler, detail_uv, 2.0f);
+        base = lerp(base, saturate(stains + 0.6f * weight * grain), close_up);
+    }
+#endif
+    return base;
+}
+
 #if !ENABLE_ALPHA_TEST
 [earlydepthstencil]
 #endif
 float4 main(PSIn input) : SV_Target0
 {
 #if USE_BINDLESS_2D
-    float4 albedo = g_textures[NonUniformResourceIndex(g_tex_pc.slots.x)].Sample(g_sampler, input.uv) * tint * input.color;
+    float4 albedo = sample_ogf_base(g_textures[NonUniformResourceIndex(g_tex_pc.slots.x)], input.uv) * tint * input.color;
 #else
-    float4 albedo = g_albedo.Sample(g_sampler, input.uv) * tint * input.color;
+    float4 albedo = sample_ogf_base(g_albedo, input.uv) * tint * input.color;
 #endif
 #if ENABLE_ALPHA_TEST
     if (parameters.y > 0.0f && albedo.a < parameters.y)
@@ -1843,6 +1868,27 @@ u8 classify_decal_bias_mode(std::string const& sh, std::string const& tx, bool i
         || contains_any(tx, {"decal", "decail"}))
         return 1;
     return 0;
+}
+
+// Breakable OGFs export each shard as adjacent ABC / ACB triangles
+// with distinct vertices for opposite normals. Some windows have only
+// one face, so the shader name alone cannot determine the cull mode.
+bool has_paired_window_faces(ogf_submesh const& mesh, std::vector<u16> const& indices)
+{
+    if (indices.size() % 6 != 0)
+        return false;
+    auto same_position = [&](u16 a, u16 b)
+    {
+        return a < mesh.vertices.size() && b < mesh.vertices.size()
+            && std::equal(mesh.vertices[a].pos, mesh.vertices[a].pos + 3, mesh.vertices[b].pos);
+    };
+    for (size_t i = 0; i < indices.size(); i += 6)
+    {
+        if (!same_position(indices[i], indices[i + 3]) || !same_position(indices[i + 1], indices[i + 5])
+            || !same_position(indices[i + 2], indices[i + 4]))
+            return false;
+    }
+    return true;
 }
 
 scene_material_pass classify_material(std::string const& shader_in, std::string const& texture_in,
@@ -3510,13 +3556,16 @@ gpu_ogf_model vk_scene_renderer::upload_ogf(ogf_model const& model, rhi::rhi_tex
         gpu_ogf_submesh gs;
         gs.pass = pass;
         // Lamp shafts already include the reverse triangles in the OGF.
-        gs.light_plane = pass == scene_material_pass::additive && norm_lower(sm.shader) == "models/lightplanes";
-        gs.double_sided = ds && !gs.light_plane;
+        auto const shader = norm_lower(sm.shader);
+        gs.light_plane = pass == scene_material_pass::additive && shader == "models/lightplanes";
+        bool const window = shader == "models/window";
+        gs.window_dirt = window && norm_lower(sm.texture) == "glas/glas_g-01";
+        gs.double_sided = ds && !gs.light_plane && !(window && has_paired_window_faces(sm, indices));
         gs.lod = vk_runtime_lod::build_from_ogf_swi(sm);
         gs.vertex_count = static_cast<u32>(sm.vertices.size());
         // R4 models/selflightl writes an opaque base and adds emissive lighting.
         // Resolve its .seq once at upload, even when a same-name DDS was preloaded.
-        if (diffuse_override == RHI_INVALID_HANDLE && m_load_sequence && norm_lower(sm.shader) == "models/selflightl")
+        if (diffuse_override == RHI_INVALID_HANDLE && m_load_sequence && shader == "models/selflightl")
         {
             gs.screen_sequence = m_load_sequence(sm.texture);
             if (gs.screen_sequence)
@@ -6169,7 +6218,7 @@ void vk_scene_renderer::build_frame_buckets(
             float const dz = inst.world[11] - cam_pos[2];
             u8 const inst_depth_band = quantize_depth_band(dx * dx + dy * dy + dz * dz);
             // A lamp can have both a self-lit bulb and light planes in the additive pass.
-            void const* inst_pass_ubo[6] = {}; // opaque, alpha_test, transparent, additive, light planes, screen
+            void const* inst_pass_ubo[7] = {}; // opaque, alpha_test, transparent, additive, light planes, screen, window dirt
             for (size_t i = 0; i < inst.model->submeshes.size(); ++i)
             {
                 auto const draw = select_ogf_draw(inst, i, fc.view, fc.projection);
@@ -6179,7 +6228,7 @@ void vk_scene_renderer::build_frame_buckets(
                 if (sm.pass == scene_material_pass::skip || sm.pass == scene_material_pass::sun_shadow_only)
                     continue;
                 bool const blend = (sm.pass == scene_material_pass::transparent || sm.pass == scene_material_pass::additive);
-                u32 const pslot = sm.screen_sequence ? 5u : (sm.pass == scene_material_pass::opaque) ? 0u
+                u32 const pslot = sm.window_dirt ? 6u : sm.screen_sequence ? 5u : (sm.pass == scene_material_pass::opaque) ? 0u
                     : (sm.pass == scene_material_pass::alpha_test) ? 1u
                     : (sm.pass == scene_material_pass::transparent) ? 2u : (sm.light_plane ? 4u : 3u);
                 void const* ogf_set2_ptr = inst_pass_ubo[pslot];

@@ -1,4 +1,7 @@
+include(../xrRender/engine_visual_sources.cmake)
+
 add_library(xrRender_R4 STATIC
+    ${XR_RENDER_ENGINE_VISUAL_SOURCES}
     ../xrRenderDX10/3DFluid/dx103DFluidBlenders.cpp
     ../xrRenderDX10/3DFluid/dx103DFluidData.cpp
     ../xrRenderDX10/3DFluid/dx103DFluidEmitters.cpp
@@ -28,7 +31,6 @@ add_library(xrRender_R4 STATIC
     ../xrRenderDX10/StateManager/dx10State.cpp
     ../xrRenderDX10/StateManager/dx10StateCache.cpp
     ../xrRenderDX10/StateManager/dx10StateManager.cpp
-    ../xrRender/Animation.cpp
     ../xrRender/blenders/Blender.cpp
     ../xrRender/blenders/Blender_Palette.cpp
     ../xrRender/blenders/Blender_Recorder.cpp
@@ -65,7 +67,6 @@ add_library(xrRender_R4 STATIC
     ../xrRender/dxImGuiRender.cpp
     ../xrRender/dxLensFlareRender.cpp
     ../xrRender/dxObjectSpaceRender.cpp
-    ../xrRender/iParticleCustom.cpp
     ../xrRender/dxRainRender.cpp
     ../xrRender/dxRenderDeviceRender.cpp
     ../xrRender/dxRenderFactory.cpp
@@ -78,30 +79,14 @@ add_library(xrRender_R4 STATIC
     ../xrRender/dxUIShader.cpp
     ../xrRender/dxWallMarkArray.cpp
     ../xrRender/ETextureParams.cpp
-    ../xrRender/FBasicVisual.cpp
-    ../xrRender/FHierrarhyVisual.cpp
-    ../xrRender/FLOD.cpp
-    ../xrRender/FProgressive.cpp
-    ../xrRender/FSkinned.cpp
-    ../xrRender/FTreeVisual.cpp
-    ../xrRender/FVisual.cpp
     ../xrRender/gifPlayer.cpp
-    ../xrRender/HOM.cpp
     ../xrRender/HWCaps.cpp
     ../xrRender/light.cpp
     ../xrRender/LightTrack.cpp
     ../xrRender/Light_DB.cpp
     ../xrRender/Light_Package.cpp
-    ../xrRender/ModelPool.cpp
     ../xrRender/NvTriStrip.cpp
     ../xrRender/NvTriStripObjects.cpp
-    ../xrRender/occRasterizer.cpp
-    ../xrRender/occRasterizer_core.cpp
-    ../xrRender/ParticleEffect.cpp
-    ../xrRender/ParticleEffectActions.cpp
-    ../xrRender/ParticleEffectDef.cpp
-    ../xrRender/ParticleGroup.cpp
-    ../xrRender/PSLibrary.cpp
     ../xrRender/rendertarget_phase_blur.cpp
     ../xrRender/rendertarget_phase_dof.cpp
     ../xrRender/rendertarget_phase_lut.cpp
@@ -134,10 +119,6 @@ add_library(xrRender_R4 STATIC
     ../xrRender/SH_Atomic.cpp
     ../xrRender/SH_Constant.cpp
     ../xrRender/SH_Matrix.cpp
-    ../xrRender/SkeletonAnimated.cpp
-    ../xrRender/SkeletonCustom.cpp
-    ../xrRender/SkeletonRigid.cpp
-    ../xrRender/SkeletonX.cpp
     ../xrRender/stats_manager.cpp
     ../xrRender/TextureDescrManager.cpp
     ../xrRender/tga.cpp
@@ -146,7 +127,6 @@ add_library(xrRender_R4 STATIC
     ../xrRender/Utils/dxHashHelper.cpp
     ../xrRender/VertexCache.cpp
     ../xrRender/WallmarksEngine.cpp
-    ../xrRender/xrRender_console.cpp
     ../xrRender/xrStripify.cpp
     ../xrRender/xr_effgamma.cpp
     blender_bloom_build.cpp

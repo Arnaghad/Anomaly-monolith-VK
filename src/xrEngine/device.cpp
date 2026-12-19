@@ -658,7 +658,7 @@ void CRenderDevice::on_idle()
 
 	//RCache.set_xform_view ( mView );
 	//RCache.set_xform_project ( mProject );
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(XRAY_NATIVE_R5)
 	D3DXMatrixInverse((D3DXMATRIX*)&mInvFullTransform, 0, (D3DXMATRIX*)&mFullTransform);
 #else
 	{

@@ -13,7 +13,7 @@ if(NOT Vulkan_FOUND)
 endif()
 
 set(vulkan_link_library Vulkan::Vulkan)
-if(MINGW AND NOT XRAY_BUILD_PAL_TESTS_ONLY)
+if(MINGW AND NOT XRAY_BUILD_PAL_TESTS_ONLY AND NOT XRAY_BUILD_WINDOWS_R5_ONLY)
     # Keep Vulkan optional when xrEngine starts in R4 mode.
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${Vulkan_LIBRARY}")
     execute_process(COMMAND "${CMAKE_NM}" --defined-only --format=posix "${Vulkan_LIBRARY}"
@@ -36,7 +36,7 @@ if(MINGW AND NOT XRAY_BUILD_PAL_TESTS_ONLY)
     target_include_directories(xr_vulkan_delay SYSTEM INTERFACE
         "$<TARGET_PROPERTY:Vulkan::Vulkan,INTERFACE_INCLUDE_DIRECTORIES>")
     target_link_libraries(xr_vulkan_delay INTERFACE "${vulkan_delay_path}" delayimp)
-    set(vulkan_link_library "$<IF:$<STREQUAL:$<TARGET_PROPERTY:NAME>,xrEngine>,xr_vulkan_delay,Vulkan::Vulkan>")
+    set(vulkan_link_library "$<IF:$<BOOL:$<TARGET_PROPERTY:XRAY_DELAY_LOAD_VULKAN>>,xr_vulkan_delay,Vulkan::Vulkan>")
 endif()
 
 add_library(xrRender_VK_rhi STATIC

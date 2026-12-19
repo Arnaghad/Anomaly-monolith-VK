@@ -11,7 +11,7 @@ target_include_directories(imgui PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}"
 )
 
-if(WIN32)
+if(WIN32 AND NOT XRAY_BUILD_WINDOWS_R5_ONLY)
     add_library(imgui_dx9 STATIC
         backends/imgui_impl_dx9.cpp
     )

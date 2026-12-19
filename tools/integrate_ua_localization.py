@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import ctypes
 import glob
+import hashlib
 import io
 import os
 import re
@@ -500,14 +501,31 @@ def generate_proton_dxt1_frond_fixes(dst_gd: Path, stats: Stats) -> None:
             stats.generated.append(rel)
 
 
-# The loose localization files mask Anomaly's original posters and Bar sign in db/textures.
-# Keep localized road signs, faction emblems and other unrelated textures.
+# Loose localization files mask these specific originals in db/textures.
 _ORIGINAL_TEXTURES = (
+    "item/item_foto1.dds",
     "prop/prop_bar_logo.dds",
-    "prop/prop_poster_01.dds", "prop/prop_poster_02.dds", "prop/prop_poster_03.dds",
+    "prop/prop_dolg.dds", "prop/prop_dolg_gerb.dds",
+    "prop/prop_poster_01.dds", "prop/prop_poster_03.dds",
     "prop/prop_agit.dds", "prop/prop_paper.dds", "sign/sign_sportgr.dds",
     "wm/wm_board_a.dds", "wm/wm_pl_1.dds", "wm/wm_pl_3.dds",
 )
+
+# «Світу чисте небо!» replaces the previously staged Clear Sky EE poster.
+_CLEAR_SKY_POSTER = "textures/prop/prop_poster_02.dds"
+_CLEAR_SKY_EE_SHA256 = "706501793aa1936a5202718be7647d3f011083ab3fea100bd41ad0c678c856f3"
+
+# The upper half is the Ukrainian Wild Territory warning. Only the name on
+# the lower board changes. Recognize both the stock and GAMMA loose copies.
+_DOLG_SIGNS = "textures/prop/prop_dolg_signs.dds"
+_DOLG_SIGNS_SHA256 = {
+    "dfd1b6a5920669b506189f78850f2f84dc165787c7ff1d550919372facb1d525",
+    "3c8046b0bcae4fe2f966e8ecd90b3443c85a6e00e60240315662ade3fe8fa402",
+}
+
+# The Dead City arrow samples only rows 145–179 of this atlas.
+_DIRECTION_SIGNS = "textures/wm/wm_freedon_sign.dds"
+_DIRECTION_SIGNS_UA_SHA256 = "5b3571c1658bfb5820eae0e289308cc27f9c793d0adccdc03ac92117656c1643"
 
 _MENU = {
     "ukr": {
@@ -555,6 +573,19 @@ def patch_bar_name(value: str) -> str:
     return re.sub(r"\b[Кк]орчм(а|у|и|і|ою)\b", inflect, value)
 
 
+def patch_dolg_name(value: str) -> str:
+    # Lower-case обов'язок, обов'язку, обов'язків etc. refer to obligations.
+    # The faction also has two competing sets of demonyms in the translation.
+    endings = {"ок": "", "ку": "у", "ка": "у", "ком": "ом"}
+    value = re.sub(r"Обов['’]яз(ок|ку|ка|ком)\b", lambda m: "Долг" + endings[m[1]], value)
+    value = re.sub(r"([Оо])бов['’]яз(?:к(?=ів(?:ець|ц|сь))|(?=ець\b|ці\b))",
+                   lambda m: ("Долг" if m[1] == "О" else "долг") + ("" if m[0].endswith("к") else "ів"),
+                   value)
+    value = re.sub(r"\bДолга\b", "Долгу", value)
+    value = re.sub(r"\bДолґ\b", "Долг", value)
+    return re.sub(r"\b([Дд])олгов(?=ц|сь)", r"\1олгів", value)
+
+
 def patch_game_text(data: bytes, language: str) -> bytes:
     """Change display text only. Keep string IDs, format tokens and item sections intact."""
     def patch(match: re.Match) -> str:
@@ -563,6 +594,8 @@ def patch_game_text(data: bytes, language: str) -> bytes:
         value = _MENU[language].get(match["id"], match["body"])
         if language == "ukr" and "корчм" in value.lower():
             value = patch_barman_name(patch_bar_name(value))
+        if language == "ukr" and ("обов" in value.lower() or "дол" in value.lower()):
+            value = patch_dolg_name(value)
         # Some Ukrainian translations use гривні instead of RU. Handle the few
         # inflected phrases separately so the remaining prices can use a single K.
         for old, new in (
@@ -582,6 +615,191 @@ def patch_game_text(data: bytes, language: str) -> bytes:
     text = re.sub(r'<!--.*?-->|(?P<start><string\s+id="(?P<id>[^"]+)"\s*>\s*<text>)(?P<body>.*?)</text>',
                   patch, text, flags=re.S)
     return text.encode("cp1251", errors="surrogateescape")
+
+
+def mercenary_voice(donor: Path, event: str) -> Path | None:
+    exact = donor / event
+    if exact.is_file():
+        return exact
+    # The mercenaries have more numbered variants of some lines. Reuse
+    # only variants of the same event, never e.g. attack_many for attack.
+    match = re.fullmatch(r"(.+_)([0-9]+)\.ogg", exact.name)
+    if not match:
+        return None
+    variants = sorted(p for p in exact.parent.glob(match[1] + "*.ogg")
+                      if p.stem[len(match[1]):].isdigit())
+    return variants[(int(match[2]) - 1) % len(variants)] if variants else None
+
+
+def with_xray_sound_settings(voice: bytes, original: bytes) -> bytes:
+    """Keep Anomaly's volume, AI range and sound category without re-encoding Vorbis."""
+    def comment_offset(blob: bytes) -> int:
+        vendor = blob.index(b"\x03vorbis") + 7
+        comments = vendor + 4 + struct.unpack_from("<I", blob, vendor)[0]
+        # One 24-byte X-Ray v3 comment, stored in the second Ogg page.
+        if struct.unpack_from("<III", blob, comments) != (1, 24, 3):
+            raise ValueError("Unexpected X-Ray Vorbis metadata")
+        return comments + 8
+
+    src, dst = comment_offset(original), comment_offset(voice)
+    if original[src:src+24] == voice[dst:dst+24]:
+        return voice
+    data = bytearray(voice)
+    page = data.index(b"OggS", 4)
+    body = page + 27 + data[page + 26]
+    size = sum(data[page + 27:body])
+    if not body <= dst <= body + size - 24 or body + size > len(data):
+        raise ValueError("Invalid Vorbis comment page")
+    data[dst:dst+24] = original[src:src+24]
+
+    class OggPage(ctypes.Structure):
+        _fields_ = [("header", ctypes.c_void_p), ("header_len", ctypes.c_long),
+                    ("body", ctypes.c_void_p), ("body_len", ctypes.c_long)]
+
+    addr = ctypes.addressof(ctypes.c_char.from_buffer(data))
+    view = OggPage(addr + page, body - page, addr + body, size)
+    ctypes.CDLL("libogg.so.0").ogg_page_checksum_set(ctypes.byref(view))
+    return bytes(data)
+
+
+def mercenary_mix_sources():
+    """Auditioned phrases only. Clear Sky's eng/killer bank itself is Russian."""
+    # The engine rolls numbered variants. Each pair shares one event and one
+    # source line across languages. Prefer slots previously filled by repeats.
+    for voice, actor in (("1", "01"), ("3", "02")):
+        folder = f"killer_{voice}/"
+        cs = f"human_{actor}/stalker/alife/attack/"
+        jup = "scenario/jupiter/jup_a12_merc_"
+        pairs = [
+            ("fight/attack/attack_", 4, "cop", jup + "attack_started"),
+            ("fight/attack/attack_", 6, "cs", cs + "attack_begin_1"),
+            ("fight/attack/script_attack_", 2, "cs", cs + "start_fight_2"),
+            ("fight/attack/script_attack_", 6, "cs", cs + "start_fight_3"),
+            ("fight/attack/script_attack_", 10, "cop", jup + "lets_go"),
+            ("fight/cover_fire/cover_fire_", 3, "cop", jup + "cover_us"),
+            ("fight/detour/detour_", 5, "cop", jup + "ready"),
+            ("fight/detour/detour_", 7, "cs", cs + "attack_ready_2"),
+            ("fight/detour/detour_", 9, "cs", cs + "attack_ready_3"),
+            ("fight/enemy/enemy_", 4, "cs", cs + "found_enemy_3"),
+            ("fight/enemy/enemy_", 6, "cs", cs + "see_counter_2"),
+            ("fight/enemy/enemy_", 8, "cs", cs + "see_counter_3"),
+            ("fight/enemy/enemy_", 10, "cs", cs + "we_spotted_1"),
+            ("states/idle/idle_", 6, "cs", cs + "begin_reply_5"),
+        ]
+        if voice == "3":
+            pairs.extend([
+                ("help/wounded_heavy/help_", 2, "soc", "scenario/escape/tolik_help_1"),
+                ("help/wounded_heavy/help_", 5, "soc", "scenario/escape/tolik_help_2"),
+            ])
+        for event, first, game, line in pairs:
+            for offset, lang in enumerate(("eng", "ukr")):
+                yield folder + event + str(first + offset) + ".ogg", game, lang, line
+
+    # Keep the existing Ukrainian meet variants. Use the same audio settings
+    # as hide_weapon_1 for the additional numbered warning.
+    for event, line in (("hide_weapon_2", "hide_weapon_1"), ("use_no_talk_leader_2", "talk_to_commander_1")):
+        yield "killer_3/states/meet/meet_" + event + ".ogg", "cop", "eng", "scenario/zaton/zat_b103_merc_" + line
+
+
+def mercenary_ee_voice(clip: bytes, original: bytes) -> bytes:
+    """The Anomaly loader rejects the Enhanced Edition's 48 kHz streams."""
+    # Reserve exactly the 24 bytes needed for X-Ray's v3 comment. Replacing
+    # it in place preserves Ogg page boundaries and packet lengths.
+    marker = b"encoder=1234567890123456"
+    converted = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", "pipe:0", "-map_metadata", "-1", "-ac", "1",
+         "-ar", "44100", "-c:a", "libvorbis", "-q:a", "6", "-fflags", "+bitexact",
+         "-flags:a", "+bitexact", "-metadata:s:a", marker.decode(), "-f", "ogg", "pipe:1"],
+        input=clip, stdout=subprocess.PIPE, check=True,
+    ).stdout
+    if converted.count(marker) != 1:
+        raise ValueError("Missing reserved Vorbis comment in mercenary voice")
+    return with_xray_sound_settings(converted.replace(marker, struct.pack("<I", 3) + bytes(20)), original)
+
+
+def load_mercenary_mix(workspace: Path, lzo) -> dict[str, bytes]:
+    archives = {
+        "cop": ("STALKER Call of Prypiat - EE", 0, 1),
+        "cs": ("STALKER Clear Sky - EE", 0, 3),
+        "soc": ("STALKER Shadow of Chornobyl - EE", 1, 4),
+    }
+    sources = {}
+    indices = {}
+    for target, game, lang, line in mercenary_mix_sources():
+        title, eng, ukr = archives[game]
+        db = workspace / title / "resources" / f"resources.db{eng if lang == 'eng' else ukr}"
+        if not db.is_file():
+            continue
+        if db not in indices:
+            indices[db] = parse_xdb(db)
+        key = f"sounds/localization/{lang}/characters_voice/{line}.ogg"
+        if key in indices[db]:
+            sources[target] = read_xdb_file(db, indices[db][key], lzo)
+    return sources
+
+
+def refresh_mercenary_voices(root: Path, gamma: Path, lzo) -> int:
+    archive = root / "db/sounds/sounds_voices.db0"
+    prefix = "sounds/characters_voice/human/"
+    if not archive.is_file() or not (gamma / prefix).is_dir():
+        return 0
+    count = 0
+    voices = parse_xdb(archive)
+    workspace = gamma.parent.parent
+    mix = load_mercenary_mix(workspace, lzo) if shutil.which("ffmpeg") else {}
+    extra = "killer_3/states/meet/meet_hide_weapon_2.ogg"
+    if extra in mix and prefix + extra not in voices:
+        first = prefix + extra.replace("_2.ogg", "_1.ogg")
+        if first in voices:
+            voices[prefix + extra] = voices[first]
+    for name, entry in voices.items():
+        match = re.fullmatch(prefix + r"killer_([13])/(.+\.ogg)", name)
+        if not match:
+            continue
+        # Anomaly intentionally uses 0.2 s of silence for 174 unused slots.
+        original = read_xdb_file(archive, entry, lzo)
+        if entry[0] == 3587 and hashlib.sha256(original).hexdigest() == (
+            "4f0c55a58bc02650ae4abe4baa2af8de8a27870e80c7dbe5466ab6d5adc729cc"
+        ):
+            continue
+        key = name[len(prefix):]
+        source = mercenary_voice(gamma / prefix / ("stalker_" + match[1]), match[2])
+        if not source:
+            continue
+        target = root / "gamedata" / name
+        old = target.read_bytes() if target.is_file() else b""
+        donor = source.read_bytes()
+        localized = with_xray_sound_settings(donor, original)
+        if old and old not in (donor, localized):
+            # Leave custom overrides and previously installed mixes intact.
+            if not (match[1] == "3" and re.fullmatch(r"talk/intros/intro_joke_[1-5]\.ogg", match[2])
+                    and (gamma / name).is_file() and old == (gamma / name).read_bytes()):
+                continue
+        new = mercenary_ee_voice(mix[key], original) if key in mix else localized
+        if new != old:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(new)
+            count += 1
+
+    # Only use exact Ukrainian quest lines from the local Call of Prypiat EE install.
+    cop = workspace / "STALKER Call of Prypiat - EE/resources/resources.db1"
+    if cop.is_file() and shutil.which("ffmpeg"):
+        scenario = parse_xdb(cop)
+        for name in voices:
+            if not name.startswith("sounds/characters_voice/scenario/") or "_merc_" not in name:
+                continue
+            localized = name.replace("sounds/", "sounds/localization/ukr/", 1)
+            target = root / "gamedata" / name
+            if localized not in scenario:
+                continue
+            clip = read_xdb_file(cop, scenario[localized], lzo)
+            if not target.exists() or target.read_bytes() == clip:
+                original = read_xdb_file(archive, voices[name], lzo)
+                new = mercenary_ee_voice(clip, original)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(new)
+                count += 1
+    return count
 
 
 def refresh_game_overrides(root: Path, localization_dirs: tuple[Path, ...]) -> None:
@@ -619,6 +837,33 @@ def refresh_game_overrides(root: Path, localization_dirs: tuple[Path, ...]) -> N
         old = path.read_bytes()
         write_override(path, old, patch_game_text(old, "ukr"))
 
+    if (gd / "configs/text/ukr").is_dir():
+        for name, source_hashes in (
+            (_DOLG_SIGNS, _DOLG_SIGNS_SHA256),
+            (_DIRECTION_SIGNS, {_DIRECTION_SIGNS_UA_SHA256}),
+        ):
+            signs = gd / name
+            old = signs.read_bytes() if signs.is_file() else b""
+            if not old or hashlib.sha256(old).hexdigest() in source_hashes:
+                asset = Path(__file__).parent / "localization" / signs.name
+                write_override(signs, old, asset.read_bytes())
+        if len(localization_dirs) > 1:
+            changed += refresh_mercenary_voices(root, localization_dirs[1], lzo)
+
+    # Prefer the Ukrainizator poster on fresh installs and upgrades. Preserve custom artwork.
+    if localization_dirs:
+        source = localization_dirs[0] / _CLEAR_SKY_POSTER
+        poster = gd / _CLEAR_SKY_POSTER
+        if source.is_file():
+            old = poster.read_bytes() if poster.is_file() else b""
+            ukrainian = source.read_bytes()
+            if old != ukrainian and (
+                not old or hashlib.sha256(old).hexdigest() == _CLEAR_SKY_EE_SHA256
+                or any(p.is_file() and p.read_bytes() == old
+                       for p in (pack / _CLEAR_SKY_POSTER for pack in localization_dirs[1:]))
+            ):
+                write_override(poster, old, ukrainian)
+
     # Confirm the original is available before removing any loose file.
     packed_textures = set()
     if any((gd / "textures" / name).is_file() for name in _ORIGINAL_TEXTURES):
@@ -637,7 +882,7 @@ def refresh_game_overrides(root: Path, localization_dirs: tuple[Path, ...]) -> N
                 path.unlink()
                 changed += 1
                 break
-    print(f"Updated {changed} game text, script and texture overrides.")
+    print(f"Updated {changed} game text, script, texture and sound overrides.")
 
 
 def integrate(args: argparse.Namespace) -> None:
@@ -829,7 +1074,7 @@ def main() -> None:
     mode.add_argument("--dry-run", action="store_true")
     mode.add_argument("--apply", action="store_true")
     mode.add_argument("--refresh-overrides", action="store_true",
-                      help="Update exit labels, currency, posters, the Bar sign and Ukrainian Bar and Barman names")
+                      help="Refresh localized text, scripts, textures and mercenary voices")
     p.add_argument("--anomaly-dir", default="/home/hturuta/Stalker/Anomaly")
     p.add_argument("--monolith-dir", default="/home/hturuta/Stalker/anomaly-monolith-vk")
     p.add_argument("--ukrainizator-dir", default="/home/hturuta/Stalker/Ukrainizator Anomaly v16-02-25")

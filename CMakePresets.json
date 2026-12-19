@@ -66,6 +66,16 @@
       }
     },
     {
+      "name": "windows-x64-cross-r5-release",
+      "displayName": "Windows x64 Cross Vulkan R5 Release (MinGW-w64 GCC + Ninja)",
+      "inherits": "windows-x64-cross-release",
+      "binaryDir": "${sourceDir}/build/windows-x64-cross-r5-release",
+      "cacheVariables": {
+        "XRAY_BUILD_WINDOWS_R5_ONLY": "ON",
+        "XRAY_BUILD_VULKAN_RHI": "ON"
+      }
+    },
+    {
       "name": "windows-x64-cross-legacy-release",
       "displayName": "Windows x64 Cross Legacy R1-R3 + R4/R5 Release (MinGW-w64 GCC + Ninja)",
       "inherits": "windows-x64-cross-release",
@@ -174,6 +184,10 @@
     {
       "name": "windows-x64-cross-release",
       "configurePreset": "windows-x64-cross-release"
+    },
+    {
+      "name": "windows-x64-cross-r5-release",
+      "configurePreset": "windows-x64-cross-r5-release"
     },
     {
       "name": "windows-x64-cross-legacy-release",

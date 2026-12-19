@@ -375,8 +375,18 @@ void CSE_ALifeOnlineOfflineGroup::on_after_game_load()
 
 	m_members.clear();
 
+	// The save loader skips entities whose sections were removed by a mod.
+	// Their IDs can still be present in the saved group.
+	const auto& objects = ai().alife().objects();
 	for (i = temp; i != e; ++i)
+	{
+		if (!objects.object(*i, true))
+		{
+			Msg("! ALife: skipping missing member %u in saved group %u", *i, ID);
+			continue;
+		}
 		register_member(*i);
+	}
 }
 
 ALife::_OBJECT_ID CSE_ALifeOnlineOfflineGroup::commander_id()

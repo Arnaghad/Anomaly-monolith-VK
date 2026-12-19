@@ -4,9 +4,10 @@ set -euo pipefail
 PLATFORM=""
 TARGET=""
 SOURCE_ANOMALY="/home/hturuta/Stalker/Anomaly"
-REPO="/home/hturuta/Stalker/anomaly-monolith-vk"
+REPO="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 LEGACY_SOURCE="monolith"
 WIN_BIN_DIR=""
+WIN_R5_EXE=""
 LEGACY_BASELINE_BIN_DIR=""
 CLEAN_GAMEDATA=0
 NO_SAVES=0
@@ -20,9 +21,10 @@ Options:
   --platform <linux|windows>          Target platform (required)
   --target <path>                     Target Anomaly directory path (required)
   --source-anomaly <path>             Original Anomaly directory (default: /home/hturuta/Stalker/Anomaly)
-  --repo <path>                       anomaly-monolith-vk repo path (default: /home/hturuta/Stalker/anomaly-monolith-vk)
+  --repo <path>                       anomaly-monolith-vk repo path (default: script's repository)
   --legacy-source <monolith|vanilla>  Source for DX8-DX10 EXEs (default: monolith)
   --win-bin-dir <path>                Windows v3/full bin dir override
+  --win-r5-exe <path>                 Standalone Windows R5 executable for AnomalyVK.exe
   --legacy-baseline-bin-dir <path>    Windows baseline (no-V3) bin dir override
   --clean-gamedata                    Copy only repo/gamedata without Anomaly/gamedata base
   --no-saves                          Do not copy appdata/savedgames
@@ -55,6 +57,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --win-bin-dir)
             WIN_BIN_DIR="${2:-}"
+            shift 2
+            ;;
+        --win-r5-exe)
+            WIN_R5_EXE="${2:?--win-r5-exe requires a path}"
             shift 2
             ;;
         --legacy-baseline-bin-dir)
@@ -90,6 +96,11 @@ if [[ "$PLATFORM" != "linux" && "$PLATFORM" != "windows" ]]; then
     exit 1
 fi
 
+if [[ -n "$WIN_R5_EXE" && ( "$PLATFORM" != "windows" || ! -f "$WIN_R5_EXE" ) ]]; then
+    echo "Error: --win-r5-exe requires an existing Windows R5 executable." >&2
+    exit 1
+fi
+
 if [[ "$LEGACY_SOURCE" != "monolith" && "$LEGACY_SOURCE" != "vanilla" ]]; then
     echo "Error: --legacy-source must be 'monolith' or 'vanilla'." >&2
     exit 1
@@ -112,7 +123,7 @@ fi
 
 # Validate required binaries before touching target
 LINUX_BIN_DIR="$REPO/build/linux-x64-release/bin"
-LINUX_DXC_FALLBACK="/home/hturuta/Stalker/xray-2-2011-main/build/sdk-package-linux-release/lib/libdxcompiler.so"
+LINUX_DXC_FALLBACK="$REPO/sdk/binaries/libdxcompiler.so"
 if [[ -z "$WIN_BIN_DIR" ]]; then
     if [[ "$LEGACY_SOURCE" == "monolith" ]]; then
         WIN_BIN_DIR="$REPO/build/windows-x64-cross-legacy-release/bin"
@@ -155,6 +166,7 @@ resolve_win_dxc() {
     local cand
     for cand in \
         "$WIN_BIN_DIR/dxcompiler.dll" \
+        "$REPO/sdk/binaries/dxcompiler.dll" \
         "$REPO/build/windows-x64-cross-release/bin/dxcompiler.dll" \
         "$SOURCE_ANOMALY/bin/dxcompiler.dll"; do
         if [[ -f "$cand" ]]; then
@@ -200,7 +212,7 @@ else
         fi
     done
     if ! WIN_DXC_SRC="$(resolve_win_dxc)"; then
-        echo "Error: missing Windows DXC runtime DLL: dxcompiler.dll (checked $WIN_BIN_DIR, $REPO/build/windows-x64-cross-release/bin, $SOURCE_ANOMALY/bin)" >&2
+        echo "Error: missing Windows DXC runtime DLL: dxcompiler.dll (checked $WIN_BIN_DIR, $REPO/sdk/binaries, $REPO/build/windows-x64-cross-release/bin, $SOURCE_ANOMALY/bin)" >&2
         exit 1
     fi
     if [[ "$LEGACY_SOURCE" == "monolith" ]]; then
@@ -290,12 +302,13 @@ if [[ "$PLATFORM" == "linux" ]]; then
 
     cp -a "$LINUX_BIN_DIR/xrEngine" "$TARGET/bin/xrEngine"
     chmod +x "$TARGET/bin/xrEngine"
-    cp -a "$LINUX_DXC_SRC" "$TARGET/bin/libdxcompiler.so"
+    cp -aL "$LINUX_DXC_SRC" "$TARGET/bin/libdxcompiler.so"
 else
     rm -f "$TARGET/run_anomaly_vk.bat"
     cp -a "$WIN_BIN_DIR/AnomalyLauncher.exe" "$TARGET/AnomalyLauncher.exe"
 
-    cp -a "$WIN_BIN_DIR/xrEngine.exe" "$TARGET/bin/AnomalyVK.exe"
+    R5_SRC="${WIN_R5_EXE:-$WIN_BIN_DIR/xrEngine.exe}"
+    cp -a "$R5_SRC" "$TARGET/bin/AnomalyVK.exe"
     cp -a --reflink=auto "$WIN_BIN_DIR/xrEngine.exe" "$TARGET/bin/AnomalyDX11AVX.exe"
     if [[ "$LEGACY_SOURCE" == "monolith" && -f "$LEGACY_BASELINE_BIN_DIR/xrEngine.exe" ]]; then
         DX11_BASE_SRC="$LEGACY_BASELINE_BIN_DIR/xrEngine.exe"
@@ -309,7 +322,7 @@ else
     for dll in "${WIN_DLLS[@]}"; do
         cp -a "$WIN_BIN_DIR/$dll" "$TARGET/bin/$dll"
     done
-    cp -a "$WIN_DXC_SRC" "$TARGET/bin/dxcompiler.dll"
+    cp -aL "$WIN_DXC_SRC" "$TARGET/bin/dxcompiler.dll"
 
     GIT_REV="$(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo unknown)"
     MANIFEST="$TARGET/bin/staging_manifest.txt"
@@ -336,7 +349,7 @@ else
         echo "$dst_name target=$cmake_target profile=$cpu_profile sha256=$dst_hash src=$src_path" >> "$MANIFEST"
     }
 
-    verify_and_record_exe "AnomalyVK.exe" "$WIN_BIN_DIR/xrEngine.exe" "xrEngine" "x86-64-v3"
+    verify_and_record_exe "AnomalyVK.exe" "$R5_SRC" "xrEngine" "x86-64-v3"
     verify_and_record_exe "AnomalyDX11AVX.exe" "$WIN_BIN_DIR/xrEngine.exe" "xrEngine" "x86-64-v3"
     verify_and_record_exe "AnomalyDX11.exe" "$DX11_BASE_SRC" "xrEngine" "$DX11_BASE_PROFILE"
 

@@ -12,7 +12,13 @@ option(XRAY_COLLISION_USE_BULLET_BVH "Use Bullet btOptimizedBvh as multithreaded
 option(XRAY_USE_SYSTEM_BULLET "Prefer system Bullet via pkg-config when available on native Linux" ON)
 option(XRAY_PHYSICS_BULLET_MT "Enable multithreaded Bullet (BT_THREADSAFE=1, btDiscreteDynamicsWorldMt)" ON)
 option(XRAY_BUILD_LINUX_FULL_ENGINE "Build the native Linux engine layers" OFF)
+option(XRAY_BUILD_WINDOWS_R5_ONLY "Build the Windows engine with only the Vulkan R5 renderer" OFF)
 set(XRAY_ANOMALY_DIR "C:/Anomaly" CACHE STRING "Read-only path to local Anomaly 1.5.3 game data for smoke tests")
+
+if(XRAY_BUILD_WINDOWS_R5_ONLY AND
+   (NOT WIN32 OR NOT XRAY_BUILD_VULKAN_RHI OR XRAY_BUILD_PAL_TESTS_ONLY OR XRAY_BUILD_LEGACY_R1_R3))
+    message(FATAL_ERROR "XRAY_BUILD_WINDOWS_R5_ONLY requires a full Windows build with Vulkan and without R1-R3")
+endif()
 
 if(XRAY_BUILD_LEGACY_R1_R3)
     if(XRAY_BUILD_PAL_TESTS_ONLY)
@@ -31,6 +37,12 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
 set(MONOLITH_SRC_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/src")
 set(MONOLITH_SDK_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/sdk")
+if(WIN32)
+    set(MONOLITH_DXC_NAME "dxcompiler.dll")
+else()
+    set(MONOLITH_DXC_NAME "libdxcompiler.so")
+endif()
+set(MONOLITH_DXC_LIBRARY "${MONOLITH_SDK_ROOT}/binaries/${MONOLITH_DXC_NAME}")
 
 if(XRAY_USE_MIMALLOC AND NOT XRAY_BUILD_PAL_TESTS_ONLY)
     find_package(mimalloc CONFIG REQUIRED)
@@ -139,8 +151,8 @@ if(XRAY_BUILD_VULKAN_RHI)
         target_link_libraries(h2_shader_compiler_cache_contract PRIVATE xrRender_VK_rhi)
         add_test(NAME h2_shader_compiler_cache_contract COMMAND h2_shader_compiler_cache_contract)
         set(_H2_DXC_ENV "SDL_VIDEODRIVER=dummy")
-        if(NOT WIN32 AND EXISTS "/home/hturuta/Stalker/xray-2-2011-main/build/sdk-package-linux-release/lib/libdxcompiler.so")
-            list(APPEND _H2_DXC_ENV "XRAY_DXC_PATH=/home/hturuta/Stalker/xray-2-2011-main/build/sdk-package-linux-release/lib/libdxcompiler.so")
+        if(NOT WIN32 AND EXISTS "${MONOLITH_DXC_LIBRARY}")
+            list(APPEND _H2_DXC_ENV "XRAY_DXC_PATH=${MONOLITH_DXC_LIBRARY}")
         endif()
         set_tests_properties(h2_shader_compiler_cache_contract PROPERTIES ENVIRONMENT "${_H2_DXC_ENV}" TIMEOUT 60)
 
@@ -282,17 +294,14 @@ add_subdirectory("src/3rd party/crypto")
 add_subdirectory("src/3rd party/cximage")
 endif()
 
-if(XRAY_BUILD_LINUX_FULL_ENGINE AND NOT WIN32 AND XRAY_BUILD_VULKAN_RHI)
-    add_subdirectory("src/Layers/xrRender_VK/factories")
-    add_subdirectory("src/Layers/xrRender_R5")
-endif()
-
 if(WIN32)
-add_subdirectory("src/3rd party/NVTT")
 add_subdirectory("src/ReShadeCompat")
 
-# Layer 2B: DX11 Renderer (R4) & Vulkan Renderer Factories Bridge
-add_subdirectory("src/Layers/xrRenderPC_R4")
+# Layer 2B: DirectX renderers
+if(NOT XRAY_BUILD_WINDOWS_R5_ONLY)
+    add_subdirectory("src/3rd party/NVTT")
+    add_subdirectory("src/Layers/xrRenderPC_R4")
+endif()
 if(XRAY_BUILD_LEGACY_R1_R3)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/Layers/xrRenderPC_R1/CMakeLists.txt")
         add_subdirectory("src/Layers/xrRenderPC_R1")
@@ -304,15 +313,12 @@ if(XRAY_BUILD_LEGACY_R1_R3)
         add_subdirectory("src/Layers/xrRenderPC_R3")
     endif()
 endif()
-if(XRAY_BUILD_VULKAN_RHI)
-    add_subdirectory("src/Layers/xrRender_VK/factories")
-    add_library(xrRender_R5_bridge STATIC src/Layers/xrRenderPC_R4/r5_vulkan_render.cpp)
-    target_compile_features(xrRender_R5_bridge PRIVATE cxx_std_23)
-    target_compile_definitions(xrRender_R5_bridge PRIVATE USE_DX11 XRRENDER_R4_EXPORTS)
-    target_include_directories(xrRender_R5_bridge SYSTEM AFTER PRIVATE "${MONOLITH_SDK_ROOT}/include/dxsdk")
-    target_link_libraries(xrRender_R5_bridge PRIVATE xrRender_R4 xrRender_VK_factories)
-endif()
 endif() # WIN32
+
+if(XRAY_BUILD_VULKAN_RHI AND (WIN32 OR XRAY_BUILD_LINUX_FULL_ENGINE))
+    add_subdirectory("src/Layers/xrRender_VK/factories")
+    add_subdirectory("src/Layers/xrRender_R5")
+endif()
 
 if(WIN32 OR (XRAY_BUILD_LINUX_FULL_ENGINE AND XRAY_BUILD_VULKAN_RHI))
 # Layer 2C: Core Engine Library (xrEngine)
@@ -405,9 +411,13 @@ function(monolith_add_windows_engine_executable)
         AL_LIBTYPE_STATIC
         $<$<BOOL:${XRAY_USE_SDL3}>:XRAY_USE_SDL3>
     )
+    set(_texture_tools)
+    if(TARGET NVTT)
+        set(_texture_tools "NVTT,")
+    endif()
     string(JOIN "," _renderer_libs_csv ${ARG_RENDERER_LIBS})
     target_link_libraries(${ARG_TARGET} PRIVATE
-        "$<LINK_GROUP:RESCAN,xrEngine_lib,xrGame,${_renderer_libs_csv},xrPhysics,xrSound,xrNetServer,xrCDB,xrParticles,xrXMLParser,xrAPI,xrCore,luabind,luajit,lua_extensions,crypto,cximage,NVTT,ReShadeCompat,imgui,giflib,theora,ode,OpenAL-new,xrCPU_Pipe>"
+        "$<LINK_GROUP:RESCAN,xrEngine_lib,xrGame,${_renderer_libs_csv},xrPhysics,xrSound,xrNetServer,xrCDB,xrParticles,xrXMLParser,xrAPI,xrCore,luabind,luajit,lua_extensions,crypto,cximage,${_texture_tools}ReShadeCompat,imgui,giflib,theora,ode,OpenAL-new,xrCPU_Pipe>"
         ${ARG_DIRECTX_LIBS}
         $<$<BOOL:${XRAY_USE_SDL3}>:SDL3::SDL3>
         $<$<NOT:$<BOOL:${XRAY_USE_SDL3}>>:dinput8>
@@ -445,20 +455,34 @@ function(monolith_add_windows_engine_executable)
     )
 endfunction()
 
-# Layer 2E: Main Engine Executable (xrEngine.exe — R4 DX11 + optional R5 Vulkan)
-set(_R4_RENDERER_LIBS xrRender_R4 imgui_dx11)
-set(_R4_EXTRA_DEFS)
-if(TARGET xrRender_R5_bridge)
-    list(APPEND _R4_RENDERER_LIBS xrRender_R5_bridge xrRender_VK_factories)
-    list(APPEND _R4_EXTRA_DEFS XRAY_ENABLE_R5_BRIDGE)
+# Layer 2E: Main Engine Executable
+if(XRAY_BUILD_WINDOWS_R5_ONLY)
+    monolith_add_windows_engine_executable(
+        TARGET xrEngine
+        RENDERER_DEFINE XRAY_NATIVE_R5
+        RENDERER_LIBS xrRender_R5 xrRender_VK_factories xrRender_VK_rhi
+    )
+    if(MINGW)
+        target_link_options(xrEngine PRIVATE "-Wl,-Map,$<TARGET_FILE_DIR:xrEngine>/xrEngine.map")
+    endif()
+else()
+    set(_R4_RENDERER_LIBS xrRender_R4 imgui_dx11)
+    set(_R4_EXTRA_DEFS)
+    if(TARGET xrRender_R5_bridge)
+        list(APPEND _R4_RENDERER_LIBS xrRender_R5_bridge xrRender_VK_factories)
+        list(APPEND _R4_EXTRA_DEFS XRAY_ENABLE_R5_BRIDGE)
+    endif()
+    monolith_add_windows_engine_executable(
+        TARGET xrEngine
+        RENDERER_DEFINE STATIC_RENDERER_R4
+        RENDERER_LIBS ${_R4_RENDERER_LIBS}
+        EXTRA_COMPILE_DEFS ${_R4_EXTRA_DEFS}
+        DIRECTX_LIBS d3d11 d3dx9_43 d3dx10_43 dxgi dxguid d3dcompiler d3d10
+    )
+    if(TARGET xrRender_R5_bridge)
+        set_property(TARGET xrEngine PROPERTY XRAY_DELAY_LOAD_VULKAN TRUE)
+    endif()
 endif()
-monolith_add_windows_engine_executable(
-    TARGET xrEngine
-    RENDERER_DEFINE STATIC_RENDERER_R4
-    RENDERER_LIBS ${_R4_RENDERER_LIBS}
-    EXTRA_COMPILE_DEFS ${_R4_EXTRA_DEFS}
-    DIRECTX_LIBS d3d11 d3dx9_43 d3dx10_43 dxgi dxguid d3dcompiler d3d10
-)
 
 if(XRAY_BUILD_LEGACY_R1_R3)
     if(TARGET xrRender_R1)
@@ -534,20 +558,23 @@ target_link_libraries(xrEngine PRIVATE
     Threads::Threads
 )
 set_target_properties(xrEngine PROPERTIES BUILD_RPATH "$ORIGIN")
-if(EXISTS "/home/hturuta/Stalker/xray-2-2011-main/build/sdk-package-linux-release/lib/libdxcompiler.so")
-    add_custom_command(TARGET xrEngine POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "/home/hturuta/Stalker/xray-2-2011-main/build/sdk-package-linux-release/lib/libdxcompiler.so"
-            "$<TARGET_FILE_DIR:xrEngine>/libdxcompiler.so"
-        COMMENT "Staging libdxcompiler.so alongside xrEngine"
-    )
-endif()
 
 add_executable(AnomalyVK
     src/launcher/linux_launcher.cpp
 )
 target_compile_features(AnomalyVK PRIVATE cxx_std_23)
 endif() # WIN32 / Linux full engine
+
+if(TARGET xrEngine AND EXISTS "${MONOLITH_DXC_LIBRARY}")
+    add_custom_target(stage_dxc
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:xrEngine>"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${MONOLITH_DXC_LIBRARY}" "$<TARGET_FILE_DIR:xrEngine>/${MONOLITH_DXC_NAME}"
+        COMMENT "Staging ${MONOLITH_DXC_NAME} alongside xrEngine"
+        VERBATIM
+    )
+    add_dependencies(xrEngine stage_dxc)
+endif()
 
 # Tests
 if(XRAY_ENABLE_TESTS)

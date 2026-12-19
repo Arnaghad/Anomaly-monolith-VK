@@ -119,12 +119,16 @@ def check_staging_contract() -> None:
         menus = {"ukr": ("Вийти у Windows", "Вийти з гри", "грн"), "eng": ("Exit to Windows", "Exit game", "RU")}
         old_barman = "Бармен (Корчмар). $clr_1Корчмар. До Корчмаря. Корчмарю. З Корчмарем. Інші корчмарі."
         new_barman = "Бармен. $clr_1Бармен. До Бармена. Бармену. З Барменом. Інші бармени."
+        old_dolg = "Обов'язок. До Обов’язку. З Обов'язком. Обов'язківці, обов'язківця, обов'язці."
+        new_dolg = "Долг. До Долгу. З Долгом. Долгівці, долгівця, долгівці."
+        common = "Обов'язково виконай свій обов'язок. Список обов’язків."
         for lang, (old, _, unit) in menus.items():
             path = src_anom / "gamedata/configs/text" / lang / "ui_st_mm.xml"
             path.parent.mkdir(parents=True)
             path.write_bytes((f'<string id="ui_mm_quit2windows"><text>{old}</text></string>\r\n'
                               '<string id="bar"><text>Корчмар у Корчмі. До Корчми. Бар (Корчму) «100 Рентген».</text></string>'
                               f'<string id="barman"><text>{old_barman}</text></string>'
+                              f'<string id="dolg"><text>{old_dolg} {common}</text></string>'
                               f'<string id="st_roubles"><text>%s {unit}</text></string>').encode("cp1251"))
         script = src_anom / "gamedata/scripts/ui_inventory.script"
         script.parent.mkdir()
@@ -154,17 +158,48 @@ def check_staging_contract() -> None:
         assert not (target / "bin" / "icudt65.dll").exists()
         assert not (target / "bin" / "tbb.dll").exists()
         assert (target / "bin" / "staging_manifest.txt").exists()
+        assert (target / "bin" / "AnomalyVK.exe").read_bytes() == b"V3_R45"
+
+        standalone_r5 = root / "standalone_r5.exe"
+        standalone_r5.write_bytes(b"V3_R5")
+        subprocess.run(
+            [
+                "bash", str(stage_script),
+                "--platform", "windows",
+                "--target", str(target),
+                "--repo", str(REPO),
+                "--source-anomaly", str(src_anom),
+                "--sync-only",
+                "--win-bin-dir", str(win_v3),
+                "--legacy-baseline-bin-dir", str(win_base),
+                "--win-r5-exe", str(standalone_r5),
+            ],
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        assert (target / "bin" / "AnomalyVK.exe").read_bytes() == b"V3_R5"
+        assert (target / "bin" / "AnomalyDX11AVX.exe").read_bytes() == b"V3_R45"
+        manifest = (target / "bin" / "staging_manifest.txt").read_text()
+        assert any(line.startswith("AnomalyVK.exe ") and line.endswith(f"src={standalone_r5}")
+                   for line in manifest.splitlines())
 
         for lang, (_, label, _) in menus.items():
             path = target / "gamedata/configs/text" / lang / "ui_st_mm.xml"
             bar = ("Бармен у Барі. До Бару. Бар «100 Рентген»." if lang == "ukr" else
                    "Корчмар у Корчмі. До Корчми. Бар (Корчму) «100 Рентген».")
             barman = new_barman if lang == "ukr" else old_barman
+            dolg = new_dolg if lang == "ukr" else old_dolg
             assert path.read_bytes().decode("cp1251") == (
                 f'<string id="ui_mm_quit2windows"><text>{label}</text></string>\r\n'
                 f'<string id="bar"><text>{bar}</text></string>'
                 f'<string id="barman"><text>{barman}</text></string>'
+                f'<string id="dolg"><text>{dolg} {common}</text></string>'
                 '<string id="st_roubles"><text>%s K</text></string>')
+        signs = target / "gamedata/textures/prop/prop_dolg_signs.dds"
+        assert signs.read_bytes() == (REPO / "tools/localization" / signs.name).read_bytes()
+        direction_signs = target / "gamedata/textures/wm/wm_freedon_sign.dds"
+        assert direction_signs.read_bytes() == (REPO / "tools/localization" / direction_signs.name).read_bytes()
         assert (target / "gamedata/scripts/ui_inventory.script").read_bytes() == (
             b'local section = "roubles"\nreturn amount .. " K"')
 

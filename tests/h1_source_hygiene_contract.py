@@ -74,6 +74,20 @@ def main() -> int:
     if rus_dir.exists():
         errors.append(f"Russian localization directory still present: {rus_dir.relative_to(root)}")
 
+    # 5. R5 owns the Vulkan entry point on both platforms. Shared headers live in xrRender.
+    layers = root / "src/Layers"
+    r5 = layers / "xrRender_R5"
+    for name in ("r5_vulkan_render.cpp", "r5_vulkan_render.h"):
+        if not (r5 / name).is_file() or (layers / "xrRenderPC_R4" / name).exists():
+            errors.append(f"{name} must live exclusively in {r5.relative_to(root)}")
+    r4_include = re.compile(r'^\s*#\s*include\s*[<"][^">]*xrRenderPC_R4[/\\]', re.IGNORECASE)
+    for path in r5.rglob("*"):
+        if path.suffix not in {".h", ".cpp", ".inl", ".hpp"}:
+            continue
+        for idx, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if r4_include.match(line):
+                errors.append(f"R4 include in {path.relative_to(root)}:{idx}: {line.strip()}")
+
     if errors:
         for err in errors:
             print(f"[FAIL] {err}", file=sys.stderr)

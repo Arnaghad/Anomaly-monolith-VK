@@ -57,7 +57,7 @@
 - `src/Layers/xrRender_VK/factories/vk_factories.cpp`
 - `src/Layers/xrRender_VK/effects/vk_particles_wallmarks.h`
 - `src/Layers/xrRender_VK/effects/vk_particles_wallmarks.cpp`
-- `src/Layers/xrRenderPC_R4/r5_vulkan_render.cpp`
+- `src/Layers/xrRender_R5/r5_vulkan_render.cpp`
 
 **Задачі:**
 - [x] У `vkWallMarkArrayImpl` (`vk_factories.h/.cpp`):
@@ -83,7 +83,7 @@
 - `src/Layers/xrRender_VK/postprocess/vk_postprocess_stack.h`
 - `src/Layers/xrRender_VK/postprocess/vk_postprocess_stack.cpp`
 - `src/Layers/xrRender_VK/scene/vk_scene_renderer.cpp`
-- `src/Layers/xrRenderPC_R4/r5_vulkan_render.cpp`
+- `src/Layers/xrRender_R5/r5_vulkan_render.cpp`
 
 **Задачі:**
 - [x] Детектувати distortion-ефекти (`xdistort` / `distort` у назві шейдера або `pfx_dist` у текстурі) під час збору live-частинок у `render_live_particles()` (`r5_vulkan_render.cpp`) та перенести `xdistort` у `skip` у класифікації мешів (`vk_scene_renderer.cpp`), щоб вони **не малювались у колірний буфер `m_scene_rt`**.

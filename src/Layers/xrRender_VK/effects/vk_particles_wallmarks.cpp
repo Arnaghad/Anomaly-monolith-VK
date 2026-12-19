@@ -276,6 +276,19 @@ void vk_effects_renderer::draw_3d_quads_ex(
     m_backend->set_depth_bias(0.0f, 0.0f);
 }
 
+scene_camera hud_particle_camera(scene_camera const& world, float const (&hud_proj)[16]) noexcept
+{
+    float const x = std::abs(hud_proj[0]);
+    float const y = std::abs(hud_proj[5]);
+    if (!(x > 1e-4f && y > 1e-4f && std::isfinite(x) && std::isfinite(y)))
+        return world;
+
+    scene_camera camera = world;
+    camera.fov_y_rad = 2.0f * std::atan(1.0f / y);
+    camera.aspect = y / x;
+    return camera;
+}
+
 void vk_particle_system::update(float dt)
 {
     for (size_t i = 0; i < m_particles.size();)

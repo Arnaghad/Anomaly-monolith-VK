@@ -54,6 +54,7 @@ struct vk_ogf_snapshot_entry
 
 struct vk_scene_snapshot
 {
+    bool require_world_models = false;
     std::vector<u32> visible_level_batches;
     std::vector<char> name_arena;
     std::vector<vk_ogf_snapshot_entry> world_entries;
@@ -88,6 +89,7 @@ struct vk_scene_snapshot
 
     void clear() noexcept
     {
+        require_world_models = false;
         visible_level_batches.clear();
         name_arena.clear();
         world_entries.clear();

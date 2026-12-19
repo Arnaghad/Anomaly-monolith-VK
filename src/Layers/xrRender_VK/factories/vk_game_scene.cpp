@@ -2385,8 +2385,17 @@ void vk_game_scene::prepare_frame_from_snapshot(vk_scene_snapshot const& snap)
     {
         enqueue_model_preload_priority(model_name.c_str());
     };
-    m_world.update_from_snapshot(m_context, m_models, snap.world_entries, snap.name_arena, &m_newly_uploaded_models, {}, step_async, async_req);
-    m_shadow_only.update_from_snapshot(m_context, m_models, snap.shadow_only_entries, snap.name_arena, &m_newly_uploaded_models, {}, step_async, async_req);
+    // The gameplay streaming budget can skip a whole instance while its textures upload.
+    // During loading use the same preloaded-or-synchronous path as the HUD.
+    auto update_world = [&](instance_queue& queue, std::vector<vk_ogf_snapshot_entry> const& entries)
+    {
+        if (snap.require_world_models)
+            queue.update_from_snapshot(m_context, m_models, entries, snap.name_arena, &m_newly_uploaded_models, resolver);
+        else
+            queue.update_from_snapshot(m_context, m_models, entries, snap.name_arena, &m_newly_uploaded_models, {}, step_async, async_req);
+    };
+    update_world(m_world, snap.world_entries);
+    update_world(m_shadow_only, snap.shadow_only_entries);
     m_hud.update_from_snapshot(m_context, m_models, snap.hud_entries, snap.name_arena, &m_newly_uploaded_models, resolver);
     m_cam.update_from_snapshot(m_context, m_models, snap.cam_entries, snap.name_arena, &m_newly_uploaded_models, resolver);
     auto const t2 = clock::now();

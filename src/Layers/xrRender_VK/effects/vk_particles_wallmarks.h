@@ -14,6 +14,10 @@
 namespace xray::render::vulkan
 {
 
+// Match the weapon's screen projection while keeping the depth range
+// and temporal jitter of the scene pass where the sprites are drawn.
+XRAY_RENDER_VK_API scene_camera hud_particle_camera(scene_camera const& world, float const (&hud_proj)[16]) noexcept;
+
 struct vk_particle
 {
     float position[3] = {0.0f, 0.0f, 0.0f};
