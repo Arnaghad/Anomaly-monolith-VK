@@ -69,6 +69,11 @@ public:
 
 	void construct(const void* data, unsigned size)
 	{
+		if (size > NET_PacketSizeLimit)
+		{
+			FATAL("NET_Packet::construct exceeds the 16 KiB buffer");
+			return;
+		}
 		memcpy(B.data, data, size);
 		B.count = size;
 	}
@@ -106,10 +111,14 @@ public:
 	{
 		R_ASSERT(inistream == NULL || w_allow);
 		VERIFY(p && count);
-		VERIFY(B.count + count < NET_PacketSizeLimit);
+		// Check the remaining capacity before adding count, which could wrap.
+		if (B.count > NET_PacketSizeLimit || count > NET_PacketSizeLimit - B.count)
+		{
+			FATAL("NET_Packet::w exceeds the 16 KiB buffer");
+			return;
+		}
 		CopyMemory(&B.data[B.count], p, count);
 		B.count += count;
-		VERIFY(B.count < NET_PacketSizeLimit);
 	}
 
 	void w_seek(u32 pos, const void* p, u32 count);

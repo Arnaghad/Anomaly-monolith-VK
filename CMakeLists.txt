@@ -593,6 +593,22 @@ if(XRAY_ENABLE_TESTS)
     add_test(NAME h0_xrcore_smoke COMMAND h0_xrcore_smoke)
     set_tests_properties(h0_xrcore_smoke PROPERTIES ENVIRONMENT "XRAY_NO_DIALOGS=1" TIMEOUT 60)
 
+    add_executable(h0_net_packet_bounds tests/h0_net_packet_bounds.cpp)
+    target_link_libraries(h0_net_packet_bounds PRIVATE xrCore)
+    add_test(NAME h0_net_packet_bounds COMMAND h0_net_packet_bounds)
+    add_test(NAME h0_net_packet_rejects_overflow
+        COMMAND ${CMAKE_COMMAND}
+            "-DTEST_PROGRAM=$<TARGET_FILE:h0_net_packet_bounds>"
+            "-DTEST_EMULATOR=${CMAKE_CROSSCOMPILING_EMULATOR}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/h0_net_packet_rejects_overflow.cmake")
+    set_tests_properties(h0_net_packet_bounds h0_net_packet_rejects_overflow PROPERTIES
+        ENVIRONMENT "XRAY_NO_DIALOGS=1" TIMEOUT 60)
+
+    add_executable(h0_lfs_directory tests/h0_lfs_directory.cpp)
+    target_link_libraries(h0_lfs_directory PRIVATE lua_extensions)
+    add_test(NAME h0_lfs_directory COMMAND h0_lfs_directory)
+    set_tests_properties(h0_lfs_directory PROPERTIES TIMEOUT 60)
+
     add_executable(npc_torch_motion_contract tests/npc_torch_motion_contract.cpp)
     target_link_libraries(npc_torch_motion_contract PRIVATE xrCore)
     add_test(NAME npc_torch_motion_contract COMMAND npc_torch_motion_contract)

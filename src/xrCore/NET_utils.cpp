@@ -24,7 +24,12 @@ u32 NET_Packet::r_begin(u16& type) // returns time of receiving
 
 void NET_Packet::w_seek(u32 pos, const void* p, u32 count)
 {
-	VERIFY(p && count && (pos + count <= B.count));
+	VERIFY(p && count);
+	if (B.count > NET_PacketSizeLimit || pos > B.count || count > B.count - pos)
+	{
+		FATAL("NET_Packet::w_seek exceeds the written data");
+		return;
+	}
 	CopyMemory(&B.data[pos], p, count);
 	//. INI_ASSERT (w_seek)
 }
