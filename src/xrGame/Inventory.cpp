@@ -438,7 +438,7 @@ bool CInventory::Slot(u16 slot_id, PIItem pIItem, bool bNotActivate, bool strict
 		bool sameslot = m_iActiveSlot == slot_id;
 		Activate(slot_id);
 
-		if (sameslot)
+		if (sameslot && g_actor && smart_cast<CActor*>(m_pOwner) == g_actor)
 		{
 			// Lucy: also call CActor_OnChangedSlot here (special case where you place an item into active slot)
 			::luabind::functor<void> funct;
@@ -882,14 +882,17 @@ void CInventory::Update()
 			}
 
 			// demonized: add on changed slot callback
-			::luabind::functor<void> funct;
 			auto prev_obj = ActiveItem() ? ActiveItem()->object().lua_game_object() : NULL;
 			auto prev_slot = m_iActiveSlot;
 			m_iActiveSlot = GetNextActiveSlot();
-			auto obj = ActiveItem() ? ActiveItem()->object().lua_game_object() : NULL;
-			if (ai().script_engine().functor("_G.CActor_OnChangedSlot", funct))
+			if (g_actor && smart_cast<CActor*>(m_pOwner) == g_actor)
 			{
-				funct(m_iActiveSlot, obj, prev_slot, prev_obj);
+				::luabind::functor<void> funct;
+				auto obj = ActiveItem() ? ActiveItem()->object().lua_game_object() : NULL;
+				if (ai().script_engine().functor("_G.CActor_OnChangedSlot", funct))
+				{
+					funct(m_iActiveSlot, obj, prev_slot, prev_obj);
+				}
 			}
 		}
 		else if ((GetNextActiveSlot() != NO_ACTIVE_SLOT) && ActiveItem() && ActiveItem()->cast_hud_item()->IsHidden())
