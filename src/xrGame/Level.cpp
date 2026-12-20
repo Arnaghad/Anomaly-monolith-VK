@@ -5,6 +5,9 @@
 #include "xrEngine/IGame_Persistent.h"
 #include "ParticlesObject.h"
 #include "Level.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_world.h"
+#endif
 #include "HUDManager.h"
 #include "xrServer.h"
 #include "NET_Queue.h"
@@ -935,6 +938,9 @@ void CLevel::OnFrame()
 	ProcessGameEvents();
 #ifdef SPAWN_ANTIFREEZE
 	ProcessSpawnEvents();
+#endif
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr::tick_level();
 #endif
 
 	if (m_bNeed_CrPr)

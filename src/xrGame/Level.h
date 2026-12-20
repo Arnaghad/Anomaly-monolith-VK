@@ -99,6 +99,7 @@ public:
 	// Network
 	u32 GetInterpolationSteps();
 	void SetInterpolationSteps(u32 InterpSteps);
+	void UpdateDeltaUpd(u32 LastTime);
 	bool InterpolationDisabled();
 	void ReculcInterpolationSteps();
 	u32 GetNumCrSteps() const { return m_dwNumSteps; }
@@ -135,7 +136,6 @@ private:
 	void make_NetCorrectionPrediction();
 	u32 m_dwDeltaUpdate = 0;
 	u32 m_dwLastNetUpdateTime = 0;
-	void UpdateDeltaUpd(u32 LastTime);
 	void BlockCheatLoad();
 	bool Connect2Server(const char* options);
 	void SendClientDigestToServer();

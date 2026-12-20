@@ -3,6 +3,7 @@
 #include "bridge/xrr_bridge_world.h"
 #include "net/xrr_content.h"
 #include "net/xrr_lan_session.h"
+#include "player/xrr_player_engine.h"
 #include "sync/xrr_world_engine.h"
 #include "xrEngine/XR_IOConsole.h"
 #include "xrEngine/xr_ioc_cmd.h"
@@ -36,6 +37,16 @@ std::string last_target_level;
 bool peer_boot_active = false;
 bool peer_world_built = false;
 std::uint32_t built_row_count = 0;
+std::uint16_t remote_avatar_id = no_entity_id;
+bool client_ready_sent = false;
+bool host_saw_client_ready = false;
+bool join_bulk_received = false;
+bool peer_live_sent = false;
+bool host_saw_peer_live = false;
+std::uint16_t local_state_seq = 0;
+std::uint32_t send_accum_ms = 0;
+std::optional<PlayerState> deferred_avatar_state;
+constexpr std::uint32_t player_state_period_ms = 60;
 constexpr auto cut_wait_timeout = std::chrono::seconds(30);
 constexpr auto create_wait_timeout = std::chrono::seconds(15);
 LanSession::State logged_state = LanSession::State::idle;
@@ -144,8 +155,26 @@ const char* world_rows_status_name()
     return "waiting";
 }
 
+void reset_avatar_state()
+{
+    if (remote_avatar_id != no_entity_id)
+    {
+        despawn_peer_avatar(remote_avatar_id);
+        remote_avatar_id = no_entity_id;
+    }
+    client_ready_sent = false;
+    host_saw_client_ready = false;
+    join_bulk_received = false;
+    peer_live_sent = false;
+    host_saw_peer_live = false;
+    local_state_seq = 0;
+    send_accum_ms = 0;
+    deferred_avatar_state.reset();
+}
+
 void reset_join_state()
 {
+    reset_avatar_state();
     received_world.reset();
     pending_load_level.reset();
     pending_world_create.reset();
@@ -165,7 +194,8 @@ void sync_world_join()
     if (session.state() != LanSession::State::connected)
     {
         if (received_world || pending_load_level || pending_world_create || peer_boot_active || peer_world_built ||
-            logged_world != LanSession::WorldRowsState::waiting)
+            remote_avatar_id != no_entity_id || host_saw_client_ready || client_ready_sent || peer_live_sent ||
+            host_saw_peer_live || logged_world != LanSession::WorldRowsState::waiting)
             reset_join_state();
         return;
     }
@@ -370,6 +400,45 @@ int lua_id_lease_status(lua_State* lua)
     lua_pushinteger(lua, static_cast<lua_Integer>(peer_leases.world_generation()));
     return 2;
 }
+
+int lua_is_peering(lua_State* lua)
+{
+    const bool peering = !session.is_host() &&
+        (session.state() == LanSession::State::connected || peer_boot_active || peer_world_built);
+    lua_pushboolean(lua, peering ? 1 : 0);
+    return 1;
+}
+
+int lua_avatar_status(lua_State* lua)
+{
+    const auto info = query_peer_avatar_telemetry(remote_avatar_id);
+    lua_createtable(lua, 0, 12);
+    lua_pushboolean(lua, info.spawned ? 1 : 0);
+    lua_setfield(lua, -2, "spawned");
+    lua_pushboolean(lua, info.online ? 1 : 0);
+    lua_setfield(lua, -2, "online");
+    lua_pushinteger(lua, static_cast<lua_Integer>(info.id));
+    lua_setfield(lua, -2, "id");
+    lua_pushboolean(lua, info.alive ? 1 : 0);
+    lua_setfield(lua, -2, "alive");
+    lua_pushboolean(lua, info.third_person ? 1 : 0);
+    lua_setfield(lua, -2, "third_person");
+    lua_pushnumber(lua, info.pos.x);
+    lua_setfield(lua, -2, "x");
+    lua_pushnumber(lua, info.pos.y);
+    lua_setfield(lua, -2, "y");
+    lua_pushnumber(lua, info.pos.z);
+    lua_setfield(lua, -2, "z");
+    lua_pushnumber(lua, info.body_yaw);
+    lua_setfield(lua, -2, "yaw");
+    lua_pushinteger(lua, static_cast<lua_Integer>(info.mstate));
+    lua_setfield(lua, -2, "mstate");
+    lua_pushinteger(lua, static_cast<lua_Integer>(info.applied));
+    lua_setfield(lua, -2, "applied");
+    lua_pushboolean(lua, (session.is_host() ? host_saw_peer_live : peer_live_sent) ? 1 : 0);
+    lua_setfield(lua, -2, "peer_live");
+    return 1;
+}
 }
 
 void register_lan_commands()
@@ -404,7 +473,8 @@ void register_lan_lua(lua_State* lua)
         {"status", lua_status}, {"character_status", lua_character_status},
         {"select_character", lua_select_character}, {"factions", lua_factions},
         {"world_rows_status", lua_world_rows_status}, {"world_join_status", lua_world_join_status},
-        {"id_lease_status", lua_id_lease_status}, {nullptr, nullptr}};
+        {"id_lease_status", lua_id_lease_status}, {"is_peering", lua_is_peering},
+        {"avatar_status", lua_avatar_status}, {nullptr, nullptr}};
     luaL_register(lua, "xrrazom_lan", methods);
     lua_pop(lua, 1);
 }
@@ -517,6 +587,87 @@ bool peer_world_build_active()
 
 void tick_level()
 {
+    if (session.state() != LanSession::State::connected || !local_actor_ready())
+        return;
+
+    if (!session.is_host())
+    {
+        if (peer_world_built && !client_ready_sent)
+        {
+            if (auto ready = build_local_client_ready(session.local_player_id(), session.faction()))
+            {
+                if (session.send_client_ready(*ready))
+                {
+                    client_ready_sent = true;
+                    Msg("[xrRazom] GUEST: CLIENT_READY sent (pos=%.2f,%.2f,%.2f lvid=%u gvid=%u)",
+                        ready->pos.x, ready->pos.y, ready->pos.z, ready->lvid, ready->gvid);
+                }
+            }
+        }
+        if (session.take_join_bulk_complete())
+        {
+            join_bulk_received = true;
+            if (!peer_live_sent)
+            {
+                if (session.send_peer_live())
+                {
+                    peer_live_sent = true;
+                    Msg("[xrRazom] GUEST: JOIN_BULK_COMPLETE received, PEER_LIVE sent");
+                    if (auto seed = sample_local_player_state(session.local_player_id(), ++local_state_seq, true))
+                        session.send_player_state(*seed, true);
+                }
+            }
+        }
+    }
+    else
+    {
+        if (auto ready = session.take_client_ready())
+        {
+            if (!host_saw_client_ready)
+            {
+                host_saw_client_ready = true;
+                if (remote_avatar_id != no_entity_id)
+                {
+                    despawn_peer_avatar(remote_avatar_id);
+                    remote_avatar_id = no_entity_id;
+                }
+                remote_avatar_id = spawn_peer_avatar(ready->pos, ready->lvid, ready->gvid, ready->visual, "Guest");
+                Msg("[xrRazom] HOST: CLIENT_READY received, avatar_id=%u", u32(remote_avatar_id));
+                if (auto seed = sample_local_player_state(session.local_player_id(), ++local_state_seq, true))
+                    session.send_player_state(*seed, true);
+                session.send_join_bulk_complete();
+            }
+        }
+        if (session.take_peer_live())
+        {
+            host_saw_peer_live = true;
+            Msg("[xrRazom] HOST: PEER_LIVE received");
+        }
+    }
+
+    for (const auto& state : session.take_player_states())
+    {
+        if (!session.is_host() && remote_avatar_id == no_entity_id)
+            remote_avatar_id = spawn_peer_avatar(state.pos, static_cast<std::uint32_t>(-1),
+                                                 current_local_gvid(), "", "Host");
+        if (remote_avatar_id != no_entity_id && !apply_peer_avatar_state(remote_avatar_id, state))
+            deferred_avatar_state = state;
+    }
+    if (deferred_avatar_state && remote_avatar_id != no_entity_id &&
+        apply_peer_avatar_state(remote_avatar_id, *deferred_avatar_state))
+        deferred_avatar_state.reset();
+
+    const bool sync_active = (session.is_host() && host_saw_client_ready) || (!session.is_host() && peer_live_sent);
+    if (sync_active)
+    {
+        send_accum_ms += current_time_delta_ms();
+        if (send_accum_ms >= player_state_period_ms)
+        {
+            send_accum_ms %= player_state_period_ms;
+            if (auto sample = sample_local_player_state(session.local_player_id(), ++local_state_seq, false))
+                session.send_player_state(*sample, false);
+        }
+    }
 }
 
 u16 draw_leased_id()
@@ -531,6 +682,7 @@ u16 draw_leased_id()
 
 void on_level_unload()
 {
+    reset_avatar_state();
     release_host_leases(host_leases);
     clear_peer_lease_pool(peer_leases);
 }

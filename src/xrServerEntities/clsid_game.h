@@ -231,3 +231,4 @@
 
 // demonized: Custom classes
 #define CLSID_OBJECT_W_SSRS			MK_CLSID('_','W','_','S','S','R','S',' ')
+#define CLSID_XRR_PEER_AVATAR		MK_CLSID('X','R','R','A','V','A','T','R')

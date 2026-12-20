@@ -331,6 +331,7 @@ public:
 
 	virtual const SRotation Orientation() const { return r_torso; };
 	SRotation& Orientation() { return r_torso; };
+	float xrr_model_yaw() const { return r_model_yaw; }
 
 	void g_SetAnimation(u32 mstate_rl);
 	void g_SetSprintAnimation(u32 mstate_rl, MotionID& head, MotionID& torso, MotionID& legs);

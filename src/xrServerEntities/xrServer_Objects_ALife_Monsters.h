@@ -347,7 +347,7 @@ SERVER_ENTITY_DECLARE_BEGIN3(CSE_ALifeCreatureActor, CSE_ALifeCreatureAbstract, 
 	virtual const CSE_Abstract* base() const;
 	virtual CSE_Abstract* init();
 	virtual void load(NET_Packet& tNetPacket);
-	virtual bool can_save() const { return true; }
+	virtual bool can_save() const;
 	virtual bool natural_weapon() const { return false; }
 	virtual bool natural_detector() const { return false; }
 #ifdef XRGAME_EXPORTS

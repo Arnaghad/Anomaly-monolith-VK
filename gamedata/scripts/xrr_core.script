@@ -1,0 +1,45 @@
+local NOP = function() end
+local RETURN_NIL = function() return nil end
+local RETURN_TRUE = function() return true end
+
+local function stub(owner, method, fn)
+    if owner and type(owner[method]) == "function" then
+        owner[method] = fn
+    end
+end
+
+function bind_avatar(obj)
+end
+
+function on_game_start()
+    if not (xrrazom_lan and xrrazom_lan.is_peering()) then
+        return
+    end
+
+    if sim_board and sim_board.simulation_board then
+        stub(sim_board.simulation_board, "fill_start_position", RETURN_NIL)
+        stub(sim_board.simulation_board, "create_squad", RETURN_NIL)
+        stub(sim_board.simulation_board, "create_squad_at_named_location", RETURN_NIL)
+        stub(sim_board.simulation_board, "assign_squad_to_smart", RETURN_NIL)
+    end
+
+    if smart_terrain and smart_terrain.se_smart_terrain then
+        stub(smart_terrain.se_smart_terrain, "try_respawn", NOP)
+        stub(smart_terrain.se_smart_terrain, "register_npc", NOP)
+    end
+
+    if sim_squad_scripted and sim_squad_scripted.sim_squad_scripted then
+        stub(sim_squad_scripted.sim_squad_scripted, "check_online_status", NOP)
+        stub(sim_squad_scripted.sim_squad_scripted, "remove_squad", NOP)
+        stub(sim_squad_scripted.sim_squad_scripted, "sim_available", NOP)
+        stub(sim_squad_scripted.sim_squad_scripted, "add_squad_member", NOP)
+    end
+
+    if sim_squad_bounty then
+        stub(sim_squad_bounty, "try_spawn", NOP)
+        stub(sim_squad_bounty, "spawn_timer", RETURN_TRUE)
+        stub(sim_squad_bounty, "state_timer", RETURN_TRUE)
+    end
+
+    log("[xrRazom] Peer simulation stubs installed")
+end

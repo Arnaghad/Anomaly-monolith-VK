@@ -1,0 +1,8 @@
+; CActor-derived peer avatar (class CXrrPeerAvatar). Inherits the full [actor]
+; parameter set; script_binding is a deliberate no-op because
+; bind_stalker.actor_init on a second actor would clobber db.actor, and an
+; empty value errors in CScriptBinder.
+[xrr_avatar]:actor
+class             = XRRAVATR
+script_binding    = xrr_core.bind_avatar
+character_profile = actor_stalker

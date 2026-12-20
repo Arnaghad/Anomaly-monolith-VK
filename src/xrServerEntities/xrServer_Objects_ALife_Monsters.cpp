@@ -11,6 +11,9 @@
 #include "xrServer_Objects_ALife_Monsters.h"
 #include "object_broker.h"
 #include "alife_human_brain.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "clsid_game.h"
+#endif
 
 
 #ifndef AI_COMPILER
@@ -1610,6 +1613,15 @@ void CSE_ALifeCreatureActor::FillProps		(LPCSTR pref, PropItemVec& items)
   	inherited2::FillProps		(pref,items);
 }
 #endif // #ifndef XRGAME_EXPORTS
+
+bool CSE_ALifeCreatureActor::can_save() const
+{
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (m_tClassID == CLSID_XRR_PEER_AVATAR)
+		return !!m_flags.test(flCanSave);
+#endif
+	return true;
+}
 
 #ifdef XRGAME_EXPORTS
 void CSE_ALifeCreatureActor::spawn_supplies()

@@ -20,6 +20,8 @@ private:
 
 private:
 	void fill_state(actor_mp_state& state);
+
+protected:
 	void process_packet(net_update&N);
 	void postprocess_packet(net_update_A& packet);
 

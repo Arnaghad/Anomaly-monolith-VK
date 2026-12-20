@@ -468,14 +468,19 @@ void CActor::Load(LPCSTR section)
 				sndHit[hit_type].back().create(_GetItem(hit_snds, i, tmp), st_Effect, sg_SourceType);
 			}
 			char buf[256];
+			const char* snd_prefix = *cName();
+#ifdef XRAY_ENABLE_XRRAZOM
+			if (CLS_ID == CLSID_XRR_PEER_AVATAR)
+				snd_prefix = "actor";
+#endif
 
-			::Sound->create(sndDie[0], strconcat(sizeof(buf), buf, *cName(), "\\die0"), st_Effect,
+			::Sound->create(sndDie[0], strconcat(sizeof(buf), buf, snd_prefix, "\\die0"), st_Effect,
 			                SOUND_TYPE_MONSTER_DYING);
-			::Sound->create(sndDie[1], strconcat(sizeof(buf), buf, *cName(), "\\die1"), st_Effect,
+			::Sound->create(sndDie[1], strconcat(sizeof(buf), buf, snd_prefix, "\\die1"), st_Effect,
 			                SOUND_TYPE_MONSTER_DYING);
-			::Sound->create(sndDie[2], strconcat(sizeof(buf), buf, *cName(), "\\die2"), st_Effect,
+			::Sound->create(sndDie[2], strconcat(sizeof(buf), buf, snd_prefix, "\\die2"), st_Effect,
 			                SOUND_TYPE_MONSTER_DYING);
-			::Sound->create(sndDie[3], strconcat(sizeof(buf), buf, *cName(), "\\die3"), st_Effect,
+			::Sound->create(sndDie[3], strconcat(sizeof(buf), buf, snd_prefix, "\\die3"), st_Effect,
 			                SOUND_TYPE_MONSTER_DYING);
 
 			m_HeavyBreathSnd.create(pSettings->r_string(section, "heavy_breath_snd"), st_Effect,

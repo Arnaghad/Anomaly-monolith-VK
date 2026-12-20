@@ -178,6 +178,9 @@
 
 #	include "actor_mp_server.h"
 #	include "actor_mp_client.h"
+#	ifdef XRAY_ENABLE_XRRAZOM
+#		include "xrRazom/player/xrr_peer_avatar.h"
+#	endif
 #	include "smart_cover_object.h"
 
 #include "../xrGame/HolderEntityObject.h"
@@ -236,6 +239,9 @@ void CObjectFactory::register_classes()
 #	else // #ifndef NO_SINGLE
 		ADD(CActorMP,CSE_ActorMP	,CLSID_OBJECT_ACTOR				,"actor");
 #	endif // #ifndef NO_SINGLE
+#	ifdef XRAY_ENABLE_XRRAZOM
+	ADD(CXrrPeerAvatar, CSE_ALifeCreatureActor, CLSID_XRR_PEER_AVATAR, "xrr_avatar");
+#	endif
 #else // NO_XR_GAME
 	ADD(CActor					,CSE_ALifeCreatureActor			,CLSID_OBJECT_ACTOR				,"actor");
 #endif // NO_XR_GAME

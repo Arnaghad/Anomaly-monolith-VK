@@ -1246,7 +1246,12 @@ add_library(xrGame STATIC
 )
 
 if(XRAY_ENABLE_XRRAZOM)
-    target_sources(xrGame PRIVATE xrRazom/xrr_engine_session.cpp xrRazom/sync/xrr_world_rows_capture.cpp)
+    target_sources(xrGame PRIVATE
+        xrRazom/xrr_engine_session.cpp
+        xrRazom/sync/xrr_world_rows_capture.cpp
+        xrRazom/player/xrr_peer_avatar.cpp
+        xrRazom/player/xrr_player_engine.cpp
+    )
     target_link_libraries(xrGame PRIVATE xrr_lan_session xrr_content)
     target_compile_definitions(xrGame PRIVATE XRAY_ENABLE_XRRAZOM)
 endif()
