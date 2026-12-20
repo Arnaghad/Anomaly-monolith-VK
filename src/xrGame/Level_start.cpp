@@ -13,6 +13,9 @@
 #include "string_table.h"
 #include "UIGameCustom.h"
 #include "ui/UICDkey.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_world.h"
+#endif
 
 int g_cl_save_demo = 0;
 extern XRCORE_API bool g_allow_heap_min;
@@ -91,8 +94,15 @@ bool CLevel::net_Start(const char* op_server, const char* op_client)
 		}
 	}
 	//---------------------------------------------------------------------------
+#ifdef XRAY_ENABLE_XRRAZOM
+	g_loading_events.push_back(LOADING_EVENT(this, &CLevel::xrr_net_start_await_cut));
+#endif
 	g_loading_events.push_back(LOADING_EVENT(this, &CLevel::net_start1));
 	g_loading_events.push_back(LOADING_EVENT(this, &CLevel::net_start2));
+#ifdef XRAY_ENABLE_XRRAZOM
+	g_loading_events.push_back(LOADING_EVENT(this, &CLevel::xrr_net_start_hold));
+	g_loading_events.push_back(LOADING_EVENT(this, &CLevel::xrr_net_start_world));
+#endif
 	g_loading_events.push_back(LOADING_EVENT(this, &CLevel::net_start3));
 	g_loading_events.push_back(LOADING_EVENT(this, &CLevel::net_start4));
 	g_loading_events.push_back(LOADING_EVENT(this, &CLevel::net_start5));
@@ -104,8 +114,53 @@ bool CLevel::net_Start(const char* op_server, const char* op_client)
 shared_str level_version(const shared_str& server_options);
 shared_str level_name(const shared_str& server_options);
 
+#ifdef XRAY_ENABLE_XRRAZOM
+bool CLevel::xrr_net_start_await_cut()
+{
+	const xrr::BootHold result = xrr::await_world_cut();
+	if (result == xrr::BootHold::wait)
+		return false;
+	if (result == xrr::BootHold::abort)
+		net_start_result_total = FALSE;
+	return true;
+}
+
+bool CLevel::xrr_net_start_hold()
+{
+	if (!net_start_result_total)
+		return true;
+	const xrr::BootHold result = xrr::await_world_create();
+	if (result == xrr::BootHold::wait)
+		return false;
+	if (result == xrr::BootHold::abort)
+	{
+		if (Server)
+		{
+			Server->Disconnect();
+			xr_delete(Server);
+		}
+		net_start_result_total = FALSE;
+	}
+	return true;
+}
+
+bool CLevel::xrr_net_start_world()
+{
+	if (net_start_result_total && m_caServerOptions.size())
+	{
+		xrr::apply_world_create();
+		Server->SLS_Default();
+		map_data.m_name = Server->level_name(m_caServerOptions);
+		if (!g_dedicated_server)
+			g_pGamePersistent->LoadTitle(true, map_data.m_name);
+	}
+	return true;
+}
+#endif
+
 bool CLevel::net_start1()
 {
+	if (!net_start_result_total) return true;
 	// Start client and server if need it
 	if (m_caServerOptions.size())
 	{
@@ -161,10 +216,12 @@ bool CLevel::net_start2()
 			Msg("! Failed to start server.");
 			return true;
 		}
+#ifndef XRAY_ENABLE_XRRAZOM
 		Server->SLS_Default();
 		map_data.m_name = Server->level_name(m_caServerOptions);
 		if (!g_dedicated_server)
 			g_pGamePersistent->LoadTitle(true, map_data.m_name);
+#endif
 	}
 	return true;
 }

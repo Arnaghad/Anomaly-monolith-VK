@@ -401,6 +401,7 @@ void LanSession::on_status(const SteamNetConnectionStatusChangedCallback_t& even
     if (event.m_info.m_eState == k_ESteamNetworkingConnectionState_Connected && !is_host())
     {
         state_ = State::checking;
+        deadline_ = Clock::now() + handshake_timeout;
         if (!send_reliable(connection_, outgoing_hello_))
             remote_close_ = failure;
     }

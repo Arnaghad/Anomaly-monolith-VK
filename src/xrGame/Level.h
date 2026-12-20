@@ -183,6 +183,11 @@ protected:
 	LevelMapSyncData map_data;
 	bool synchronize_map_data();
 	bool synchronize_client();
+#ifdef XRAY_ENABLE_XRRAZOM
+	bool xr_stdcall xrr_net_start_await_cut();
+	bool xr_stdcall xrr_net_start_hold();
+	bool xr_stdcall xrr_net_start_world();
+#endif
 	bool xr_stdcall net_start1();
 	bool xr_stdcall net_start2();
 	bool xr_stdcall net_start3();

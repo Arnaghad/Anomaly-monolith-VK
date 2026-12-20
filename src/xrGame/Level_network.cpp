@@ -131,9 +131,14 @@ extern CUISequencer* g_tutorial2;
 #include "xrRazom/xrr_engine_session.h"
 #endif
 
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_world.h"
+#endif
+
 void CLevel::net_Stop()
 {
 #ifdef XRAY_ENABLE_XRRAZOM
+	xrr::on_level_unload();
 	xrr::close_lan();
 #endif
 	Msg("- Disconnect");

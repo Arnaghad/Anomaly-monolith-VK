@@ -20,6 +20,9 @@
 #include "graph_engine.h"
 #include "xrServer.h"
 #include "alife_human_brain.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_world.h"
+#endif
 
 using namespace ALife;
 
@@ -65,6 +68,12 @@ void CALifeSurgeManager::spawn_new_objects()
 {
 	fill_spawned_objects();
 	spawns().fill_new_spawns(m_temp_spawns, time_manager().game_time(), m_temp_spawned_objects);
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr::peer_build_begin(m_temp_spawns);
+#endif
 	spawn_new_spawns();
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr::peer_build_end();
+#endif
 	VERIFY(graph().actor());
 }

@@ -82,12 +82,26 @@ local function on_main_menu_init()
     installed = true
     local menu_class = ui_main_menu.main_menu
     local original_update = menu_class.Update
+    local booted_join = false
     menu_class.Update = function(self, ...)
         original_update(self, ...)
         local state, _, hosting = xrrazom_lan.character_status()
         if not hosting and state == "choosing" and self:IsShown() and not self.xrr_lan_character then
             self.xrr_lan_character = XrrLanCharacterDialog(self)
             self.xrr_lan_character:ShowDialog(true)
+        end
+        if not hosting and xrrazom_lan.world_join_status then
+            local join_state = xrrazom_lan.world_join_status()
+            if join_state == "idle" then
+                booted_join = false
+            elseif join_state == "loading" and not level.present() and not booted_join then
+                booted_join = true
+                if self.xrr_lan_character then
+                    self.xrr_lan_character:Close()
+                end
+                device():pause(false)
+                exec_console_cmd("start server(all/single/alife/new) client(localhost)")
+            end
         end
     end
 end

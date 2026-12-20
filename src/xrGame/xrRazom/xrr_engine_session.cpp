@@ -1,12 +1,15 @@
 #include "../StdAfx.h"
 #include "xrr_engine_session.h"
+#include "bridge/xrr_bridge_world.h"
 #include "net/xrr_content.h"
 #include "net/xrr_lan_session.h"
-#include "sync/xrr_world_rows_codec.h"
+#include "sync/xrr_world_engine.h"
 #include "xrEngine/XR_IOConsole.h"
 #include "xrEngine/xr_ioc_cmd.h"
 
+#include <chrono>
 #include <random>
+#include <thread>
 
 extern "C"
 {
@@ -22,7 +25,19 @@ constexpr const char* lan_id_file = "xrrazom_lan_id.bin";
 constexpr std::uint64_t lan_id_mask = (std::uint64_t{1} << 48) - 1;
 constexpr int default_port = 27015;
 LanSession session;
+HostIdLeaseBook host_leases;
+PeerIdLeasePool peer_leases;
 std::optional<WorldRowsSnapshot> received_world;
+std::optional<LoadLevelTarget> pending_load_level;
+std::optional<WorldCreateBundle> pending_world_create;
+std::optional<std::chrono::steady_clock::time_point> await_cut_deadline;
+std::optional<std::chrono::steady_clock::time_point> await_create_deadline;
+std::string last_target_level;
+bool peer_boot_active = false;
+bool peer_world_built = false;
+std::uint32_t built_row_count = 0;
+constexpr auto cut_wait_timeout = std::chrono::seconds(30);
+constexpr auto create_wait_timeout = std::chrono::seconds(15);
 LanSession::State logged_state = LanSession::State::idle;
 LanSession::CharacterState logged_character = LanSession::CharacterState::unavailable;
 LanSession::WorldRowsState logged_world = LanSession::WorldRowsState::waiting;
@@ -129,15 +144,42 @@ const char* world_rows_status_name()
     return "waiting";
 }
 
-void sync_world_rows()
+void reset_join_state()
+{
+    received_world.reset();
+    pending_load_level.reset();
+    pending_world_create.reset();
+    await_cut_deadline.reset();
+    await_create_deadline.reset();
+    last_target_level.clear();
+    peer_boot_active = false;
+    peer_world_built = false;
+    built_row_count = 0;
+    logged_world = LanSession::WorldRowsState::waiting;
+    release_host_leases(host_leases);
+    clear_peer_lease_pool(peer_leases);
+}
+
+void sync_world_join()
 {
     if (session.state() != LanSession::State::connected)
     {
-        received_world.reset();
-        logged_world = LanSession::WorldRowsState::waiting;
+        if (received_world || pending_load_level || pending_world_create || peer_boot_active || peer_world_built ||
+            logged_world != LanSession::WorldRowsState::waiting)
+            reset_join_state();
         return;
     }
 
+    if (auto load_level = session.take_load_level())
+    {
+        Msg("[xrRazom] LOAD_LEVEL received: %s (gvid=%u, lvid=%u)",
+            load_level->level_name.c_str(), load_level->gvid, load_level->lvid);
+        last_target_level = load_level->level_name;
+        pending_load_level = std::move(*load_level);
+        peer_boot_active = true;
+        peer_world_built = false;
+        built_row_count = 0;
+    }
     if (auto packed = session.take_world_rows())
     {
         auto snapshot = unpack_world_rows(*packed);
@@ -150,6 +192,21 @@ void sync_world_rows()
             snapshot->row_count, snapshot->raw.size(), snapshot->crc);
         received_world = std::move(*snapshot);
     }
+    if (auto create = session.take_world_create())
+    {
+        Msg("[xrRazom] WORLD_CREATE received: %zu leased IDs, faction=%s",
+            create->lease_ids.size(), create->faction.c_str());
+        pending_world_create = std::move(*create);
+    }
+    if (auto grant = session.take_lease_grant())
+        apply_peer_lease_grant_or_stash(peer_leases, *grant);
+    if (auto refill = session.take_lease_refill())
+    {
+        const auto ids = grant_host_lease_refill(host_leases, session.peer_id(), refill->wanted);
+        if (!ids.empty())
+            session.send_lease_grant(ids);
+    }
+
     const auto world_state = session.world_rows_state();
     if (world_state == LanSession::WorldRowsState::sent && logged_world != world_state)
         Msg("[xrRazom] WORLD_ROWS sent");
@@ -159,16 +216,19 @@ void sync_world_rows()
         session.character_state() != LanSession::CharacterState::selected || !world_rows_capture_ready())
         return;
 
-    auto snapshot = capture_world_rows();
-    if (!snapshot)
+    auto captured = capture_world_join(host_leases, session.peer_id(), session.faction());
+    if (!captured)
     {
-        session.fail_world_rows(snapshot.error());
+        session.fail_world_rows(captured.error());
         return;
     }
     Msg("[xrRazom] WORLD_ROWS captured: %u bytes, %zu compressed, CRC %08x",
-        snapshot->raw_size, snapshot->packed.size(), snapshot->raw_crc);
-    if (!session.send_world_rows(std::move(*snapshot)))
-        session.fail_world_rows("Cannot start sending the xrRazom world snapshot");
+        captured->rows.raw_size, captured->rows.packed.size(), captured->rows.raw_crc);
+    if (!session.send_world_join(captured->target, std::move(captured->rows), captured->create))
+    {
+        release_host_leases(host_leases);
+        session.fail_world_rows("Cannot start sending the xrRazom world join bundle");
+    }
 }
 
 std::string start_lan(bool host, std::string_view address)
@@ -290,7 +350,24 @@ int lua_factions(lua_State* lua)
 int lua_world_rows_status(lua_State* lua)
 {
     lua_pushstring(lua, world_rows_status_name());
-    lua_pushinteger(lua, received_world ? received_world->row_count : 0);
+    lua_pushinteger(lua, received_world ? received_world->row_count : built_row_count);
+    return 2;
+}
+
+int lua_world_join_status(lua_State* lua)
+{
+    const char* status = peer_world_built ? "ready" : (peer_boot_active ? "loading" : "idle");
+    lua_pushstring(lua, status);
+    lua_pushlstring(lua, last_target_level.data(), last_target_level.size());
+    lua_pushinteger(lua, built_row_count);
+    return 3;
+}
+
+int lua_id_lease_status(lua_State* lua)
+{
+    const auto size = session.is_host() ? host_leases.lease_size(session.peer_id()) : peer_leases.size();
+    lua_pushinteger(lua, static_cast<lua_Integer>(size));
+    lua_pushinteger(lua, static_cast<lua_Integer>(peer_leases.world_generation()));
     return 2;
 }
 }
@@ -326,7 +403,8 @@ void register_lan_lua(lua_State* lua)
     const luaL_Reg methods[]{{"host", lua_host}, {"join", lua_join}, {"leave", lua_leave},
         {"status", lua_status}, {"character_status", lua_character_status},
         {"select_character", lua_select_character}, {"factions", lua_factions},
-        {"world_rows_status", lua_world_rows_status}, {nullptr, nullptr}};
+        {"world_rows_status", lua_world_rows_status}, {"world_join_status", lua_world_join_status},
+        {"id_lease_status", lua_id_lease_status}, {nullptr, nullptr}};
     luaL_register(lua, "xrrazom_lan", methods);
     lua_pop(lua, 1);
 }
@@ -334,7 +412,7 @@ void register_lan_lua(lua_State* lua)
 void poll_lan()
 {
     session.poll();
-    sync_world_rows();
+    sync_world_join();
     log_status();
     log_character_status();
 }
@@ -342,8 +420,109 @@ void poll_lan()
 void close_lan()
 {
     session.stop();
-    sync_world_rows();
+    reset_join_state();
     log_status();
     log_character_status();
+}
+
+BootHold await_world_cut()
+{
+    if (session.state() != LanSession::State::connected || session.is_host())
+        return BootHold::proceed;
+    if (!peer_boot_active)
+    {
+        close_lan();
+        return BootHold::proceed;
+    }
+    if ((received_world && pending_world_create) || peer_world_built)
+    {
+        await_cut_deadline.reset();
+        return BootHold::proceed;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    if (!await_cut_deadline)
+        await_cut_deadline = now + cut_wait_timeout;
+    if (now >= *await_cut_deadline)
+    {
+        Msg("![xrRazom] Timed out waiting for WORLD_ROWS snapshot");
+        close_lan();
+        return BootHold::abort;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    return BootHold::wait;
+}
+
+BootHold await_world_create()
+{
+    if (session.state() != LanSession::State::connected || session.is_host() || !peer_boot_active)
+        return BootHold::proceed;
+    if (pending_world_create)
+    {
+        await_create_deadline.reset();
+        return BootHold::proceed;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    if (!await_create_deadline)
+        await_create_deadline = now + create_wait_timeout;
+    if (now >= *await_create_deadline)
+    {
+        Msg("![xrRazom] Timed out waiting for WORLD_CREATE");
+        close_lan();
+        return BootHold::abort;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    return BootHold::wait;
+}
+
+void apply_world_create()
+{
+    if (!peer_boot_active || !pending_world_create)
+        return;
+    apply_peer_world_create_state(peer_leases, *pending_world_create);
+    pending_world_create.reset();
+    peer_boot_active = false;
+    peer_world_built = true;
+}
+
+void peer_build_begin(xr_vector<u16>& spawns)
+{
+    if (peer_boot_active && pending_world_create)
+        prepare_peer_lease_pool(peer_leases, pending_world_create->lease_ids);
+    if (peer_boot_active && received_world)
+        filter_peer_build_spawns(spawns);
+}
+
+void peer_build_end()
+{
+    if (peer_boot_active && received_world)
+    {
+        built_row_count = apply_peer_world_rows(*received_world);
+        received_world.reset();
+    }
+}
+
+bool relocate_join_actor(CSE_ALifeCreatureActor* actor)
+{
+    if (!peer_boot_active || !pending_load_level)
+        return false;
+    const bool relocated = apply_peer_actor_relocation(actor, *pending_load_level);
+    pending_load_level.reset();
+    return relocated;
+}
+
+u16 draw_leased_id()
+{
+    if (session.is_host() || session.state() != LanSession::State::connected || !peer_world_built)
+        return no_entity_id;
+    const auto result = peer_leases.draw(current_device_frame());
+    if (result.refill_wanted > 0)
+        session.send_lease_refill(result.refill_wanted);
+    return result.id.value_or(no_entity_id);
+}
+
+void on_level_unload()
+{
+    release_host_leases(host_leases);
+    clear_peer_lease_pool(peer_leases);
 }
 }

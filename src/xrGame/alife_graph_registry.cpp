@@ -9,6 +9,9 @@
 #include "StdAfx.h"
 #include "alife_graph_registry.h"
 #include "../xrEngine/x_ray.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_world.h"
+#endif
 
 using namespace ALife;
 
@@ -55,6 +58,9 @@ void CALifeGraphRegistry::update(CSE_ALifeDynamicObject* object)
 	{
 		m_actor = smart_cast<CSE_ALifeCreatureActor*>(object);
 		R_ASSERT2(m_actor, "Invalid flag M_SPAWN_OBJECT_ASPLAYER for non-actor object!");
+#ifdef XRAY_ENABLE_XRRAZOM
+		xrr::relocate_join_actor(m_actor);
+#endif
 	}
 
 	if (m_actor && !m_level)

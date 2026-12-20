@@ -85,6 +85,9 @@ namespace file_transfer
 
 class clientdata_proxy;
 class server_info_uploader;
+#ifdef XRAY_ENABLE_XRRAZOM
+namespace xrr { u16 draw_leased_id(); }
+#endif
 
 class xrServer : public IPureServer
 {
@@ -176,6 +179,14 @@ public:
 
 	IC u16 PerformIDgen(u16 ID)
 	{
+#ifdef XRAY_ENABLE_XRRAZOM
+		if (0xffff == ID)
+		{
+			const u16 leased = xrr::draw_leased_id();
+			if (0xffff != leased)
+				return (leased);
+		}
+#endif
 		return (m_tID_Generator.tfGetID(ID));
 	}
 
