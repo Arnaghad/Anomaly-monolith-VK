@@ -339,6 +339,12 @@ if(XRAY_ENABLE_TESTS)
     add_executable(xrr_world_rows_contract tests/xrr_world_rows_contract.cpp)
     target_link_libraries(xrr_world_rows_contract PRIVATE xrr_content xrCore)
     add_test(NAME xrr_world_rows_contract COMMAND xrr_world_rows_contract)
+
+    add_executable(id_generator_contract tests/id_generator_contract.cpp)
+    target_compile_features(id_generator_contract PRIVATE cxx_std_23)
+    target_include_directories(id_generator_contract PRIVATE "${MONOLITH_SRC_ROOT}/xrGame")
+    target_link_libraries(id_generator_contract PRIVATE xrCore)
+    add_test(NAME id_generator_contract COMMAND id_generator_contract)
 endif()
 
 # Layer 1: Third-party & Foundation Engine Subsystems

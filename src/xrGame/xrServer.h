@@ -184,6 +184,27 @@ public:
 		return (m_tID_Generator.vfFreeID(ID, time));
 	}
 
+	IC u32 free_id_count() const
+	{
+		return (m_tID_Generator.free_count());
+	}
+
+	IC bool can_reserve_ids(u32 count) const
+	{
+		return (m_tID_Generator.can_reserve(count));
+	}
+
+	IC bool xrr_id_is_free(u16 ID) const
+	{
+		return (m_tID_Generator.bIsFree(ID));
+	}
+
+	IC u32 xrr_id_block_size() const { return (m_tID_Generator.uBlockSize()); }
+	IC u32 xrr_id_block_count() const { return (m_tID_Generator.uBlockCount()); }
+	IC u32 xrr_id_used_count() const { return (m_tID_Generator.uUsedCount()); }
+	IC u32 xrr_id_used_block_top() const { return (m_tID_Generator.uUsedBlockTop()); }
+	IC u32 xrr_id_block_used_count(u32 block) const { return (m_tID_Generator.uBlockUsedCount(block)); }
+
 	void Perform_connect_spawn(CSE_Abstract* E, xrClientData* to, NET_Packet& P);
 	void Perform_transfer(NET_Packet& PR, NET_Packet& PT, CSE_Abstract* what, CSE_Abstract* from, CSE_Abstract* to);
 	void Perform_reject(CSE_Abstract* what, CSE_Abstract* from, int delta);

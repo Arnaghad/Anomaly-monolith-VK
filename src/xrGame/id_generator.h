@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <algorithm>
+
 template <
 	typename TIME_ID,
 	typename TYPE_ID,
@@ -56,6 +58,13 @@ private:
 		return (l_tBlockID);
 	}
 
+	IC CHUNK_ID tfInitialCount(u32 tBlockID) const
+	{
+		const u32 l_tFirst = u32(tMinValue) + tBlockID * u32(tBlockSize);
+		const u32 l_tLast = l_tFirst + u32(tBlockSize) - 1;
+		return (CHUNK_ID(l_tLast <= u32(tMaxValue) ? u32(tBlockSize) : (u32(tMaxValue) - l_tFirst + 1)));
+	}
+
 	IC VALUE_ID tfGetFromBlock(SID_Block& l_tID_Block, VALUE_ID tValueID)
 	{
 		VERIFY(l_tID_Block.m_tCount);
@@ -90,6 +99,56 @@ public:
 		VERIFY(m_available_count == m_tBlockCount);
 		for (u32 j = 0; j < m_tBlockCount; ++j)
 			std::reverse(m_tppBlocks[j].m_tpIDs, m_tppBlocks[j].m_tpIDs + m_tppBlocks[j].m_tCount);
+	}
+
+	IC u32 free_count() const
+	{
+		u32 result = 0;
+		for (u32 j = 0; j < m_tBlockCount; ++j)
+			result += m_tppBlocks[j].m_tCount;
+		return (result);
+	}
+
+	IC bool can_reserve(u32 count) const
+	{
+		return (count <= free_count());
+	}
+
+	IC bool bIsFree(VALUE_ID tValueID) const
+	{
+		const u32 l_tRel = u32(tValueID) - u32(tMinValue);
+		if (l_tRel > (u32(tMaxValue) - u32(tMinValue)))
+			return (false);
+		const u32 l_tBlockID = l_tRel / u32(tBlockSize);
+		const SID_Block& l_tID_Block = m_tppBlocks[l_tBlockID];
+		const TYPE_ID l_tOffset = TYPE_ID(l_tRel % u32(tBlockSize));
+		const TYPE_ID* l_tpEnd = l_tID_Block.m_tpIDs + l_tID_Block.m_tCount;
+		return (std::find(l_tID_Block.m_tpIDs, l_tpEnd, l_tOffset) != l_tpEnd);
+	}
+
+	IC u32 uBlockCount() const { return (u32(m_tBlockCount)); }
+	IC u32 uBlockSize() const { return (u32(tBlockSize)); }
+
+	IC u32 uBlockUsedCount(u32 tBlockID) const
+	{
+		VERIFY(tBlockID < m_tBlockCount);
+		return (u32(tfInitialCount(tBlockID)) - u32(m_tppBlocks[tBlockID].m_tCount));
+	}
+
+	IC u32 uUsedCount() const
+	{
+		u32 l_tUsed = 0;
+		for (u32 j = 0; j < m_tBlockCount; ++j)
+			l_tUsed += uBlockUsedCount(j);
+		return (l_tUsed);
+	}
+
+	IC u32 uUsedBlockTop() const
+	{
+		u32 j = m_tBlockCount;
+		while (j && !uBlockUsedCount(j - 1))
+			--j;
+		return (j);
 	}
 
 	IC VALUE_ID tfGetID(VALUE_ID tValueID = tInvalidValueID)
