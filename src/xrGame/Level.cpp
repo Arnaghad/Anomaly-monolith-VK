@@ -80,42 +80,6 @@ u32 lvInterpSteps = 0;
 #ifdef SPAWN_ANTIFREEZE
 BOOL spawn_antifreeze = TRUE;
 BOOL spawn_antifreeze_debug = FALSE;
-static HANDLE prefetch_thread_signal;
-
-static void unpausePrefetchThreadSignal()
-{
-	//if (spawn_antifreeze_debug) Msg("prefetch_thread_signal Set");
-	SetEvent(prefetch_thread_signal);
-}
-
-static void pausePrefetchThreadSignal()
-{
-	//if (spawn_antifreeze_debug) Msg("prefetch_thread_signal Reset");
-	ResetEvent(prefetch_thread_signal);
-}
-
-static void closePrefetchThreadSignal()
-{
-	if (spawn_antifreeze_debug) Msg("prefetch_thread_signal Close");
-	CloseHandle(prefetch_thread_signal);
-}
-
-static void createPrefetchThreadSignal()
-{
-	if (spawn_antifreeze_debug) Msg("prefetch_thread_signal CreateEvent");
-	prefetch_thread_signal = CreateEvent(nullptr, TRUE, FALSE, nullptr);
-}
-
-struct spawn_and_prefetch_events
-{
-	NET_Queue_Event* spawn_events = nullptr;
-    spawn_events_data_map* spawn_events_data = nullptr;
-    prefetch_event_queue* prefetch_events = nullptr;
-    models_set* prefetched_models = nullptr;
-    std::atomic<bool>* closeSignal = nullptr;
-    std::atomic<bool>* exitedSignal = nullptr;
-    xrSRWLock* prefetch_lock = nullptr;
-};
 
 u16	GetSpawnInfo(NET_Packet& P, u16& parent_id, shared_str& section)
 {
@@ -154,7 +118,6 @@ struct ProcessNetPacket : public intrusive_base_nonatomic
 
 struct ProcessGameEventsData : ProcessNetPacket
 {
-    prefetch_event E;
     NET_Packet PRespond;
 };
 
@@ -269,15 +232,7 @@ CLevel::CLevel() :
     g_player_hud->load_default();
 
 #ifdef SPAWN_ANTIFREEZE
-    spawn_events = xr_new<NET_Queue_Event>();
-    spawn_events_data = xr_new<spawn_events_data_map>();
-    prefetch_events = xr_new<prefetch_event_queue>();
-    prefetched_models = xr_new<models_set>();
-    closeSignal.store(false, std::memory_order_release);
-    prefetchThreadExited.store(false, std::memory_order_release);
-    auto events = new spawn_and_prefetch_events({ spawn_events, spawn_events_data, prefetch_events, prefetched_models, &closeSignal, &prefetchThreadExited, &prefetch_lock });
-    createPrefetchThreadSignal();
-    thread_spawn(ProcessPrefetchEvents, "Pre-Spawn Prefetcher Thread", 0, events);
+    StartSpawnPrefetch();
     Msg("CLevel::CLevel() Spawn Antifreeze initialized");
 #endif
 
@@ -289,6 +244,9 @@ extern CAI_Space* g_ai_space;
 
 CLevel::~CLevel()
 {
+#ifdef SPAWN_ANTIFREEZE
+	StopSpawnPrefetch();
+#endif
 	// Unbind parallel delegates before destroying game/Lua/map subsystems.
 	Device.LuaGC.clear();
 	Device.LuaGCDebug.clear();
@@ -336,18 +294,6 @@ CLevel::~CLevel()
         ai().script_engine().remove_script_process(ScriptEngine::eScriptProcessorLevel);
     xr_delete(game);
     xr_delete(game_events);
-
-#ifdef SPAWN_ANTIFREEZE
-    // Signal ProcessPrefetchEvents to exit and wait for completion BEFORE deleting queues/locks.
-    closeSignal.store(true, std::memory_order_release);
-    unpausePrefetchThreadSignal();
-    for (int wait_it = 0; wait_it < 5000 && !prefetchThreadExited.load(std::memory_order_acquire); ++wait_it)
-        Sleep(1);
-    xr_delete(spawn_events);
-    xr_delete(spawn_events_data);
-    xr_delete(prefetch_events);
-    xr_delete(prefetched_models);
-#endif
 
     xr_delete(m_pBulletManager);
     xr_delete(pStatGraphR);
@@ -503,238 +449,197 @@ void CLevel::cl_Process_Event(u16 dest, u16 type, NET_Packet& P)
 
 //AVO: used by SPAWN_ANTIFREEZE (by alpet, edited by demonized)
 #ifdef SPAWN_ANTIFREEZE
-bool CLevel::PostponedSpawnFind(u16 id, const NET_Event& E) const
+void CLevel::StartSpawnPrefetch()
 {
-    auto data = make_intrusive<ProcessNetPacket>();
-    NET_Packet& P = data->P;
-    E.implication(P);
-    return PostponedSpawnFind(id, P);
+    stop_prefetch.store(false, std::memory_order_release);
+    prefetch_signal = CreateEvent(nullptr, FALSE, FALSE, nullptr);
+    if (!prefetch_signal)
+    {
+        Msg("! Could not create the model prefetch event");
+        return;
+    }
+    try
+    {
+        prefetch_thread = std::thread([this]
+        {
+            thread_name("Pre-Spawn Prefetcher Thread");
+            _initialize_cpu_thread();
+            PROF_THREAD("Pre-Spawn Prefetcher Thread");
+            ProcessPrefetchEvents();
+        });
+    }
+    catch (const std::system_error& error)
+    {
+        CloseHandle(prefetch_signal);
+        prefetch_signal = nullptr;
+        Msg("! Could not start model prefetch: %s", error.what());
+        return;
+    }
+    if (spawn_antifreeze_debug)
+        Msg("[Spawn Antifreeze] model prefetch worker started");
 }
 
-bool CLevel::PostponedSpawnFind(u16 id, NET_Packet& P) const
+void CLevel::StopSpawnPrefetch()
 {
-    u16 parent_id;
-    shared_str section;
-    return id == GetSpawnInfo(P, parent_id, section);
+    stop_prefetch.store(true, std::memory_order_release);
+    if (prefetch_thread.joinable())
+    {
+        SetEvent(prefetch_signal);
+        prefetch_thread.join();
+        CloseHandle(prefetch_signal);
+        prefetch_signal = nullptr;
+        if (spawn_antifreeze_debug)
+            Msg("[Spawn Antifreeze] model prefetch worker stopped");
+    }
+
+    prefetch_events.clear();
+    ready_spawn_events.clear();
+    prefetch_in_flight.clear();
+    prefetched_models.clear();
+    spawn_generations.clear();
+}
+
+u32 CLevel::SpawnGeneration(u16 id) const
+{
+    const auto generation = spawn_generations.find(id);
+    return generation == spawn_generations.end() ? 0 : generation->second;
 }
 
 bool CLevel::PostponedSpawn(u16 id)
 {
-    PROF_EVENT("ProcessGameEvents PostponedSpawn");
-
-    xrSRWLockGuard g(prefetch_lock, true);
-    auto queue = prefetch_events;
-    auto it = std::find_if(queue->begin(), queue->end(), [id, this](prefetch_event& E) { return PostponedSpawnFind(id, E.p); });
-
-    auto& queue2 = spawn_events->queue;
-    auto it2 = std::find_if(queue2.begin(), queue2.end(), [id, this](const NET_Event& E) { return PostponedSpawnFind(id, E); });
-    return it != queue->end() || it2 != queue2.end();
+    xrSRWLockGuard guard(prefetch_lock, true);
+    const auto has_id = [id](const prefetch_event& event) { return event.id == id; };
+    return std::ranges::any_of(prefetch_events, has_id) ||
+        std::ranges::any_of(ready_spawn_events, has_id) ||
+        std::ranges::find(prefetch_in_flight, id) != prefetch_in_flight.end();
 }
 
-int CLevel::GetSpawnEventPriority(const NET_Event& e) const
+void CLevel::ProcessPrefetchEvents()
 {
-    if (e.ID == M_EVENT)
-        return 0;
-
-    if (e.ID == M_SPAWN) {
-        auto data = make_intrusive<ProcessNetPacket>();
-        NET_Packet& P = data->P;
-        e.implication(P);
-
-        u16 parent_id = 0;
-        shared_str section;
-        GetSpawnInfo(P, parent_id, section);
-        if (parent_id < 0xFFFF)
-            return 1;
-
-        return 2;
-    }
-
-    return 0;
-}
-
-bool CLevel::SpawnEventCompare(const NET_Event& a, const NET_Event& b) const
-{
-    return GetSpawnEventPriority(a) > GetSpawnEventPriority(b);
-}
-
-// demonized: If called manually, be aware of ProcessPrefetchEvents thread, which may modify spawn_events queue at the same time, maybe fix later
-void CLevel::SortSpawnEventsQueue()
-{
-    xrSRWLockGuard g(prefetch_lock);
-    auto& queue = spawn_events->queue;
-    std::stable_sort(queue.begin(), queue.end(), [this](const NET_Event& a, const NET_Event& b) { return SpawnEventCompare(a, b); });
-}
-
-void CLevel::ProcessPrefetchEvents(void* args)
-{
-    auto events = reinterpret_cast<spawn_and_prefetch_events*>(args);
-    auto spawn_events = events->spawn_events;
-    auto spawn_events_data = events->spawn_events_data;
-    auto prefetch_events = events->prefetch_events;
-    auto prefetched_models = events->prefetched_models;
-    auto closeSignal = events->closeSignal;
-    auto exitedSignal = events->exitedSignal;
-    auto prefetch_lock = events->prefetch_lock;
-
-    while (true)
+    for (;;)
     {
-        WaitForSingleObject(prefetch_thread_signal, INFINITE); // wait for prefetch queue event to be signaled
-
-        if (closeSignal->load(std::memory_order_acquire))
-        {
-            if (spawn_antifreeze_debug) Msg("[ProcessPrefetchEvents] closeSignal received, destroying thread");
-            closePrefetchThreadSignal();
-            delete events;
-            if (exitedSignal) exitedSignal->store(true, std::memory_order_release);
+        const auto result = WaitForSingleObject(prefetch_signal, INFINITE);
+        R_ASSERT(result == WAIT_OBJECT_0);
+        if (stop_prefetch.load(std::memory_order_acquire))
             return;
+
+        PROF_EVENT("ProcessPrefetchEvents");
+        prefetch_event_queue batch;
+        {
+            xrSRWLockGuard guard(prefetch_lock);
+            batch.swap(prefetch_events);
+            for (const auto& event : batch)
+                prefetch_in_flight.push_back(event.id);
         }
 
+        for (auto& event : batch)
         {
-            xrSRWLockGuard g(prefetch_lock, true);
-            if (prefetch_events->empty())
+            for (const auto& model : event.models)
             {
-                if (spawn_antifreeze_debug) Msg("[ProcessPrefetchEvents] called, but prefetch_events queue is empty");
-                pausePrefetchThreadSignal();
+                if (stop_prefetch.load(std::memory_order_acquire))
+                    return;
+                if (prefetched_models.insert(model).second)
+                {
+                    if (spawn_antifreeze_debug)
+                        Msg("[ProcessPrefetchEvents] prefetching '%s' for id %u", model.c_str(), u32(event.id));
+                    ::Render->models_PrefetchOne(model.c_str(), false);
+                }
+            }
+            event.models.clear();
+        }
+        if (stop_prefetch.load(std::memory_order_acquire))
+            return;
+
+        xrSRWLockGuard guard(prefetch_lock);
+        for (auto& event : batch)
+            ready_spawn_events.push_back(std::move(event));
+        prefetch_in_flight.clear();
+    }
+}
+
+void CLevel::ProcessSpawnEvents()
+{
+    PROF_EVENT("ProcessSpawnEvents");
+    prefetch_event_queue batch;
+    {
+        xrSRWLockGuard guard(prefetch_lock);
+        batch.swap(ready_spawn_events);
+    }
+    std::ranges::stable_partition(batch, [](const prefetch_event& event) { return event.parent_id == 0xffff; });
+
+    for (auto it = batch.begin(); it != batch.end(); ++it)
+    {
+        auto& event = *it;
+        if (event.generation != SpawnGeneration(event.id) ||
+            (event.parent_id != 0xffff && event.parent_generation != SpawnGeneration(event.parent_id)))
+        {
+            if (spawn_antifreeze_debug)
+                Msg("[ProcessSpawnEvents] skipped stale spawn for id %u", u32(event.id));
+            continue;
+        }
+        if (const auto* present = Objects.net_Find(event.id))
+        {
+            if (present->getDestroy())
+            {
+                xrSRWLockGuard guard(prefetch_lock);
+                ready_spawn_events.push_back(std::move(event));
+            }
+            else if (spawn_antifreeze_debug)
+                Msg("[ProcessSpawnEvents] skipped duplicate spawn for id %u", u32(event.id));
+            continue;
+        }
+
+        if (event.parent_id != 0xffff)
+        {
+            const auto* parent = Objects.net_Find(event.parent_id);
+            if (!parent || parent->getDestroy())
+            {
+                const bool parent_waiting = PostponedSpawn(event.parent_id) ||
+                    std::any_of(std::next(it), batch.end(), [&event](const prefetch_event& next)
+                    {
+                        return next.id == event.parent_id;
+                    });
+                if (parent_waiting)
+                {
+                    xrSRWLockGuard guard(prefetch_lock);
+                    ready_spawn_events.push_back(std::move(event));
+                }
                 continue;
             }
         }
 
-        PROF_EVENT("ProcessPrefetchEvents")
-            prefetch_event_queue saved_prefetch_events;
-        {
-            xrSRWLockGuard g(prefetch_lock);
-            if (spawn_antifreeze_debug) Msg("[ProcessPrefetchEvents] started, queue size %d", prefetch_events->size());
-            saved_prefetch_events.swap(*prefetch_events); // move the events to temp queue, so we can continue processing prefetch_events in the main thread
-            pausePrefetchThreadSignal();
-        }
+        auto data = make_intrusive<ProcessNetPacket>();
+        NET_Packet& packet = data->P;
+        packet.construct(event.packet.data(), static_cast<u32>(event.packet.size()));
+        u16 parent_id;
+        shared_str section;
+        GetSpawnInfo(packet, parent_id, section);
 
-        for (const auto& E : saved_prefetch_events)
+        const bool is_bolt = pSettings->line_exist(section, "class") &&
+            strstr(pSettings->r_string(section, "class"), "II_BOLT") != nullptr;
+        if (!is_bolt)
         {
-            if (closeSignal->load(std::memory_order_acquire))
-                break;
-            for (const auto& model : E.models)
+            const auto* alife = ai().get_alife();
+            if (event.has_alife_object)
             {
-                if (closeSignal->load(std::memory_order_acquire))
-                    break;
-                bool not_prefetched = false;
-
-                {
-                    xrSRWLockGuard g(prefetch_lock, true);
-                    not_prefetched = prefetched_models->find(model) == prefetched_models->end();
-                }
-
-                if (not_prefetched)
-                {
-                    if (spawn_antifreeze_debug) Msg("[ProcessPrefetchEvents] Prefetching model '%s' for spawn event", model.c_str());
-                    ::Render->models_PrefetchOne(model.c_str(), false);
-
-                    {
-                        xrSRWLockGuard g(prefetch_lock);
-                        prefetched_models->insert(model); // add model to prefetched models set to avoid double prefetching
-                    }
-                }
+                const auto* object = alife ? alife->objects().object(event.id, true) : nullptr;
+                if (!object || !object->m_bOnline || object->s_name != section)
+                    continue;
+            }
+            if (event.parent_id != 0xffff && alife)
+            {
+                const auto* parent = alife->objects().object(event.parent_id, true);
+                if (!parent || !parent->m_bOnline)
+                    continue;
             }
         }
 
-        {
-            xrSRWLockGuard g(prefetch_lock);
-            for (auto& E : saved_prefetch_events)
-            {
-                spawn_events->insert(E.p); // reinsert the event to spawn_events queue for further processing
-                spawn_events_data->emplace(E.id, E); // store the prefetch event data for later use in ProcessSpawnEvents
-            }
-
-            if (spawn_antifreeze_debug) Msg("[ProcessPrefetchEvents] finished, spawn_events queue size %d", spawn_events->queue.size());
-        }
+        if (spawn_antifreeze_debug)
+            Msg("[ProcessSpawnEvents] spawning [%s] id %u, parent %u", section.c_str(), u32(event.id), u32(event.parent_id));
+        u16 type;
+        packet.r_begin(type);
+        cl_Process_Spawn(packet);
     }
-}
-
-// demonized: If called manually, be aware of ProcessPrefetchEvents thread, which may modify spawn_events queue at the same time, maybe fix later
-void CLevel::ProcessSpawnEvents()
-{
-    PROF_EVENT("ProcessSpawnEvents");
-
-    xr_vector<NET_Event> events_to_process;
-    spawn_events_data_map spawn_events_data_copy;
-	{
-		xrSRWLockGuard g(prefetch_lock);
-		if (!spawn_events->queue.empty())
-		{
-			events_to_process.swap(spawn_events->queue);
-		}
-        if (!spawn_events_data->empty())
-        {
-            spawn_events_data_copy.swap(*spawn_events_data);
-        }
-	}
-
-	for (const auto& E : events_to_process)
-	{
-		auto data = make_intrusive<ProcessNetPacket>();
-		u16 ID, dest, type;
-		NET_Packet& P = data->P;
-		ID = E.ID;
-		dest = E.destination;
-		type = E.type;
-		E.implication(P);
-
-		u16 parent_id;
-		shared_str section;
-		u16 obj_id = GetSpawnInfo(P, parent_id, section);
-
-		// Parent left the level while this spawn waited, so the item would drop where the parent stood
-		if (parent_id != 0xffff)
-		{
-			CObject* parent = Objects.net_Find(parent_id);
-			if (!parent || parent->getDestroy())
-				continue;
-		}
-
-		if (spawn_antifreeze_debug) Msg("[ProcessSpawnEvents] spawning section %s, obj_id %d, parent_id %d, event_id %d", section.c_str(), obj_id, parent_id, dest);
-
-		// demonized: If item is II_BOLT class - go through anyway
-		if (pSettings->line_exist(section.c_str(), "class") && strstr(pSettings->r_string(section.c_str(), "class"), "II_BOLT") != nullptr)
-		{
-			// demonized: this is a sin, but its an easy way
-			goto spawn;
-		}
-
-		// If the object was in alife, but now its absent, skip it
-		{
-			auto spawn_data_it = spawn_events_data_copy.find(obj_id);
-			if (spawn_data_it != spawn_events_data_copy.end())
-			{
-				if (spawn_data_it->second.hasAlifeObject)
-				{
-					auto obj = ai().alife().objects().object(obj_id);
-					if (!obj || !obj->m_bOnline)
-					{
-						if (spawn_antifreeze_debug) Msg("![ProcessSpawnEvents] object absent or offline, do not spawn, section %s, obj_id %d, parent_id %d, event_id %d", section.c_str(), obj_id, parent_id, dest);
-						continue;
-					}
-				}
-			}
-
-			// If there is a parent of this object, check if its still in alife
-			if (parent_id != 0xffff)
-			{
-				auto parent_obj = ai().alife().objects().object(parent_id);
-				if (!parent_obj || !parent_obj->m_bOnline)
-				{
-					if (spawn_antifreeze_debug) Msg("![ProcessSpawnEvents] parent object is not in alife, do not spawn, section %s, obj_id %d, parent_id %d, event_id %d", section.c_str(), obj_id, parent_id, dest);
-					continue;
-				}
-			}
-		}
-
-	spawn:
-		{
-			u16 dummy16;
-			P.r_begin(dummy16);
-			cl_Process_Spawn(P);
-		}
-	}
 }
 #endif
 
@@ -743,7 +648,9 @@ void CLevel::ProcessGameEvents()
 	PROF_EVENT("ProcessGameEvents");
 
 	xr_vector<NET_Event> events_to_process;
-	xr_vector<prefetch_event> events_to_prefetch;
+#ifdef SPAWN_ANTIFREEZE
+	prefetch_event_queue events_to_prefetch;
+#endif
 	{
 		xrSRWLockGuard g(prefetch_lock);
 		if (!game_events->queue.empty())
@@ -758,137 +665,82 @@ void CLevel::ProcessGameEvents()
 		{
 			PROF_EVENT("ProcessGameEvents game_events queue");
 			u16 ID = it->ID;
-			u16 dest = it->destination;
-			u16 type = it->type;
+			const u16 dest = ID == M_EVENT ? it->destination : 0;
+			const u16 type = ID == M_EVENT ? it->type : 0;
 
 			auto data = make_intrusive<ProcessGameEventsData>();
 			auto& P = data->P;
 			it->implication(P);
 
-//AVO: spawn antifreeze implementation, originally by alpet, reritten by demonized
 #ifdef SPAWN_ANTIFREEZE
-			if (spawn_antifreeze && g_bootComplete)
+			if (ID == M_SPAWN)
 			{
-				// Postpone M_EVENT for postponed spawns
-				//if (M_EVENT == ID && PostponedSpawn(dest))
-				//{
-				//	game_events->insert(P);
-				//	Msg("[ProcessGameEvents] postponed M_EVENT, object in prefetch queue: obj_id %d", dest);
-				//	it = game_events->queue.erase(it); // remove current event
-				//	continue;
-				//}
-
-				// add to prefetch_events queue for postponed spawn
-				if (M_SPAWN == ID)
+				if (stop_prefetch.load(std::memory_order_acquire))
 				{
-					PROF_EVENT("ProcessGameEvents M_SPAWN");
+					++it;
+					continue;
+				}
 
-					u16 parent_id;
-					shared_str section;
-					u16 obj_id = GetSpawnInfo(P, parent_id, section);
+				u16 parent_id;
+				shared_str section;
+				const u16 id = GetSpawnInfo(P, parent_id, section);
+				const u32 generation = SpawnGeneration(id);
+				const u32 parent_generation = SpawnGeneration(parent_id);
+				const auto* alife = ai().get_alife();
+				auto* server_object = alife ? alife->objects().object(id, true) : nullptr;
 
-					static auto isValidToPrefetch = [](u16 parent_id, shared_str& section, u16 obj_id, NET_Packet& P) {
-						if (obj_id == 0 || !Actor())
-						{
-							return false;
-						}
-						if (pSettings->line_exist("spawn_antifreeze_ignore", section))
-						{
-							return false;
-						}
-
-						bool valid = true;
-
-						if (pSettings->line_exist(section.c_str(), "class"))
-						{
-							auto c = pSettings->r_string(section.c_str(), "class");
-
-							// Do not prefetch fake missiles of a weapon
-							valid &= strstr(c, "G_RPG7") == nullptr;
-							valid &= strstr(c, "G_FAKE") == nullptr;
-
-							// Do not prefetch helicopters
-							valid &= strstr(c, "C_HLCP") == nullptr;
-						}
-
-						return valid;
-					};
-
-					if (isValidToPrefetch(parent_id, section, obj_id, P))
+				if (const auto* present = Objects.net_Find(id))
+				{
+					if (present->getDestroy())
 					{
-						models_set models;
+						xrSRWLockGuard guard(prefetch_lock);
+						ready_spawn_events.push_back({std::move(it->data), {}, id, parent_id,
+							generation, parent_generation, server_object != nullptr});
+					}
+					else if (spawn_antifreeze_debug)
+						Msg("[ProcessGameEvents] skipped duplicate spawn for id %u", u32(id));
+					++it;
+					continue;
+				}
 
-						static auto safe_insert = [](models_set& models, LPCSTR model) {
-							if (model)
-							{
-								string_path modelWithoutExtension;
-								xr_strcpy(modelWithoutExtension, model);
-								xr_strlwr(modelWithoutExtension);
-								if (strext(modelWithoutExtension)) *strext(modelWithoutExtension) = 0;
-
-								if (xr_strcmp(modelWithoutExtension, "") != 0 && xr_strcmp(modelWithoutExtension, ".ogf") != 0)
-									models.insert(modelWithoutExtension);
-							}
+				if (spawn_antifreeze && g_bootComplete && prefetch_signal)
+				{
+					models_set models;
+					const auto* object_class = READ_IF_EXISTS(pSettings, r_string, section, "class", "");
+					const bool can_prefetch = id != 0 && Actor() &&
+						!pSettings->line_exist("spawn_antifreeze_ignore", section) &&
+						!strstr(object_class, "G_RPG7") && !strstr(object_class, "G_FAKE") && !strstr(object_class, "C_HLCP");
+					if (can_prefetch)
+					{
+						const auto add_model = [&models](LPCSTR model)
+						{
+							if (!model)
+								return;
+							string_path name;
+							xr_strcpy(name, model);
+							xr_strlwr(name);
+							if (auto* extension = strext(name))
+								*extension = 0;
+							if (*name)
+								models.insert(name);
 						};
+						add_model(READ_IF_EXISTS(pSettings, r_string, section, "visual", nullptr));
+						if (server_object && server_object->visual())
+							add_model(server_object->visual()->get_visual());
+					}
 
-						// Insert visual from ltx
-						if (pSettings->line_exist(section, "visual"))
-						{
-							safe_insert(models, pSettings->r_string(section, "visual"));
-						}
-
-						// Corpse visual
-						/*if (pSettings->line_exist(section, "corpse_visual"))
-						{
-							safe_insert(models, pSettings->r_string(section, "corpse_visual"));
-						}*/
-
-						// Bloodsucker visual
-						/*if (pSettings->line_exist(section, "Predator_Visual"))
-						{
-							safe_insert(models, pSettings->r_string(section, "Predator_Visual"));
-						}*/
-
-						auto obj = ai().alife().objects().object(obj_id);
-
-						// Actual visual from alife object
-						if (obj && obj->visual())
-						{
-							safe_insert(models, obj->visual()->get_visual());
-						}
-
-						if (!models.empty())
-						{
-							auto& E = data->E;
-							E.p = P;
-							E.models = models;
-                            E.id = obj_id;
-                            E.hasAlifeObject = obj != nullptr;
-
-							events_to_prefetch.push_back(E);
-
-							if (spawn_antifreeze_debug) Msg("[ProcessGameEvents] added M_SPAWN to prefetch_events: section %s, obj_id %d, parent_id %d, event_id %d", section.c_str(), obj_id, parent_id, dest);
-							it++; // Move to next event
-							continue;
-						}
-					}					
-
-					// A child spawned before its postponed parent would drop to the ground where the parent stands
-					if (parent_id != 0xffff && !Objects.net_Find(parent_id))
+					const auto* parent = Objects.net_Find(parent_id);
+					if (!models.empty() || (parent_id != 0xffff && (!parent || parent->getDestroy())))
 					{
-						auto& E = data->E;
-						E.p = P;
-						E.id = obj_id;
-						E.hasAlifeObject = ai().alife().objects().object(obj_id, true) != nullptr;
-
-						events_to_prefetch.push_back(E);
-						it++; // Move to next event
+						events_to_prefetch.push_back({std::move(it->data), std::move(models), id, parent_id,
+							generation, parent_generation, server_object != nullptr});
+						++it;
 						continue;
 					}
 				}
 			}
 #endif
-//-AVO
+
 			it++; // Move to next event
 			switch (ID)
 			{
@@ -914,6 +766,19 @@ void CLevel::ProcessGameEvents()
 			case M_EVENT:
 				{
 					PROF_EVENT("ProcessGameEvents M_EVENT");
+#ifdef SPAWN_ANTIFREEZE
+					if (!stop_prefetch.load(std::memory_order_acquire))
+					{
+						if (type == GE_DESTROY)
+							++spawn_generations[dest];
+						else if (type == GE_DESTROY_REJECT)
+						{
+							const u32 position = P.r_tell();
+							++spawn_generations[P.r_u16()];
+							P.r_seek(position);
+						}
+					}
+#endif
 					cl_Process_Event(dest, type, P);
 					break;
 				}
@@ -970,8 +835,9 @@ void CLevel::ProcessGameEvents()
 	if (!events_to_prefetch.empty())
 	{
 		xrSRWLockGuard g(prefetch_lock);
-		prefetch_events->insert(prefetch_events->end(), events_to_prefetch.begin(), events_to_prefetch.end());
-		unpausePrefetchThreadSignal();
+		for (auto& event : events_to_prefetch)
+			prefetch_events.push_back(std::move(event));
+		SetEvent(prefetch_signal);
 	}
 #endif
 
@@ -1068,18 +934,7 @@ void CLevel::OnFrame()
 	
 	ProcessGameEvents();
 #ifdef SPAWN_ANTIFREEZE
-	{
-		bool queueEmpty = false;
-		{
-			xrSRWLockGuard g(prefetch_lock);
-			queueEmpty = spawn_events->queue.empty();
-		}
-		if (!queueEmpty)
-		{
-			SortSpawnEventsQueue();
-			ProcessSpawnEvents();
-		}
-	}
+	ProcessSpawnEvents();
 #endif
 
 	if (m_bNeed_CrPr)

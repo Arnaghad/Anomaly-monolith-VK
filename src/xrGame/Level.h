@@ -15,6 +15,10 @@
 #include "secure_messaging.h"
 #include "traffic_optimization.h"
 
+#ifdef SPAWN_ANTIFREEZE
+#include <thread>
+#endif
+
 class CHUDManager;
 class CParticlesObject;
 class xrServer;
@@ -51,17 +55,6 @@ namespace file_transfer
 {
 	class client_site;
 }
-
-using models_set = xr_unordered_set<xr_string>;
-struct prefetch_event  
-{  
-    NET_Packet p;  
-	models_set models;
-    u16 id;
-    bool hasAlifeObject;
-};
-using prefetch_event_queue = xr_vector<prefetch_event>;
-using spawn_events_data_map = xr_unordered_flat_map<u16, prefetch_event>;
 
 class CLevel :
 	public IGame_Level,
@@ -258,22 +251,34 @@ public:
 //AVO: used by SPAWN_ANTIFREEZE (by alpet)
 #ifdef SPAWN_ANTIFREEZE
 public:
-	NET_Queue_Event* spawn_events = nullptr;
-    spawn_events_data_map* spawn_events_data = nullptr;
-	prefetch_event_queue* prefetch_events = nullptr;
-	models_set* prefetched_models = nullptr;
 	xrSRWLock prefetch_lock;
-    bool PostponedSpawn(u16 id);
-	void ProcessSpawnEvents();
-	static void ProcessPrefetchEvents(void* args);
-	void SortSpawnEventsQueue();
 private:
-	std::atomic<bool> closeSignal{false};
-	std::atomic<bool> prefetchThreadExited{true};
-	int GetSpawnEventPriority(const NET_Event& e) const;
-	bool PostponedSpawnFind(u16 id, const NET_Event& E) const;
-	bool PostponedSpawnFind(u16 id, NET_Packet& P) const;
-	bool SpawnEventCompare(const NET_Event& a, const NET_Event& b) const;
+	using models_set = xr_unordered_set<xr_string>;
+	struct prefetch_event
+	{
+		xr_vector<u8> packet;
+		models_set models;
+		u16 id;
+		u16 parent_id;
+		u32 generation;
+		u32 parent_generation;
+		bool has_alife_object;
+	};
+	using prefetch_event_queue = xr_vector<prefetch_event>;
+	prefetch_event_queue prefetch_events;
+	prefetch_event_queue ready_spawn_events;
+	xr_vector<u16> prefetch_in_flight;
+	models_set prefetched_models;
+	xr_unordered_flat_map<u16, u32> spawn_generations;
+	HANDLE prefetch_signal = nullptr;
+	std::thread prefetch_thread;
+	std::atomic<bool> stop_prefetch{false};
+	void StartSpawnPrefetch();
+	void StopSpawnPrefetch();
+	u32 SpawnGeneration(u16 id) const;
+	bool PostponedSpawn(u16 id);
+	void ProcessSpawnEvents();
+	void ProcessPrefetchEvents();
 #endif	
 
 public:

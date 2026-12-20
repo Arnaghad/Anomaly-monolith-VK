@@ -30,6 +30,9 @@ extern bool g_b_ClearGameCaptions;
 
 void CLevel::remove_objects()
 {
+#ifdef SPAWN_ANTIFREEZE
+	StopSpawnPrefetch();
+#endif
 	if (!IsGameTypeSingle()) Msg("CLevel::remove_objects - Start");
 	BOOL b_stored = psDeviceFlags.test(rsDisableObjectsAsCrows);
 
@@ -110,6 +113,11 @@ void CLevel::remove_objects()
 	//.	xr_delete									(m_seniority_hierarchy_holder);
 	//.	m_seniority_hierarchy_holder				= xr_new<CSeniorityHierarchyHolder>();
 	if (!IsGameTypeSingle()) Msg("CLevel::remove_objects - End");
+#ifdef SPAWN_ANTIFREEZE
+	// An in-place reload keeps the level. net_Stop clears bReady before removing objects.
+	if (bReady)
+		StartSpawnPrefetch();
+#endif
 }
 
 #ifdef DEBUG
