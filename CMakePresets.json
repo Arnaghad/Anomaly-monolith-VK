@@ -158,6 +158,24 @@
         "XRAY_BUILD_LINUX_FULL_ENGINE": "ON",
         "XRAY_ANOMALY_DIR": "/home/hturuta/Stalker/Anomaly"
       }
+    },
+    {
+      "name": "linux-x64-xrrazom-release",
+      "displayName": "Linux x64 with xrRazom LAN",
+      "inherits": "linux-x64-release",
+      "binaryDir": "${sourceDir}/build/linux-x64-xrrazom-release",
+      "cacheVariables": {
+        "XRAY_ENABLE_XRRAZOM": "ON"
+      }
+    },
+    {
+      "name": "windows-x64-cross-xrrazom-release",
+      "displayName": "Windows x64 Cross Release with xrRazom LAN",
+      "inherits": "windows-x64-cross-release",
+      "binaryDir": "${sourceDir}/build/windows-x64-cross-xrrazom-release",
+      "cacheVariables": {
+        "XRAY_ENABLE_XRRAZOM": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -196,6 +214,14 @@
     {
       "name": "windows-x64-cross-legacy-baseline",
       "configurePreset": "windows-x64-cross-legacy-baseline"
+    },
+    {
+      "name": "linux-x64-xrrazom-release",
+      "configurePreset": "linux-x64-xrrazom-release"
+    },
+    {
+      "name": "windows-x64-cross-xrrazom-release",
+      "configurePreset": "windows-x64-cross-xrrazom-release"
     }
   ],
   "testPresets": [
@@ -230,6 +256,13 @@
     {
       "name": "linux-x64-release",
       "configurePreset": "linux-x64-release",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "linux-x64-xrrazom-release",
+      "configurePreset": "linux-x64-xrrazom-release",
       "output": {
         "outputOnFailure": true
       }

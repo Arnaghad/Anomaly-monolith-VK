@@ -2529,8 +2529,15 @@ public:
     }
 };
 
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/xrr_engine_session.h"
+#endif
+
 void CCC_RegisterCommands()
 {
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr::register_lan_commands();
+#endif
 	//Not needed for a singleplayer-only mod
 	//g_OptConCom.Init();
 

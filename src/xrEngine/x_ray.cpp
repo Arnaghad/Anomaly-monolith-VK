@@ -6,6 +6,9 @@
 // AlexMX - Alexander Maksimchuk
 //-----------------------------------------------------------------------------
 #include "stdafx.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "../xrGame/xrRazom/xrr_engine_session.h"
+#endif
 #include "IGame_Level.h"
 #include "IGame_Persistent.h"
 
@@ -709,6 +712,9 @@ void Startup()
 	Memory.mem_usage();
 
 	Device.Run();
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr::close_lan();
+#endif
 
 #ifdef _WIN32
 	// Discord

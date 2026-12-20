@@ -1,4 +1,7 @@
 #include "stdafx.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "../xrGame/xrRazom/xrr_engine_session.h"
+#endif
 #include "../xrCDB/Frustum.h"
 #include "XR_IOConsole.h"
 #include "xr_input.h"
@@ -569,6 +572,11 @@ void CRenderDevice::on_idle()
 		g_bEnableStatGather = TRUE;
 	else g_bEnableStatGather = FALSE;
 	STOP_PROFILE;
+
+#ifdef XRAY_ENABLE_XRRAZOM
+	// Transport only. Gameplay RPCs will dispatch after the level receives its game events.
+	xrr::poll_lan();
+#endif
 
 	if (g_loading_events.size())
 	{

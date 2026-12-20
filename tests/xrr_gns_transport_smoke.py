@@ -41,6 +41,7 @@ def main():
     parser.add_argument("executable", type=Path)
     parser.add_argument("--client-executable", type=Path)
     parser.add_argument("--client-runner")
+    parser.add_argument("--session", action="store_true")
     parser.add_argument("runner", nargs="*")
     args = parser.parse_intermixed_args()
 
@@ -53,8 +54,12 @@ def main():
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
-    run(server, client, port, "reject", "expect-rejection")
-    run(server, client, port, "serve", "connect-different-config")
+    if args.session:
+        subprocess.run([*client, "cancel", str(port)], timeout=12, check=True)
+        run(server, client, port, "reject-config", "connect-different-config")
+    else:
+        run(server, client, port, "reject", "expect-rejection")
+        run(server, client, port, "serve", "connect-different-config")
     run(server, client, port, "serve", "connect")
     run(server, client, port, "serve", "connect")
 

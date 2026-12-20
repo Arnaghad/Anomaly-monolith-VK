@@ -135,6 +135,10 @@ add_library(xrEngine_lib STATIC
     _scripting.cpp
 )
 
+if(XRAY_ENABLE_XRRAZOM)
+    set_property(SOURCE device.cpp APPEND PROPERTY COMPILE_DEFINITIONS XRAY_ENABLE_XRRAZOM)
+endif()
+
 target_include_directories(xrEngine_lib
     PUBLIC
         "${CMAKE_CURRENT_SOURCE_DIR}"

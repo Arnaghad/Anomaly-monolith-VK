@@ -10,6 +10,9 @@
 #include "pch_script.h"
 
 #include "script_engine_export.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "../xrGame/xrRazom/xrr_engine_session.h"
+#endif
 
 #include "PHSimpleCalls.h"
 #include "eatable_item.h"
@@ -29,6 +32,9 @@ void export_classes	(lua_State *L)
 	CScriptPropertiesListHelper::script_register(L);
 #else
 	CScriptEngine::script_register(L);
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr::register_lan_lua(L);
+#endif
 
 	CScriptNetPacket::script_register(L);
 	CScriptFcolor::script_register(L);

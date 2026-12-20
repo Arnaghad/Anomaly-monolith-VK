@@ -119,8 +119,15 @@ void CLevel::remove_objects()
 extern CUISequencer* g_tutorial;
 extern CUISequencer* g_tutorial2;
 
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/xrr_engine_session.h"
+#endif
+
 void CLevel::net_Stop()
 {
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr::close_lan();
+#endif
 	Msg("- Disconnect");
 
 	if (CurrentGameUI())

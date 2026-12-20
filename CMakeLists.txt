@@ -3,6 +3,7 @@ project(AnomalyMonolithVK VERSION 0.1.0 LANGUAGES C CXX)
 
 option(XRAY_USE_MIMALLOC "Use mimalloc instead of legacy pooled allocator / TBB" OFF)
 option(XRAY_ENABLE_TESTS "Build H0/H1 CTest smoke and contract tests" ON)
+option(XRAY_ENABLE_XRRAZOM "Enable the experimental xrRazom LAN session in xrGame" OFF)
 option(XRAY_BUILD_XRRAZOM_TRANSPORT_TESTS "Build the standalone xrRazom GameNetworkingSockets transport test" OFF)
 option(XRAY_BUILD_LEGACY_R1_R3 "Build legacy R1/R2/R3 DX8-10 renderers on Windows x64" OFF)
 option(XRAY_USE_SDL3 "Use SDL3 for windowing and input instead of Win32/DirectInput8" ON)
@@ -15,6 +16,10 @@ option(XRAY_PHYSICS_BULLET_MT "Enable multithreaded Bullet (BT_THREADSAFE=1, btD
 option(XRAY_BUILD_LINUX_FULL_ENGINE "Build the native Linux engine layers" OFF)
 option(XRAY_BUILD_WINDOWS_R5_ONLY "Build the Windows engine with only the Vulkan R5 renderer" OFF)
 set(XRAY_ANOMALY_DIR "C:/Anomaly" CACHE STRING "Read-only path to local Anomaly 1.5.3 game data for smoke tests")
+
+if(XRAY_ENABLE_XRRAZOM AND XRAY_BUILD_PAL_TESTS_ONLY)
+    message(FATAL_ERROR "XRAY_ENABLE_XRRAZOM requires a full engine build")
+endif()
 
 if(XRAY_BUILD_WINDOWS_R5_ONLY AND
    (NOT WIN32 OR NOT XRAY_BUILD_VULKAN_RHI OR XRAY_BUILD_PAL_TESTS_ONLY OR XRAY_BUILD_LEGACY_R1_R3))
@@ -194,8 +199,8 @@ endif()
 
 add_subdirectory("src/3rd party/luajit-2")
 
-if(XRAY_ENABLE_TESTS OR XRAY_BUILD_XRRAZOM_TRANSPORT_TESTS)
-    set(XRAY_XRRAZOM_BUILD_TAG "-mvk.1" CACHE STRING "Build tag advertised in the xrRazom handshake")
+if(XRAY_ENABLE_TESTS OR XRAY_BUILD_XRRAZOM_TRANSPORT_TESTS OR XRAY_ENABLE_XRRAZOM)
+    set(XRAY_XRRAZOM_BUILD_TAG "-mvk.2" CACHE STRING "Build tag advertised in the xrRazom handshake")
     if(NOT XRAY_XRRAZOM_BUILD_TAG MATCHES "^[-.A-Za-z0-9_]+$")
         message(FATAL_ERROR "XRAY_XRRAZOM_BUILD_TAG must be a non-empty version suffix using letters, digits, dot, hyphen or underscore")
     endif()
@@ -211,22 +216,32 @@ if(XRAY_ENABLE_TESTS)
     add_test(NAME xrr_handshake_contract COMMAND xrr_handshake_contract)
 endif()
 
-if(XRAY_BUILD_XRRAZOM_TRANSPORT_TESTS)
+if(XRAY_ENABLE_XRRAZOM OR XRAY_BUILD_XRRAZOM_TRANSPORT_TESTS)
     find_package(GameNetworkingSockets CONFIG REQUIRED)
-    add_executable(xrr_gns_transport_smoke tests/xrr_gns_transport_smoke.cpp)
-    target_compile_features(xrr_gns_transport_smoke PRIVATE cxx_std_23)
+    add_library(xrr_lan_session STATIC src/xrGame/xrRazom/net/xrr_lan_session.cpp)
     if(TARGET GameNetworkingSockets::GameNetworkingSockets_s)
-        target_link_libraries(xrr_gns_transport_smoke PRIVATE xrr_protocol GameNetworkingSockets::GameNetworkingSockets_s)
+        set(_xrr_gns_target GameNetworkingSockets::GameNetworkingSockets_s)
     else()
-        target_link_libraries(xrr_gns_transport_smoke PRIVATE xrr_protocol GameNetworkingSockets::GameNetworkingSockets)
+        set(_xrr_gns_target GameNetworkingSockets::GameNetworkingSockets)
     endif()
+    target_link_libraries(xrr_lan_session PUBLIC xrr_protocol ${_xrr_gns_target})
+endif()
 
+if(XRAY_BUILD_XRRAZOM_TRANSPORT_TESTS)
+    add_executable(xrr_gns_transport_smoke tests/xrr_gns_transport_smoke.cpp)
+    target_link_libraries(xrr_gns_transport_smoke PRIVATE xrr_protocol ${_xrr_gns_target})
+    add_executable(xrr_lan_session_smoke tests/xrr_lan_session_smoke.cpp)
+    target_link_libraries(xrr_lan_session_smoke PRIVATE xrr_lan_session)
     if(XRAY_ENABLE_TESTS)
         find_package(Python3 REQUIRED COMPONENTS Interpreter)
         add_test(NAME xrr_gns_transport_smoke
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/xrr_gns_transport_smoke.py"
                 "$<TARGET_FILE:xrr_gns_transport_smoke>" ${CMAKE_CROSSCOMPILING_EMULATOR})
         set_tests_properties(xrr_gns_transport_smoke PROPERTIES TIMEOUT 60)
+        add_test(NAME xrr_lan_session_smoke
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/xrr_gns_transport_smoke.py"
+                "$<TARGET_FILE:xrr_lan_session_smoke>" --session ${CMAKE_CROSSCOMPILING_EMULATOR})
+        set_tests_properties(xrr_lan_session_smoke PROPERTIES TIMEOUT 60)
     endif()
 endif()
 
@@ -305,6 +320,11 @@ endif()
 # Layer 0: Core
 add_subdirectory("src/xrCore")
 
+if(XRAY_ENABLE_TESTS OR XRAY_ENABLE_XRRAZOM)
+    add_library(xrr_content STATIC src/xrGame/xrRazom/net/xrr_content.cpp)
+    target_link_libraries(xrr_content PUBLIC xrr_protocol PRIVATE xrCore)
+endif()
+
 # Layer 1: Third-party & Foundation Engine Subsystems
 add_subdirectory("src/3rd party/luabind")
 add_subdirectory("src/3rd party/lua-extensions")
@@ -363,6 +383,14 @@ add_subdirectory("src/xrEngine")
 
 # Layer 2D: Game Logic Library (xrGame)
 add_subdirectory("src/xrGame")
+endif()
+
+if(XRAY_ENABLE_XRRAZOM)
+    if(NOT TARGET xrGame)
+        message(FATAL_ERROR "XRAY_ENABLE_XRRAZOM requires a full engine build")
+    endif()
+    set(_xrr_rescan_libs "xrr_content,")
+    set_property(SOURCE src/xrEngine/x_ray.cpp APPEND PROPERTY COMPILE_DEFINITIONS XRAY_ENABLE_XRRAZOM)
 endif()
 
 if(WIN32)
@@ -454,7 +482,7 @@ function(monolith_add_windows_engine_executable)
     endif()
     string(JOIN "," _renderer_libs_csv ${ARG_RENDERER_LIBS})
     target_link_libraries(${ARG_TARGET} PRIVATE
-        "$<LINK_GROUP:RESCAN,xrEngine_lib,xrGame,${_renderer_libs_csv},xrPhysics,xrSound,xrNetServer,xrCDB,xrParticles,xrXMLParser,xrAPI,xrCore,luabind,luajit,lua_extensions,crypto,cximage,${_texture_tools}ReShadeCompat,imgui,giflib,theora,ode,OpenAL-new,xrCPU_Pipe>"
+        "$<LINK_GROUP:RESCAN,xrEngine_lib,xrGame,${_xrr_rescan_libs}${_renderer_libs_csv},xrPhysics,xrSound,xrNetServer,xrCDB,xrParticles,xrXMLParser,xrAPI,xrCore,luabind,luajit,lua_extensions,crypto,cximage,${_texture_tools}ReShadeCompat,imgui,giflib,theora,ode,OpenAL-new,xrCPU_Pipe>"
         ${ARG_DIRECTX_LIBS}
         $<$<BOOL:${XRAY_USE_SDL3}>:SDL3::SDL3>
         $<$<NOT:$<BOOL:${XRAY_USE_SDL3}>>:dinput8>
@@ -588,7 +616,7 @@ target_compile_definitions(xrEngine PRIVATE
     $<$<BOOL:${XRAY_USE_SDL3}>:XRAY_USE_SDL3>
 )
 target_link_libraries(xrEngine PRIVATE
-    "$<LINK_GROUP:RESCAN,xrEngine_lib,xrGame,xrRender_R5,xrRender_VK_factories,xrRender_VK_rhi,monolith_pal,xrPhysics,xrPhysics_bullet,xrSound,xrNetServer,xrCDB,xrParticles,xrXMLParser,xrAPI,xrCore,luabind,luajit,lua_extensions,crypto,cximage,imgui,giflib,theora,ode,xrCPU_Pipe>"
+    "$<LINK_GROUP:RESCAN,xrEngine_lib,xrGame,${_xrr_rescan_libs}xrRender_R5,xrRender_VK_factories,xrRender_VK_rhi,monolith_pal,xrPhysics,xrPhysics_bullet,xrSound,xrNetServer,xrCDB,xrParticles,xrXMLParser,xrAPI,xrCore,luabind,luajit,lua_extensions,crypto,cximage,imgui,giflib,theora,ode,xrCPU_Pipe>"
     SDL3::SDL3
     ${ICUUC_LIBRARY}
     dl
@@ -621,9 +649,6 @@ if(XRAY_ENABLE_TESTS)
     else()
         set(_H0_TEST_WORK_DIR "${CMAKE_BINARY_DIR}/test_work")
     endif()
-    add_library(xrr_content STATIC src/xrGame/xrRazom/net/xrr_content.cpp)
-    target_link_libraries(xrr_content PUBLIC xrr_protocol PRIVATE xrCore)
-
     add_executable(h0_xrcore_smoke tests/h0_xrcore_smoke.cpp)
     target_link_libraries(h0_xrcore_smoke PRIVATE xrCore xrr_content)
     target_compile_definitions(h0_xrcore_smoke PRIVATE
@@ -678,7 +703,11 @@ endif()
 
 if(XRAY_ENABLE_TESTS AND XRAY_BUILD_LINUX_FULL_ENGINE AND NOT WIN32)
     add_executable(h0_layer2_smoke tests/h0_layer2_smoke.cpp tests/h0_layer2_image_codecs.cpp)
-    target_link_libraries(h0_layer2_smoke PRIVATE xrSound xrPhysics xrNetServer crypto cximage theora giflib imgui)
+    set(_h0_crypto crypto)
+    if(TARGET crypto_legacy_test)
+        set(_h0_crypto crypto_legacy_test)
+    endif()
+    target_link_libraries(h0_layer2_smoke PRIVATE xrSound xrPhysics xrNetServer ${_h0_crypto} cximage theora giflib imgui)
     target_compile_definitions(h0_layer2_smoke PRIVATE
         "ANOMALY_GAME_DIR=\"${XRAY_ANOMALY_DIR}\""
         "TEST_WORK_DIR=\"${_H0_TEST_WORK_DIR}\""

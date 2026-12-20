@@ -1,4 +1,4 @@
-add_library(crypto STATIC
+set(crypto_sources
     crypto.cpp
     openssl/src/asn1_lib.c
     openssl/src/a_bitstr.c
@@ -92,19 +92,50 @@ add_library(crypto STATIC
     xr_sha.cpp
 )
 
-target_include_directories(crypto PUBLIC
+if(WIN32)
+    list(APPEND crypto_sources openssl/src/rand_win.c)
+else()
+    list(APPEND crypto_sources openssl/src/rand_posix.c)
+endif()
+
+set(crypto_include_dirs
     "${CMAKE_CURRENT_SOURCE_DIR}"
     "${CMAKE_CURRENT_SOURCE_DIR}/openssl"
     "${MONOLITH_SDK_ROOT}/include"
     "${MONOLITH_SRC_ROOT}/Include"
 )
 
-target_compile_definitions(crypto PRIVATE CRYPTO_BUILD)
+set(crypto_compile_target crypto)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND XRAY_ENABLE_XRRAZOM)
+    # Keep the vendored OpenSSL C symbols private even when GNS is linked statically.
+    # Resolve the C++ wrapper's references before localizing the C symbols in the ELF object.
+    set(crypto_compile_target crypto_legacy_objects)
+    add_library(crypto_legacy_objects OBJECT ${crypto_sources})
+    set_target_properties(crypto_legacy_objects PROPERTIES C_VISIBILITY_PRESET hidden)
+    target_compile_options(crypto_legacy_objects PRIVATE -fno-lto)
+    target_link_libraries(crypto_legacy_objects PRIVATE xrCore)
 
-target_link_libraries(crypto PUBLIC xrCore)
-
-if(WIN32)
-    target_sources(crypto PRIVATE openssl/src/rand_win.c)
+    set(crypto_object "${CMAKE_CURRENT_BINARY_DIR}/crypto_legacy.o")
+    add_custom_command(OUTPUT "${crypto_object}"
+        COMMAND "${CMAKE_LINKER}" -r -o "${crypto_object}.tmp" $<TARGET_OBJECTS:crypto_legacy_objects>
+        COMMAND "${CMAKE_OBJCOPY}" --localize-hidden "${crypto_object}.tmp" "${crypto_object}"
+        DEPENDS $<TARGET_OBJECTS:crypto_legacy_objects>
+        BYPRODUCTS "${crypto_object}.tmp"
+        COMMAND_EXPAND_LISTS VERBATIM
+    )
+    add_library(crypto STATIC "${crypto_object}")
+    set_target_properties(crypto PROPERTIES LINKER_LANGUAGE CXX)
+    if(XRAY_ENABLE_TESTS)
+        # The layer 2 smoke test exercises the legacy DSA C API directly.
+        add_library(crypto_legacy_test STATIC $<TARGET_OBJECTS:crypto_legacy_objects>)
+        target_include_directories(crypto_legacy_test PUBLIC ${crypto_include_dirs})
+        target_link_libraries(crypto_legacy_test PUBLIC xrCore)
+    endif()
+    target_include_directories(crypto_legacy_objects PRIVATE ${crypto_include_dirs})
 else()
-    target_sources(crypto PRIVATE openssl/src/rand_posix.c)
+    add_library(crypto STATIC ${crypto_sources})
 endif()
+
+target_include_directories(crypto PUBLIC ${crypto_include_dirs})
+target_compile_definitions(${crypto_compile_target} PRIVATE CRYPTO_BUILD)
+target_link_libraries(crypto PUBLIC xrCore)

@@ -1,0 +1,221 @@
+#include "../StdAfx.h"
+#include "xrr_engine_session.h"
+#include "net/xrr_content.h"
+#include "net/xrr_lan_session.h"
+#include "xrEngine/XR_IOConsole.h"
+#include "xrEngine/xr_ioc_cmd.h"
+
+#include <random>
+
+extern "C"
+{
+#include "lua.h"
+#include "lauxlib.h"
+}
+
+namespace xrr
+{
+namespace
+{
+constexpr const char* lan_id_file = "xrrazom_lan_id.bin";
+constexpr std::uint64_t lan_id_mask = (std::uint64_t{1} << 48) - 1;
+constexpr int default_port = 27015;
+LanSession session;
+LanSession::State logged_state = LanSession::State::idle;
+std::string logged_error;
+
+const char* state_name(LanSession::State state)
+{
+    switch (state)
+    {
+    case LanSession::State::idle: return "idle";
+    case LanSession::State::listening: return "listening";
+    case LanSession::State::connecting: return "connecting";
+    case LanSession::State::checking: return "checking";
+    case LanSession::State::connected: return "connected";
+    }
+    return "idle";
+}
+
+std::optional<std::uint64_t> player_id()
+{
+    if (IReader* reader = FS.r_open("$app_data_root$", lan_id_file))
+    {
+        std::uint64_t id = 0;
+        if (reader->length() == sizeof(id))
+        {
+            const auto* data = static_cast<const std::uint8_t*>(reader->pointer());
+            WireReader wire({data, sizeof(id)});
+            id = wire.u64();
+        }
+        FS.r_close(reader);
+        if (id && id <= lan_id_mask)
+            return id;
+    }
+
+    std::random_device random;
+    std::uint64_t id = ((static_cast<std::uint64_t>(random()) << 32) | random()) & lan_id_mask;
+    if (!id)
+        id = 1;
+
+    IWriter* writer = FS.w_open("$app_data_root$", lan_id_file);
+    if (!writer)
+        return std::nullopt;
+    WireWriter wire;
+    wire.u64(id);
+    const auto bytes = std::move(wire).take();
+    writer->w(bytes.data(), static_cast<u32>(bytes.size()));
+    FS.w_close(writer);
+    return id;
+}
+
+void log_status()
+{
+    const auto state = session.state();
+    const auto error = session.error();
+    if (state == logged_state && error == logged_error)
+        return;
+    logged_state = state;
+    logged_error = error;
+    Msg("[xrRazom] LAN %s%s%s", state_name(state), error.empty() ? "" : ": ", logged_error.c_str());
+    if (const auto& diff = session.mods_diff(); diff)
+    {
+        if (diff->kind == DiffKind::world_rejected)
+            Msg("[xrRazom] Host world CRC: %08x", diff->world_crc);
+        else
+            Msg("[xrRazom] Received the host config manifest (%zu files)", diff->config_files.size());
+    }
+}
+
+std::string start_lan(bool host, std::string_view address)
+{
+    if (session.state() != LanSession::State::idle)
+        return "Close the current xrRazom LAN session first";
+    if (!pSettings || !pGameIni || !FS.path_exist("$app_data_root$"))
+        return "xrRazom needs a mounted Anomaly profile and game data";
+    const auto id = player_id();
+    if (!id)
+        return "Cannot save the xrRazom LAN ID in appdata";
+    const auto hello = make_content_hello(*pSettings, *pGameIni, *id, host ? "Host" : "Guest");
+    if (!hello)
+        return hello.error();
+
+    if (host ? !session.host(address, *hello) : !session.join(address, *hello))
+        return std::string(session.error());
+    log_status();
+    return {};
+}
+
+void report_start(const std::string& error)
+{
+    if (error.empty())
+        return;
+    if (error != session.error())
+        Msg("![xrRazom] %s", error.c_str());
+    else
+        log_status();
+}
+
+class LanCommand final : public IConsole_Command
+{
+public:
+    using Action = void (*)(LPCSTR);
+
+    LanCommand(LPCSTR name, LPCSTR help, Action action)
+        : IConsole_Command(name), help_(help), action_(action)
+    {
+        bEmptyArgsHandled = true;
+    }
+
+    void Execute(LPCSTR args) override { action_(args); }
+    void Info(TInfo& text) override { xr_strcpy(text, help_); }
+
+private:
+    LPCSTR help_;
+    Action action_;
+};
+
+int lua_start(lua_State* lua, bool hosting, std::string_view address)
+{
+    const auto error = start_lan(hosting, address);
+    lua_pushboolean(lua, error.empty());
+    if (error.empty())
+        return 1;
+    lua_pushlstring(lua, error.data(), error.size());
+    return 2;
+}
+
+int lua_host(lua_State* lua)
+{
+    const auto port = luaL_optinteger(lua, 1, default_port);
+    luaL_argcheck(lua, port >= 1 && port <= 65535, 1, "expected a valid UDP port");
+    return lua_start(lua, true, "0.0.0.0:" + std::to_string(port));
+}
+
+int lua_join(lua_State* lua)
+{
+    size_t size = 0;
+    const char* address = luaL_checklstring(lua, 1, &size);
+    return lua_start(lua, false, std::string_view(address, size));
+}
+
+int lua_leave(lua_State*)
+{
+    close_lan();
+    return 0;
+}
+
+int lua_status(lua_State* lua)
+{
+    lua_pushstring(lua, state_name(session.state()));
+    lua_pushboolean(lua, session.is_host());
+    const auto error = session.error();
+    lua_pushlstring(lua, error.data(), error.size());
+    return 3;
+}
+}
+
+void register_lan_commands()
+{
+    static LanCommand host("xrr_host", "[UDP port, default 27015]", [](LPCSTR args)
+    {
+        const auto port = *args ? std::string(args) : std::to_string(default_port);
+        report_start(start_lan(true, "0.0.0.0:" + port));
+    });
+    static LanCommand join("xrr_join", "IPv4:port", [](LPCSTR args)
+    {
+        report_start(start_lan(false, args));
+    });
+    static LanCommand leave("xrr_leave", "(no arguments)", [](LPCSTR) { close_lan(); });
+    static LanCommand status("xrr_status", "(no arguments)", [](LPCSTR)
+    {
+        const auto error = session.error();
+        Msg("[xrRazom] %s %s%s%.*s", session.is_host() ? "Host" : "LAN", state_name(session.state()),
+            error.empty() ? "" : ": ", static_cast<int>(error.size()), error.data());
+    });
+    Console->AddCommand(&host);
+    Console->AddCommand(&join);
+    Console->AddCommand(&leave);
+    Console->AddCommand(&status);
+}
+
+void register_lan_lua(lua_State* lua)
+{
+    const luaL_Reg methods[]{{"host", lua_host}, {"join", lua_join}, {"leave", lua_leave},
+        {"status", lua_status}, {nullptr, nullptr}};
+    luaL_register(lua, "xrrazom_lan", methods);
+    lua_pop(lua, 1);
+}
+
+void poll_lan()
+{
+    session.poll();
+    log_status();
+}
+
+void close_lan()
+{
+    session.stop();
+    log_status();
+}
+}
