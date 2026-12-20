@@ -224,6 +224,8 @@ void LanSession::reset_world_rows()
     join_bulk_complete_in_ = false;
     peer_live_in_ = false;
     player_states_in_.clear();
+    player_equipped_in_.reset();
+    player_died_in_ = false;
     load_level_seen_ = false;
     world_create_seen_ = false;
     world_rows_chunk_ = 0;
@@ -309,6 +311,22 @@ bool LanSession::send_player_state(const PlayerState& state, bool reliable)
     if (!wire)
         return false;
     return reliable ? send_reliable(connection_, *wire) : send_unreliable(connection_, *wire);
+}
+
+bool LanSession::send_player_equipped(const PlayerEquipped& equipped)
+{
+    if (state_ != State::connected || equipped.player_id != local_hello_.player_id)
+        return false;
+    const auto wire = encode_player_equipped(equipped);
+    return wire && send_reliable(connection_, *wire);
+}
+
+bool LanSession::send_player_died()
+{
+    if (state_ != State::connected)
+        return false;
+    const auto wire = encode_player_died(local_hello_.player_id);
+    return wire && send_reliable(connection_, *wire);
 }
 
 void LanSession::pump_world_rows()
@@ -427,6 +445,16 @@ std::vector<PlayerState> LanSession::take_player_states()
         result.push_back(std::move(entry.state));
     player_states_in_.clear();
     return result;
+}
+
+std::optional<PlayerEquipped> LanSession::take_player_equipped()
+{
+    return std::exchange(player_equipped_in_, std::nullopt);
+}
+
+bool LanSession::take_player_died()
+{
+    return std::exchange(player_died_in_, false);
 }
 
 void LanSession::fail_world_rows(std::string_view reason)
@@ -702,6 +730,46 @@ void LanSession::receive(std::span<const std::uint8_t> packet, bool reliable)
                     player_states_in_.erase(player_states_in_.begin());
             }
             player_states_in_.push_back({std::move(*state), reliable});
+        }
+        else if (type == MessageType::PLAYER_EQUIPPED)
+        {
+            auto equipped = decode_player_equipped(packet);
+            if (!equipped)
+                return;
+            if (is_host())
+            {
+                if (equipped->player_id != peer_id_)
+                    return;
+            }
+            else if (peer_id_ == 0)
+            {
+                peer_id_ = equipped->player_id;
+            }
+            else if (equipped->player_id != peer_id_)
+            {
+                return;
+            }
+            player_equipped_in_ = std::move(*equipped);
+        }
+        else if (type == MessageType::PLAYER_DIED)
+        {
+            auto player_id = decode_player_died(packet);
+            if (!player_id)
+                return;
+            if (is_host())
+            {
+                if (*player_id != peer_id_)
+                    return;
+            }
+            else if (peer_id_ == 0)
+            {
+                peer_id_ = *player_id;
+            }
+            else if (*player_id != peer_id_)
+            {
+                return;
+            }
+            player_died_in_ = true;
         }
         else if (!receive_character(packet))
             drop("Unexpected xrRazom character selection message", reason_code(HelloError::unexpected_message));

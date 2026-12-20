@@ -263,4 +263,83 @@ std::expected<PlayerState, const char*> decode_player_state(std::span<const std:
         return std::unexpected("Malformed PLAYER_STATE payload");
     return state;
 }
+
+std::expected<WireBytes, const char*> encode_player_equipped(const PlayerEquipped& equipped)
+{
+    if (!equipped.player_id)
+        return std::unexpected("Invalid PLAYER_EQUIPPED player_id");
+
+    WireWriter writer;
+    writer.u8(static_cast<std::uint8_t>(MessageType::PLAYER_EQUIPPED));
+    writer.u64(equipped.player_id);
+    writer.string(equipped.visual);
+    writer.string(equipped.armor);
+    writer.string(equipped.weapon);
+    writer.u8(equipped.active_slot);
+    writer.u8(equipped.addon_state);
+    writer.u16(equipped.device_id);
+    writer.u8(equipped.fire_mode);
+    writer.u8(equipped.gl_mode);
+    writer.u8(equipped.lights);
+    writer.string(equipped.helmet);
+    writer.u16(equipped.weapon_item_id);
+    writer.u16(equipped.outfit_item_id);
+    writer.u16(equipped.helmet_item_id);
+    writer.u16(equipped.torch_item_id);
+    writer.u16(equipped.worn_light_id);
+    if (!writer.good())
+        return std::unexpected("Cannot encode PLAYER_EQUIPPED payload");
+    return std::move(writer).take();
+}
+
+std::expected<PlayerEquipped, const char*> decode_player_equipped(std::span<const std::uint8_t> packet)
+{
+    WireReader reader(packet);
+    if (reader.u8() != static_cast<std::uint8_t>(MessageType::PLAYER_EQUIPPED))
+        return std::unexpected("Unexpected message type for PLAYER_EQUIPPED");
+
+    PlayerEquipped equipped;
+    equipped.player_id = reader.u64();
+    equipped.visual = std::string(reader.string());
+    equipped.armor = std::string(reader.string());
+    equipped.weapon = std::string(reader.string());
+    equipped.active_slot = reader.u8();
+    equipped.addon_state = reader.u8();
+    equipped.device_id = reader.u16();
+    equipped.fire_mode = reader.u8();
+    equipped.gl_mode = reader.u8();
+    equipped.lights = reader.u8();
+    equipped.helmet = std::string(reader.string());
+    equipped.weapon_item_id = reader.u16();
+    equipped.outfit_item_id = reader.u16();
+    equipped.helmet_item_id = reader.u16();
+    equipped.torch_item_id = reader.u16();
+    equipped.worn_light_id = reader.u16();
+    if (!reader.finished() || !equipped.player_id)
+        return std::unexpected("Malformed PLAYER_EQUIPPED payload");
+    return equipped;
+}
+
+std::expected<WireBytes, const char*> encode_player_died(std::uint64_t player_id)
+{
+    if (!player_id)
+        return std::unexpected("Invalid PLAYER_DIED player_id");
+    WireWriter writer;
+    writer.u8(static_cast<std::uint8_t>(MessageType::PLAYER_DIED));
+    writer.u64(player_id);
+    if (!writer.good())
+        return std::unexpected("Cannot encode PLAYER_DIED payload");
+    return std::move(writer).take();
+}
+
+std::expected<std::uint64_t, const char*> decode_player_died(std::span<const std::uint8_t> packet)
+{
+    WireReader reader(packet);
+    if (reader.u8() != static_cast<std::uint8_t>(MessageType::PLAYER_DIED))
+        return std::unexpected("Unexpected message type for PLAYER_DIED");
+    const auto player_id = reader.u64();
+    if (!reader.finished() || !player_id)
+        return std::unexpected("Malformed PLAYER_DIED payload");
+    return player_id;
+}
 } // namespace xrr

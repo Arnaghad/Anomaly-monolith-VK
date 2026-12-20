@@ -153,6 +153,29 @@ int main(int argc, char** argv)
         .phys_lin_vel = {-0.2f, 0.f, 0.4f},
         .phys_quat = {0.f, 0.f, 0.f, 1.f},
     };
+    const xrr::PlayerEquipped host_equipped{
+        .player_id = 1u,
+        .visual = "actors\\stalker_hero\\stalker_hero_stalker_1",
+        .armor = "stalker_outfit",
+        .weapon = "wpn_ak74",
+        .helmet = "helm_respirator",
+        .active_slot = 3,
+        .addon_state = 0x01,
+        .fire_mode = 1,
+        .gl_mode = 0,
+        .lights = xrr::xrr_light_head_torch,
+        .weapon_item_id = 512,
+        .outfit_item_id = 513,
+    };
+    const xrr::PlayerEquipped guest_equipped{
+        .player_id = 2u,
+        .visual = "actors\\stalker_hero\\stalker_hero_csky_1",
+        .armor = "cs_novice_outfit",
+        .weapon = "wpn_pm",
+        .active_slot = 2,
+        .fire_mode = 0,
+        .weapon_item_id = 612,
+    };
     bool world_sent = false;
     bool got_load_level = false;
     bool got_world_rows = false;
@@ -164,8 +187,11 @@ int main(int argc, char** argv)
     bool guest_got_bulk = false;
     bool guest_got_host_seed = false;
     bool guest_got_host_tick = false;
+    bool guest_got_host_equipped = false;
     bool host_got_peer_live = false;
     bool host_got_guest_tick = false;
+    bool host_got_guest_equipped = false;
+    bool host_got_guest_died = false;
     const auto deadline = std::chrono::steady_clock::now() + 8s;
     while (std::chrono::steady_clock::now() < deadline)
     {
@@ -234,7 +260,9 @@ int main(int argc, char** argv)
             if (!hosting || *ready != ready_msg)
                 return 1;
             host_got_ready = true;
-            if (!session.send_player_state(host_seed, true) || !session.send_join_bulk_complete() ||
+            if (!session.send_player_state(host_seed, true) ||
+                !session.send_player_equipped(host_equipped) ||
+                !session.send_join_bulk_complete() ||
                 !session.send_player_state(host_tick, false))
                 return 1;
         }
@@ -243,7 +271,10 @@ int main(int argc, char** argv)
             if (hosting || !ready_sent)
                 return 1;
             guest_got_bulk = true;
-            if (!session.send_peer_live() || !session.send_player_state(guest_tick, false))
+            if (!session.send_peer_live() ||
+                !session.send_player_equipped(guest_equipped) ||
+                !session.send_player_state(guest_tick, false) ||
+                !session.send_player_died())
                 return 1;
         }
         if (session.take_peer_live())
@@ -251,6 +282,27 @@ int main(int argc, char** argv)
             if (!hosting || !host_got_ready)
                 return 1;
             host_got_peer_live = true;
+        }
+        if (auto equipped = session.take_player_equipped())
+        {
+            if (hosting)
+            {
+                if (*equipped != guest_equipped)
+                    return 1;
+                host_got_guest_equipped = true;
+            }
+            else
+            {
+                if (*equipped != host_equipped)
+                    return 1;
+                guest_got_host_equipped = true;
+            }
+        }
+        if (session.take_player_died())
+        {
+            if (!hosting || !host_got_ready)
+                return 1;
+            host_got_guest_died = true;
         }
         for (const auto& state : session.take_player_states())
         {
@@ -267,7 +319,7 @@ int main(int argc, char** argv)
             else
                 return 1;
         }
-        if (!hosting && guest_got_bulk && guest_got_host_seed && guest_got_host_tick)
+        if (!hosting && guest_got_bulk && guest_got_host_seed && guest_got_host_tick && guest_got_host_equipped)
         {
             // Give the host a brief moment to receive PEER_LIVE and the unreliable tick before disconnect.
             const auto flush_until = std::chrono::steady_clock::now() + 200ms;
@@ -298,6 +350,7 @@ int main(int argc, char** argv)
         }
         if (hosting && selected && session.state() == State::listening)
             return world_sent && refill_served && host_got_ready && host_got_peer_live && host_got_guest_tick &&
+                host_got_guest_equipped && host_got_guest_died &&
                 session.character_state() == CharacterState::unavailable &&
                 session.world_rows_state() == WorldRowsState::waiting && session.faction().empty() ? 0 : 1;
         if (session.state() == State::idle)

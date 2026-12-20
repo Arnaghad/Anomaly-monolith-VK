@@ -193,6 +193,60 @@ void test_player_state_masks()
         check(!xrr::encode_player_state(bad).has_value(), "PLAYER_STATE rejects NaN");
     }
 }
+
+void test_player_equipped_and_died()
+{
+    const xrr::PlayerEquipped eq{
+        .player_id = 0xabcdef123456ULL,
+        .visual = "actors\\stalker_hero\\stalker_hero_dolg_1",
+        .armor = "dolg_outfit",
+        .weapon = "wpn_ak74",
+        .helmet = "helm_respirator",
+        .active_slot = 3,
+        .addon_state = 0x05,
+        .fire_mode = 1,
+        .gl_mode = 0,
+        .lights = xrr::xrr_light_head_torch | xrr::xrr_light_hand_light,
+        .device_id = 1234,
+        .weapon_item_id = 2345,
+        .outfit_item_id = 3456,
+        .helmet_item_id = 4567,
+        .torch_item_id = 5678,
+        .worn_light_id = xrr::xrr_no_item_id,
+    };
+    auto wire = xrr::encode_player_equipped(eq);
+    check(wire.has_value(), "encode_player_equipped succeeds");
+    auto decoded = xrr::decode_player_equipped(*wire);
+    check(decoded.has_value() && *decoded == eq, "PLAYER_EQUIPPED roundtrip");
+
+    auto wrong_type = *wire;
+    wrong_type[0] = static_cast<std::uint8_t>(xrr::MessageType::PLAYER_DIED);
+    check(!xrr::decode_player_equipped(wrong_type).has_value(), "PLAYER_EQUIPPED rejects wrong type");
+
+    auto truncated = *wire;
+    truncated.pop_back();
+    check(!xrr::decode_player_equipped(truncated).has_value(), "PLAYER_EQUIPPED rejects truncation");
+
+    auto trailing = *wire;
+    trailing.push_back(0x11);
+    check(!xrr::decode_player_equipped(trailing).has_value(), "PLAYER_EQUIPPED rejects trailing byte");
+
+    check(!xrr::encode_player_equipped(xrr::PlayerEquipped{}).has_value(),
+          "PLAYER_EQUIPPED rejects zero player_id");
+
+    auto died_wire = xrr::encode_player_died(0x424242ULL);
+    check(died_wire.has_value(), "encode_player_died succeeds");
+    auto died = xrr::decode_player_died(*died_wire);
+    check(died.has_value() && *died == 0x424242ULL, "PLAYER_DIED roundtrip");
+    check(!xrr::encode_player_died(0).has_value(), "PLAYER_DIED rejects zero player_id");
+    check(!xrr::decode_player_died(*wire).has_value(), "PLAYER_DIED rejects wrong type");
+    auto died_trunc = *died_wire;
+    died_trunc.pop_back();
+    check(!xrr::decode_player_died(died_trunc).has_value(), "PLAYER_DIED rejects truncation");
+    auto died_extra = *died_wire;
+    died_extra.push_back(0);
+    check(!xrr::decode_player_died(died_extra).has_value(), "PLAYER_DIED rejects trailing byte");
+}
 } // namespace
 
 int main()
@@ -200,5 +254,6 @@ int main()
     test_client_ready();
     test_edge_messages();
     test_player_state_masks();
+    test_player_equipped_and_died();
     return 0;
 }

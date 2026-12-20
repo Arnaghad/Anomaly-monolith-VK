@@ -39,6 +39,8 @@ public:
     bool send_join_bulk_complete();
     bool send_peer_live();
     bool send_player_state(const PlayerState& state, bool reliable = false);
+    bool send_player_equipped(const PlayerEquipped& equipped);
+    bool send_player_died();
     std::optional<LoadLevelTarget> take_load_level();
     std::optional<PackedWorldRows> take_world_rows();
     std::optional<WorldCreateBundle> take_world_create();
@@ -48,6 +50,8 @@ public:
     bool take_join_bulk_complete();
     bool take_peer_live();
     std::vector<PlayerState> take_player_states();
+    std::optional<PlayerEquipped> take_player_equipped();
+    bool take_player_died();
     void fail_world_rows(std::string_view reason);
     void stop();
     void poll();
@@ -107,6 +111,8 @@ private:
         bool reliable = false;
     };
     std::vector<BufferedPlayerState> player_states_in_;
+    std::optional<PlayerEquipped> player_equipped_in_;
+    bool player_died_in_ = false;
     bool load_level_seen_ = false;
     bool world_create_seen_ = false;
     std::uint16_t world_rows_chunk_ = 0;

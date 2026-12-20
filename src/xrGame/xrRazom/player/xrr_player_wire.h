@@ -40,6 +40,12 @@ enum AiFlagBit : std::uint8_t
 inline constexpr std::uint32_t xrr_mstate_wounded = (std::uint32_t{1} << 31);
 inline constexpr std::uint32_t xrr_mstate_seated  = (std::uint32_t{1} << 30);
 
+inline constexpr std::uint8_t xrr_wpn_mode_unstated  = 0xff;
+inline constexpr std::uint8_t xrr_addons_unstated    = 0xff;
+inline constexpr std::uint8_t xrr_light_head_torch   = 0x01;
+inline constexpr std::uint8_t xrr_light_hand_light   = 0x02;
+inline constexpr std::uint16_t xrr_no_item_id        = 0xffff;
+
 inline constexpr std::uint16_t player_state_supported_mask =
     ai_pos | ai_yaw | ai_aim | ai_health | ai_flags | ai_weapon_state |
     player_radiation | player_lean | player_vel | player_phys;
@@ -123,4 +129,32 @@ std::expected<void, const char*> decode_peer_live(std::span<const std::uint8_t> 
 
 std::expected<WireBytes, const char*> encode_player_state(const PlayerState& state);
 std::expected<PlayerState, const char*> decode_player_state(std::span<const std::uint8_t> packet);
+
+struct PlayerEquipped
+{
+    std::uint64_t player_id = 0;
+    std::string visual;
+    std::string armor;
+    std::string weapon;
+    std::string helmet;
+    std::uint8_t active_slot = 0;
+    std::uint8_t addon_state = 0;
+    std::uint8_t fire_mode = xrr_wpn_mode_unstated;
+    std::uint8_t gl_mode = 0;
+    std::uint8_t lights = 0;
+    std::uint16_t device_id = xrr_no_item_id;
+    std::uint16_t weapon_item_id = xrr_no_item_id;
+    std::uint16_t outfit_item_id = xrr_no_item_id;
+    std::uint16_t helmet_item_id = xrr_no_item_id;
+    std::uint16_t torch_item_id = xrr_no_item_id;
+    std::uint16_t worn_light_id = xrr_no_item_id;
+
+    bool operator==(const PlayerEquipped&) const = default;
+};
+
+std::expected<WireBytes, const char*> encode_player_equipped(const PlayerEquipped& equipped);
+std::expected<PlayerEquipped, const char*> decode_player_equipped(std::span<const std::uint8_t> packet);
+
+std::expected<WireBytes, const char*> encode_player_died(std::uint64_t player_id);
+std::expected<std::uint64_t, const char*> decode_player_died(std::span<const std::uint8_t> packet);
 }
