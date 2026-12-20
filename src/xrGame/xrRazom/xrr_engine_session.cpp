@@ -510,6 +510,15 @@ bool relocate_join_actor(CSE_ALifeCreatureActor* actor)
     return relocated;
 }
 
+bool peer_world_build_active()
+{
+    return peer_boot_active;
+}
+
+void tick_level()
+{
+}
+
 u16 draw_leased_id()
 {
     if (session.is_host() || session.state() != LanSession::State::connected || !peer_world_built)

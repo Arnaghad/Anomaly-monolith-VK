@@ -98,12 +98,74 @@ int main(int argc, char** argv)
         .join_health = 0.9f,
     };
     const std::vector<std::uint16_t> refill_ids{201, 202, 203, 204};
+    const xrr::ClientReady ready_msg{
+        .player_id = 2u,
+        .visual = "actors\\stalker_hero\\stalker_hero_novice_1",
+        .faction = "csky",
+        .pos = {-9.5f, 2.0f, 31.0f},
+        .lvid = 55555,
+        .gvid = 77,
+        .weapon = "wpn_ak74",
+        .slot = 3,
+        .reputation = 12,
+        .rank = 340,
+    };
+    const xrr::PlayerState host_seed{
+        .player_id = 1u,
+        .seq = 1,
+        .mask = xrr::player_join_seed_mask,
+        .pos = {-10.5f, 2.0f, 30.25f},
+        .body_yaw = 0.75f,
+        .torso_yaw = 0.75f,
+        .torso_pitch = -0.1f,
+        .health = 1.0f,
+        .flags = xrr::flag_safe,
+        .slot = 0,
+        .mstate = 0x10u,
+    };
+    const xrr::PlayerState host_tick{
+        .player_id = 1u,
+        .seq = 2,
+        .mask = xrr::player_full_tick_mask,
+        .pos = {-10.0f, 2.0f, 30.5f},
+        .body_yaw = 0.8f,
+        .torso_yaw = 0.8f,
+        .torso_pitch = 0.0f,
+        .health = 0.98f,
+        .flags = xrr::flag_crouch,
+        .slot = 3,
+        .mstate = 0x20u,
+        .phys_lin_vel = {0.5f, 0.f, 0.25f},
+        .phys_quat = {0.f, 0.f, 0.f, 1.f},
+    };
+    const xrr::PlayerState guest_tick{
+        .player_id = 2u,
+        .seq = 1,
+        .mask = xrr::player_full_tick_mask,
+        .pos = {-9.0f, 2.0f, 31.5f},
+        .body_yaw = -0.5f,
+        .torso_yaw = -0.4f,
+        .torso_pitch = 0.1f,
+        .health = 0.9f,
+        .flags = xrr::flag_aim,
+        .slot = 2,
+        .mstate = 0x40u,
+        .phys_lin_vel = {-0.2f, 0.f, 0.4f},
+        .phys_quat = {0.f, 0.f, 0.f, 1.f},
+    };
     bool world_sent = false;
     bool got_load_level = false;
     bool got_world_rows = false;
     bool got_world_create = false;
     bool refill_sent = false;
     bool refill_served = false;
+    bool ready_sent = false;
+    bool host_got_ready = false;
+    bool guest_got_bulk = false;
+    bool guest_got_host_seed = false;
+    bool guest_got_host_tick = false;
+    bool host_got_peer_live = false;
+    bool host_got_guest_tick = false;
     const auto deadline = std::chrono::steady_clock::now() + 8s;
     while (std::chrono::steady_clock::now() < deadline)
     {
@@ -161,7 +223,60 @@ int main(int argc, char** argv)
         }
         if (auto grant = session.take_lease_grant())
         {
-            return !hosting && got_world_create && refill_sent && *grant == refill_ids ? 0 : 1;
+            if (hosting || !got_world_create || !refill_sent || *grant != refill_ids)
+                return 1;
+            if (!session.send_client_ready(ready_msg))
+                return 1;
+            ready_sent = true;
+        }
+        if (auto ready = session.take_client_ready())
+        {
+            if (!hosting || *ready != ready_msg)
+                return 1;
+            host_got_ready = true;
+            if (!session.send_player_state(host_seed, true) || !session.send_join_bulk_complete() ||
+                !session.send_player_state(host_tick, false))
+                return 1;
+        }
+        if (session.take_join_bulk_complete())
+        {
+            if (hosting || !ready_sent)
+                return 1;
+            guest_got_bulk = true;
+            if (!session.send_peer_live() || !session.send_player_state(guest_tick, false))
+                return 1;
+        }
+        if (session.take_peer_live())
+        {
+            if (!hosting || !host_got_ready)
+                return 1;
+            host_got_peer_live = true;
+        }
+        for (const auto& state : session.take_player_states())
+        {
+            if (hosting)
+            {
+                if (state != guest_tick)
+                    return 1;
+                host_got_guest_tick = true;
+            }
+            else if (state == host_seed)
+                guest_got_host_seed = true;
+            else if (state == host_tick)
+                guest_got_host_tick = true;
+            else
+                return 1;
+        }
+        if (!hosting && guest_got_bulk && guest_got_host_seed && guest_got_host_tick)
+        {
+            // Give the host a brief moment to receive PEER_LIVE and the unreliable tick before disconnect.
+            const auto flush_until = std::chrono::steady_clock::now() + 200ms;
+            while (std::chrono::steady_clock::now() < flush_until)
+            {
+                session.poll();
+                std::this_thread::sleep_for(2ms);
+            }
+            return 0;
         }
         world_sent |= session.world_rows_state() == WorldRowsState::sent;
         if (mismatch && session.error() == xrr::hello_error_text(xrr::HelloError::config_mismatch))
@@ -182,7 +297,8 @@ int main(int argc, char** argv)
                 ? 0 : 1;
         }
         if (hosting && selected && session.state() == State::listening)
-            return world_sent && refill_served && session.character_state() == CharacterState::unavailable &&
+            return world_sent && refill_served && host_got_ready && host_got_peer_live && host_got_guest_tick &&
+                session.character_state() == CharacterState::unavailable &&
                 session.world_rows_state() == WorldRowsState::waiting && session.faction().empty() ? 0 : 1;
         if (session.state() == State::idle)
             break;

@@ -22,6 +22,9 @@
 #include "level_graph.h"
 #include "inventory_upgrade_manager.h"
 #include "Level.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_world.h"
+#endif
 
 #pragma warning(push)
 #pragma warning(disable:4995)
@@ -231,7 +234,12 @@ void CALifeSimulatorBase::create(CSE_ALifeDynamicObject*& i, CSE_ALifeDynamicObj
 		}
 	}
 	else
-		i->spawn_supplies();
+	{
+#ifdef XRAY_ENABLE_XRRAZOM
+		if (!xrr::peer_world_build_active())
+#endif
+			i->spawn_supplies();
+	}
 
 	i->on_spawn();
 }

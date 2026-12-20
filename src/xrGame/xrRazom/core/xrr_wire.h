@@ -24,6 +24,7 @@ public:
     void u8(std::uint8_t value) { number(value); }
     void u16(std::uint16_t value) { number(value); }
     void u32(std::uint32_t value) { number(value); }
+    void s32(std::int32_t value) { u32(static_cast<std::uint32_t>(value)); }
     void u64(std::uint64_t value) { number(value); }
     void f32(float value) { u32(std::bit_cast<std::uint32_t>(value)); }
 
@@ -86,6 +87,7 @@ public:
     std::uint8_t u8() { return number<std::uint8_t>(); }
     std::uint16_t u16() { return number<std::uint16_t>(); }
     std::uint32_t u32() { return number<std::uint32_t>(); }
+    std::int32_t s32() { return static_cast<std::int32_t>(u32()); }
     std::uint64_t u64() { return number<std::uint64_t>(); }
     float f32() { return std::bit_cast<float>(u32()); }
 

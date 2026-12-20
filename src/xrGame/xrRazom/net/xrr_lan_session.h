@@ -2,6 +2,7 @@
 
 #include "xrr_handshake.h"
 #include "../core/xrr_id_space.h"
+#include "../player/xrr_player_wire.h"
 #include "../sync/xrr_world_join.h"
 #include "../sync/xrr_world_rows.h"
 
@@ -34,11 +35,19 @@ public:
     bool send_world_join(const LoadLevelTarget& target, PackedWorldRows cut, const WorldCreateBundle& create);
     bool send_lease_grant(std::span<const std::uint16_t> ids);
     bool send_lease_refill(std::uint16_t wanted);
+    bool send_client_ready(const ClientReady& ready);
+    bool send_join_bulk_complete();
+    bool send_peer_live();
+    bool send_player_state(const PlayerState& state, bool reliable = false);
     std::optional<LoadLevelTarget> take_load_level();
     std::optional<PackedWorldRows> take_world_rows();
     std::optional<WorldCreateBundle> take_world_create();
     std::optional<IdLeaseRefill> take_lease_refill();
     std::optional<std::vector<std::uint16_t>> take_lease_grant();
+    std::optional<ClientReady> take_client_ready();
+    bool take_join_bulk_complete();
+    bool take_peer_live();
+    std::vector<PlayerState> take_player_states();
     void fail_world_rows(std::string_view reason);
     void stop();
     void poll();
@@ -89,6 +98,15 @@ private:
     std::optional<WorldCreateBundle> world_create_in_;
     std::optional<IdLeaseRefill> lease_refill_in_;
     std::optional<std::vector<std::uint16_t>> lease_grant_in_;
+    std::optional<ClientReady> client_ready_in_;
+    bool join_bulk_complete_in_ = false;
+    bool peer_live_in_ = false;
+    struct BufferedPlayerState
+    {
+        PlayerState state;
+        bool reliable = false;
+    };
+    std::vector<BufferedPlayerState> player_states_in_;
     bool load_level_seen_ = false;
     bool world_create_seen_ = false;
     std::uint16_t world_rows_chunk_ = 0;

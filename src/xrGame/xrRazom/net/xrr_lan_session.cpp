@@ -77,6 +77,14 @@ bool send_reliable(HSteamNetConnection connection, std::span<const std::uint8_t>
     return SteamNetworkingSockets()->SendMessageToConnection(connection, bytes.data(),
         static_cast<uint32>(bytes.size()), k_nSteamNetworkingSend_ReliableNoNagle, nullptr) == k_EResultOK;
 }
+
+bool send_unreliable(HSteamNetConnection connection, std::span<const std::uint8_t> bytes)
+{
+    return SteamNetworkingSockets()->SendMessageToConnection(connection, bytes.data(),
+        static_cast<uint32>(bytes.size()), k_nSteamNetworkingSend_UnreliableNoNagle, nullptr) == k_EResultOK;
+}
+
+constexpr std::size_t max_buffered_player_states = 16;
 }
 
 LanSession::~LanSession()
@@ -212,6 +220,10 @@ void LanSession::reset_world_rows()
     world_create_in_.reset();
     lease_refill_in_.reset();
     lease_grant_in_.reset();
+    client_ready_in_.reset();
+    join_bulk_complete_in_ = false;
+    peer_live_in_ = false;
+    player_states_in_.clear();
     load_level_seen_ = false;
     world_create_seen_ = false;
     world_rows_chunk_ = 0;
@@ -265,6 +277,38 @@ bool LanSession::send_lease_refill(std::uint16_t wanted)
     if (is_host() || state_ != State::connected || wanted == 0 || wanted > id_lease_max_grant)
         return false;
     return send_reliable(connection_, encode_id_lease_refill({local_hello_.player_id, wanted}));
+}
+
+bool LanSession::send_client_ready(const ClientReady& ready)
+{
+    if (is_host() || state_ != State::connected || ready.player_id != local_hello_.player_id)
+        return false;
+    const auto wire = encode_client_ready(ready);
+    return wire && send_reliable(connection_, *wire);
+}
+
+bool LanSession::send_join_bulk_complete()
+{
+    if (!is_host() || state_ != State::connected)
+        return false;
+    return send_reliable(connection_, encode_join_bulk_complete());
+}
+
+bool LanSession::send_peer_live()
+{
+    if (is_host() || state_ != State::connected)
+        return false;
+    return send_reliable(connection_, encode_peer_live());
+}
+
+bool LanSession::send_player_state(const PlayerState& state, bool reliable)
+{
+    if (state_ != State::connected || state.player_id != local_hello_.player_id)
+        return false;
+    const auto wire = encode_player_state(state);
+    if (!wire)
+        return false;
+    return reliable ? send_reliable(connection_, *wire) : send_unreliable(connection_, *wire);
 }
 
 void LanSession::pump_world_rows()
@@ -358,6 +402,31 @@ std::optional<IdLeaseRefill> LanSession::take_lease_refill()
 std::optional<std::vector<std::uint16_t>> LanSession::take_lease_grant()
 {
     return std::exchange(lease_grant_in_, std::nullopt);
+}
+
+std::optional<ClientReady> LanSession::take_client_ready()
+{
+    return std::exchange(client_ready_in_, std::nullopt);
+}
+
+bool LanSession::take_join_bulk_complete()
+{
+    return std::exchange(join_bulk_complete_in_, false);
+}
+
+bool LanSession::take_peer_live()
+{
+    return std::exchange(peer_live_in_, false);
+}
+
+std::vector<PlayerState> LanSession::take_player_states()
+{
+    std::vector<PlayerState> result;
+    result.reserve(player_states_in_.size());
+    for (auto& entry : player_states_in_)
+        result.push_back(std::move(entry.state));
+    player_states_in_.clear();
+    return result;
 }
 
 void LanSession::fail_world_rows(std::string_view reason)
@@ -490,15 +559,20 @@ bool LanSession::receive_character(std::span<const std::uint8_t> packet)
 
 void LanSession::receive(std::span<const std::uint8_t> packet, bool reliable)
 {
-    if (!reliable || packet.empty() ||
-        !accepts_message(is_host() ? Role::host : Role::peer, packet.front()))
+    if (packet.empty() || !accepts_message(is_host() ? Role::host : Role::peer, packet.front()))
+    {
+        drop("Unexpected xrRazom LAN message", reason_code(HelloError::unexpected_message));
+        return;
+    }
+    const auto packet_type = static_cast<MessageType>(packet.front());
+    if (!reliable && packet_type != MessageType::PLAYER_STATE)
     {
         drop("Unexpected xrRazom LAN message", reason_code(HelloError::unexpected_message));
         return;
     }
     if (state_ == State::connected)
     {
-        const auto type = static_cast<MessageType>(packet.front());
+        const auto type = packet_type;
         if (type == MessageType::LOAD_LEVEL)
         {
             if (is_host() || character_state_ != CharacterState::selected ||
@@ -569,6 +643,65 @@ void LanSession::receive(std::span<const std::uint8_t> packet, bool reliable)
                 return;
             }
             lease_grant_in_ = std::move(*grant);
+        }
+        else if (type == MessageType::CLIENT_READY)
+        {
+            if (!is_host())
+            {
+                drop("Unexpected xrRazom CLIENT_READY message", reason_code(HelloError::unexpected_message));
+                return;
+            }
+            if (auto ready = decode_client_ready(packet); ready && ready->player_id == peer_id_)
+                client_ready_in_ = std::move(*ready);
+        }
+        else if (type == MessageType::JOIN_BULK_COMPLETE)
+        {
+            if (is_host() || !decode_join_bulk_complete(packet))
+            {
+                drop("Unexpected xrRazom JOIN_BULK_COMPLETE message", reason_code(HelloError::unexpected_message));
+                return;
+            }
+            join_bulk_complete_in_ = true;
+        }
+        else if (type == MessageType::PEER_LIVE)
+        {
+            if (!is_host() || !decode_peer_live(packet))
+            {
+                drop("Unexpected xrRazom PEER_LIVE message", reason_code(HelloError::unexpected_message));
+                return;
+            }
+            peer_live_in_ = true;
+        }
+        else if (type == MessageType::PLAYER_STATE)
+        {
+            auto state = decode_player_state(packet);
+            if (!state)
+                return;
+            if (is_host())
+            {
+                if (state->player_id != peer_id_)
+                    return;
+            }
+            else if (peer_id_ == 0)
+            {
+                peer_id_ = state->player_id;
+            }
+            else if (state->player_id != peer_id_)
+            {
+                return;
+            }
+            if (player_states_in_.size() >= max_buffered_player_states)
+            {
+                const auto drop_it = std::ranges::find_if(player_states_in_,
+                    [](const BufferedPlayerState& entry) { return !entry.reliable; });
+                if (drop_it != player_states_in_.end())
+                    player_states_in_.erase(drop_it);
+                else if (!reliable)
+                    return;
+                else
+                    player_states_in_.erase(player_states_in_.begin());
+            }
+            player_states_in_.push_back({std::move(*state), reliable});
         }
         else if (!receive_character(packet))
             drop("Unexpected xrRazom character selection message", reason_code(HelloError::unexpected_message));
