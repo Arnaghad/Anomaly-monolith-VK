@@ -96,6 +96,8 @@ cmake --build --preset windows-x64-cross-legacy-baseline --target xrEngine xrEng
 
 This repository contains **only engine source code, tools, and the minimal engine `gamedata/` overlay** — it does not include copyrighted `db/` game archives. You need an existing installation of **S.T.A.L.K.E.R. Anomaly 1.5.3**.
 
+The shared `gamedata/` overlay includes **Shell Particles Redone 1.69 by SoulCrystal** (Vanilla and Vanilla+). The Anomaly 1.5.3 configuration assigns .45 ACP to `wpn_usp` and 9x19 to `wpn_usp_match`. The optional Accurate and Deagle modules are disabled.
+
 Use `tools/stage_anomaly_dir.sh` to assemble or update a playable directory:
 
 ```bash

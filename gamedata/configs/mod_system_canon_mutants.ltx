@@ -1,0 +1,267 @@
+; Anomaly 1.5.3. Keep the squad names used by smart terrains, tasks and Lua.
+; Preserve spawn points, population limits and story callbacks. Armed squads use faction zombied.
+; Remove creature sections after inheritance, including aliases in m_tushkano and m_bloodsucker.
+!![bibliotekar_normal]
+!![bibliotekar_strong]
+!![bibliotekar_weak]
+!![borya_normal]
+!![fracture_2]
+!![fracture_3]
+!![fracture_normal]
+!![fracture_strong]
+!![fracture_weak]
+!![gigant_jumper]
+!![karlik]
+!![lurker_1_normal]
+!![lurker_1_strong]
+!![lurker_1_weak]
+!![lurker_2_normal]
+!![lurker_2_strong]
+!![lurker_2_weak]
+!![lurker_3_normal]
+!![lurker_3_strong]
+!![lurker_3_weak]
+!![m_bibliotekar_e]
+!![m_borya_e]
+!![m_karlik_e]
+!![m_lurker_e]
+!![m_phantom_zombi]
+!![m_poltergeist_normal_black]
+!![m_psysucker_e]
+!![m_zombie_e]
+!![psysucker_1_normal]
+!![psysucker_1_strong]
+!![psysucker_1_weak]
+!![psysucker_2_normal]
+!![psysucker_2_strong]
+!![psysucker_2_weak]
+!![psysucker_3_normal]
+!![psysucker_3_strong]
+!![psysucker_3_weak]
+!![psysucker_black]
+!![psysucker_brown]
+!![psysucker_normal]
+!![psysucker_strong]
+!![psysucker_weak]
+!![psysucker_white]
+!![zombi_9]
+!![zombi_babka_1]
+!![zombi_babka_2]
+!![zombi_babka_3]
+!![zombi_x3]
+!![zombi_x4]
+!![zombie_blind]
+!![zombie_fake]
+!![zombie_ghol]
+!![zombie_ghost]
+!![zombie_normal]
+!![zombie_strong]
+!![zombie_teta]
+!![zombie_weak]
+!![zombie_wich]
+
+; The electric burer slot under Generators is reassigned below. Other variants are unused.
+!![burer_electra]
+!![burer_fire]
+!![burer_blue_blue]
+!![bloodsucker_strong_big]
+!![cat_strong_afro]
+!![controller_tubeman]
+!![dog_build]
+!![dog_cute]
+!![dog_header]
+!![flesh_bolot]
+!![flesh_bolot1]
+!![m_controller_normal666]
+!![snork_jumper]
+!![snork_normal_no_mask]
+!![snork_strong_no_mask]
+!![snork_weak_no_mask]
+
+; Unused groups. Rotan and the build poltergeist are already excluded by monsters.ltx.
+!![simulation_bibliotekar]
+!![simulation_borya]
+!![simulation_polter_build]
+
+; No feral zombie image in random psi visions.
+![m_phantom]
+visuals = monsters\phantom\pseudodog_0, monsters\phantom\tushkano_0, monsters\phantom\mutant_boar_0, monsters\phantom\krovosos_0, monsters\phantom\snork_0, monsters\phantom\flesh_0
+
+; Free-roaming groups and scripted encounters. Keep monster AI in mixed monster packs.
+
+![agr_u_bloodsucker_1_squad]
+npc_random = bloodsucker_red_strong, bloodsucker_red_strong, snork_strong2
+
+![agr_u_bloodsucker_2_squad]
+npc_random = bloodsucker_black_strong, bloodsucker_red_strong, snork_strong2, m_poltergeist_normal_tele, burer_normal
+
+![agr_u_bloodsucker_3_squad]
+npc_random = bloodsucker_red_strong, bloodsucker_black_strong, bloodsucker_black_strong
+
+![agr_u_soldiers_controller_squad]
+npc_random = m_controller_normal2, m_controller_normal1111, m_controller_normal777, m_controller_normal888, snork_strong2, bloodsucker_black_strong, burer_weak
+
+![burer_agr_u_bandits]
+npc = burer_normal, snork_normal, snork_weak, snork_weak, burer_normal
+
+![dar_monster_ring_squad_1]
+npc_random = bloodsucker_black_strong, bloodsucker_red_strong, snork_strong2, snork_strong3, snork_strong4
+
+![dar_monster_ring_squad_2]
+npc_random = burer_weak, m_controller_normal777, m_controller_normal888, snork_strong2, burer_normal
+
+![gar_4_2_zombie_mlr_squad]
+faction = zombied
+npc_random = sim_default_zombied_1, sim_default_zombied_2, sim_default_zombied_3
+
+![pri_a28_zombie_wave1_squad]
+faction = zombied
+npc = sim_default_zombied_3, sim_default_zombied_3, sim_default_zombied_1, sim_default_zombied_2, sim_default_zombied_3, sim_default_zombied_1, sim_default_zombied_2, sim_default_zombied_3, sim_default_zombied_1, sim_default_zombied_2, sim_default_zombied_3
+
+![pri_a28_zombie_wave2_squad]
+npc = sim_default_zombied_3, sim_default_zombied_3, sim_default_zombied_1, sim_default_zombied_1, sim_default_zombied_2, sim_default_zombied_2, sim_default_zombied_3, sim_default_zombied_3
+
+![simulation_burer_mlr_generators_undegr]
+npc_random = burer_normal, burer_normal2, burer_weak, burer_weak2, burer_normal2
+
+![simulation_contr_3sn_3gzomb]
+npc = snork_weak3, snork_weak, snork_weak, snork_normal, snork_weak, snork_weak2, m_controller_normal
+
+![simulation_contr_6gzomb]
+npc = snork_weak, snork_weak, snork_weak, snork_normal, snork_weak, snork_normal, m_controller_normal
+
+![simulation_fracture]
+npc_random = snork_normal, snork_weak, snork_strong, snork_normal2, snork_normal3
+
+![simulation_karlik]
+npc_random = burer_weak
+
+![simulation_lurker]
+npc_random = pseudodog_normal, pseudodog_strong, psy_dog_normal
+
+![simulation_lurker_1_2]
+npc_random = pseudodog_normal, pseudodog_strong, psy_dog_normal
+
+![simulation_lurker_black]
+npc_random = pseudodog_normal, pseudodog_strong, psy_dog_normal
+
+![simulation_lurker_blue]
+npc_random = pseudodog_normal, pseudodog_strong, psy_dog_normal
+
+![simulation_lurker_brown]
+npc_random = pseudodog_normal, pseudodog_strong, psy_dog_normal
+
+![simulation_mix_zombie]
+faction = zombied
+npc_random = sim_default_zombied_1, sim_default_zombied_2, sim_default_zombied_3
+
+![simulation_poltergeist]
+npc_random = m_poltergeist_normal_tele, m_poltergeist_normal_flame, m_poltergeist_normal_tele
+
+![simulation_poltergeist_black]
+npc_random = m_poltergeist_normal_tele
+
+![simulation_psysucker]
+npc_random = bloodsucker_red_weak, bloodsucker_red_normal, bloodsucker_red_strong, bloodsucker_black_weak, bloodsucker_black_normal, bloodsucker_black_strong
+
+![simulation_psysucker_1_2]
+npc_random = bloodsucker_red_weak, bloodsucker_red_normal, bloodsucker_red_strong, bloodsucker_black_weak, bloodsucker_black_normal, bloodsucker_black_strong
+
+![simulation_psysucker_black]
+npc_random = bloodsucker_black_weak, bloodsucker_black_normal, bloodsucker_black_strong
+
+![simulation_psysucker_brown]
+npc_random = bloodsucker_red_weak, bloodsucker_red_normal, bloodsucker_red_strong
+
+![simulation_psysucker_white]
+npc_random = bloodsucker_green_weak, bloodsucker_green_normal, bloodsucker_green_strong
+
+![simulation_zombie]
+faction = zombied
+npc_random = sim_default_zombied_1, sim_default_zombied_2, sim_default_zombied_3
+
+![simulation_zombie_3_6]
+faction = zombied
+npc_random = sim_default_zombied_1, sim_default_zombied_2, sim_default_zombied_3
+
+![simulation_zombie_blind]
+faction = zombied
+npc_random = sim_default_zombied_3
+
+![simulation_zombie_blind_3zomb]
+faction = zombied
+npc = sim_default_zombied_3, sim_default_zombied_2, sim_default_zombied_3, sim_default_zombied_4
+
+![simulation_zombie_blind_3zomb_civ]
+faction = zombied
+npc = sim_default_zombied_3, sim_default_zombied_1, sim_default_zombied_2, sim_default_zombied_3
+
+![simulation_zombie_mlr_generators_undegr]
+faction = zombied
+npc_random = sim_default_zombied_1, sim_default_zombied_2, sim_default_zombied_3
+
+![trx_bar_zastava_2_zombied]
+faction = zombied
+npc_random = sim_default_zombied_1, sim_default_zombied_2, sim_default_zombied_3
+
+![tunnel_fract_agr_smart_terrain_6_4]
+npc_random = snork_strong
+
+; Named actors retain their story_id, custom_data, paths and on_death logic.
+; X16 walker paths need stalkers. Arena mob_walker paths need monsters.
+
+![labx16_zombie_2]:!zombie_weak,sim_default_zombied_1
+community = zombied
+character_profile = sim_default_zombied_1
+
+![labx16_zombie_3]:!zombie_normal,sim_default_zombied_2
+community = zombied
+character_profile = sim_default_zombied_2
+
+![labx16_zombie_4]:!zombie_strong,sim_default_zombied_3
+community = zombied
+character_profile = sim_default_zombied_3
+
+![labx16_zombie_6]:!zombie_weak,sim_default_zombied_1
+community = zombied
+character_profile = sim_default_zombied_1
+
+![labx16_zombie_10]:!zombie_weak,sim_default_zombied_1
+community = zombied
+character_profile = sim_default_zombied_1
+
+![labx16_zombie_11]:!zombie_weak,sim_default_zombied_1
+community = zombied
+character_profile = sim_default_zombied_1
+
+![labx16_zombie_12]:!zombie_weak,sim_default_zombied_1
+community = zombied
+character_profile = sim_default_zombied_1
+
+![labx16_zombie_13]:!zombie_weak,sim_default_zombied_1
+community = zombied
+character_profile = sim_default_zombied_1
+
+![labx16_zombie_15]:!zombie_strong,sim_default_zombied_3
+community = zombied
+character_profile = sim_default_zombied_3
+
+![labx16_zombie_17]:!zombie_strong,sim_default_zombied_3
+community = zombied
+character_profile = sim_default_zombied_3
+
+![labx16_snork_6]:!psysucker_weak,bloodsucker_weak
+
+![total_zombied_with_dolg_1]:!zombie_normal,snork_normal
+
+![total_zombied_with_dolg_2]:!zombie_normal,snork_normal
+
+![total_zombied_with_dolg_3]:!zombie_normal,snork_normal
+
+![total_zombied_with_dolg_4]:!zombie_normal,snork_normal
+
+![total_zombied_with_dolg_5]:!zombie_normal,snork_normal
+
+![total_zombied_with_dolg_6]:!zombie_normal,snork_normal
+
+![warlab_main_psysucker]:!psysucker_strong,bloodsucker_strong
