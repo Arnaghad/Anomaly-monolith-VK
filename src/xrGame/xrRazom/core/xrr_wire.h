@@ -18,6 +18,8 @@ inline constexpr std::size_t max_wire_message_size = 512 * 1024;
 class WireWriter
 {
 public:
+    explicit WireWriter(std::size_t limit = max_wire_message_size) : limit_(limit) {}
+
     void u8(std::uint8_t value) { number(value); }
     void u16(std::uint16_t value) { number(value); }
     void u32(std::uint32_t value) { number(value); }
@@ -35,13 +37,23 @@ public:
             bytes_.push_back(byte);
     }
 
+    void bytes(std::span<const std::uint8_t> value)
+    {
+        if (!has_space(value.size()))
+        {
+            good_ = false;
+            return;
+        }
+        bytes_.insert(bytes_.end(), value.begin(), value.end());
+    }
+
     bool good() const { return good_; }
     WireBytes take() && { return std::move(bytes_); }
 
 private:
     bool has_space(std::size_t size) const
     {
-        return good_ && size <= max_wire_message_size - bytes_.size();
+        return good_ && size <= limit_ - bytes_.size();
     }
 
     template <class UInt>
@@ -60,6 +72,7 @@ private:
     }
 
     WireBytes bytes_;
+    std::size_t limit_;
     bool good_ = true;
 };
 
@@ -76,7 +89,7 @@ public:
     std::string_view string()
     {
         const auto size = u16();
-        const auto bytes = read(size);
+        const auto bytes = this->bytes(size);
         return bytes.empty() ? std::string_view{} :
             std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size());
     }
@@ -85,8 +98,7 @@ public:
     bool good() const { return good_; }
     bool finished() const { return good_ && bytes_.empty(); }
 
-private:
-    std::span<const std::uint8_t> read(std::size_t size)
+    std::span<const std::uint8_t> bytes(std::size_t size)
     {
         if (!good_ || size > bytes_.size())
         {
@@ -98,10 +110,11 @@ private:
         return result;
     }
 
+private:
     template <class UInt>
     UInt number()
     {
-        const auto bytes = read(sizeof(UInt));
+        const auto bytes = this->bytes(sizeof(UInt));
         UInt value = 0;
         for (std::size_t i = bytes.size(); i > 0; --i)
             value = static_cast<UInt>((value << 8) | bytes[i - 1]);

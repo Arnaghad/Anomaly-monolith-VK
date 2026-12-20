@@ -1,5 +1,6 @@
 #include "net/xrr_lan_session.h"
 
+#include <algorithm>
 #include <chrono>
 #include <iostream>
 #include <thread>
@@ -9,6 +10,19 @@ namespace
 using namespace std::chrono_literals;
 using State = xrr::LanSession::State;
 using CharacterState = xrr::LanSession::CharacterState;
+using WorldRowsState = xrr::LanSession::WorldRowsState;
+
+xrr::PackedWorldRows world_rows_fixture()
+{
+    xrr::PackedWorldRows cut;
+    cut.packed.resize(9 * xrr::world_rows_chunk_size + 23);
+    for (std::size_t i = 0; i < cut.packed.size(); ++i)
+        cut.packed[i] = static_cast<std::uint8_t>(i % 251);
+    cut.raw_size = 1000000;
+    cut.raw_crc = 0x12345678;
+    cut.packed_crc = 0x87654321;
+    return cut;
+}
 
 xrr::Hello make_hello(bool hosting, bool incompatible_config)
 {
@@ -66,6 +80,8 @@ int main(int argc, char** argv)
         std::cout << "Listening" << std::endl;
 
     bool selected = false;
+    const auto world = world_rows_fixture();
+    bool world_sent = false;
     const auto deadline = std::chrono::steady_clock::now() + 8s;
     while (std::chrono::steady_clock::now() < deadline)
     {
@@ -81,9 +97,16 @@ int main(int argc, char** argv)
             if (session.faction() != "csky" || mismatch)
                 return 1;
             selected = true;
-            if (!hosting)
-                return 0;
+            if (hosting && session.world_rows_state() == WorldRowsState::waiting && !session.send_world_rows(world))
+                return 1;
         }
+        if (auto received = session.take_world_rows())
+        {
+            return !hosting && selected && received->raw_size == world.raw_size &&
+                received->raw_crc == world.raw_crc && received->packed_crc == world.packed_crc &&
+                std::ranges::equal(received->packed, world.packed) && !session.take_world_rows() ? 0 : 1;
+        }
+        world_sent |= session.world_rows_state() == WorldRowsState::sent;
         if (mismatch && session.error() == xrr::hello_error_text(xrr::HelloError::config_mismatch))
         {
             if (hosting)
@@ -102,7 +125,8 @@ int main(int argc, char** argv)
                 ? 0 : 1;
         }
         if (hosting && selected && session.state() == State::listening)
-            return session.character_state() == CharacterState::unavailable && session.faction().empty() ? 0 : 1;
+            return world_sent && session.character_state() == CharacterState::unavailable &&
+                session.world_rows_state() == WorldRowsState::waiting && session.faction().empty() ? 0 : 1;
         if (session.state() == State::idle)
             break;
         std::this_thread::sleep_for(2ms);

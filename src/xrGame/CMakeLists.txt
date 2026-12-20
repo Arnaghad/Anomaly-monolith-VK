@@ -1246,7 +1246,7 @@ add_library(xrGame STATIC
 )
 
 if(XRAY_ENABLE_XRRAZOM)
-    target_sources(xrGame PRIVATE xrRazom/xrr_engine_session.cpp)
+    target_sources(xrGame PRIVATE xrRazom/xrr_engine_session.cpp xrRazom/sync/xrr_world_rows_capture.cpp)
     target_link_libraries(xrGame PRIVATE xrr_lan_session xrr_content)
     set_property(SOURCE console_commands.cpp Level_network.cpp ../xrServerEntities/script_engine_export.cpp
         APPEND PROPERTY COMPILE_DEFINITIONS XRAY_ENABLE_XRRAZOM)

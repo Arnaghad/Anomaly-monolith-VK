@@ -44,3 +44,11 @@ u32 rtc_decompress(void* dst, u32 dst_len, const void* src, u32 src_len)
 	VERIFY(r == LZO_E_OK);
 	return out_size;
 }
+
+u32 rtc_decompress_safe(void* dst, u32 dst_len, const void* src, u32 src_len)
+{
+	lzo_uint out_size = dst_len;
+	const int result = lzo1x_decompress_safe(static_cast<const lzo_byte*>(src), src_len,
+		static_cast<lzo_byte*>(dst), &out_size, nullptr);
+	return result == LZO_E_OK ? static_cast<u32>(out_size) : 0;
+}

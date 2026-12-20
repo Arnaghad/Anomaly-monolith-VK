@@ -200,11 +200,14 @@ endif()
 add_subdirectory("src/3rd party/luajit-2")
 
 if(XRAY_ENABLE_TESTS OR XRAY_BUILD_XRRAZOM_TRANSPORT_TESTS OR XRAY_ENABLE_XRRAZOM)
-    set(XRAY_XRRAZOM_BUILD_TAG "-mvk.3" CACHE STRING "Build tag advertised in the xrRazom handshake")
+    set(XRAY_XRRAZOM_BUILD_TAG "-mvk.4" CACHE STRING "Build tag advertised in the xrRazom handshake")
     if(NOT XRAY_XRRAZOM_BUILD_TAG MATCHES "^[-.A-Za-z0-9_]+$")
         message(FATAL_ERROR "XRAY_XRRAZOM_BUILD_TAG must be a non-empty version suffix using letters, digits, dot, hyphen or underscore")
     endif()
-    add_library(xrr_protocol STATIC src/xrGame/xrRazom/net/xrr_handshake.cpp)
+    add_library(xrr_protocol STATIC
+        src/xrGame/xrRazom/net/xrr_handshake.cpp
+        src/xrGame/xrRazom/sync/xrr_world_rows.cpp
+    )
     target_compile_features(xrr_protocol PUBLIC cxx_std_23)
     target_compile_definitions(xrr_protocol PRIVATE "XRR_BUILD_TAG=\"${XRAY_XRRAZOM_BUILD_TAG}\"")
     target_include_directories(xrr_protocol PUBLIC "${MONOLITH_SRC_ROOT}/xrGame/xrRazom")
@@ -325,8 +328,17 @@ endif()
 add_subdirectory("src/xrCore")
 
 if(XRAY_ENABLE_TESTS OR XRAY_ENABLE_XRRAZOM)
-    add_library(xrr_content STATIC src/xrGame/xrRazom/net/xrr_content.cpp)
+    add_library(xrr_content STATIC
+        src/xrGame/xrRazom/net/xrr_content.cpp
+        src/xrGame/xrRazom/sync/xrr_world_rows_codec.cpp
+    )
     target_link_libraries(xrr_content PUBLIC xrr_protocol PRIVATE xrCore)
+endif()
+
+if(XRAY_ENABLE_TESTS)
+    add_executable(xrr_world_rows_contract tests/xrr_world_rows_contract.cpp)
+    target_link_libraries(xrr_world_rows_contract PRIVATE xrr_content xrCore)
+    add_test(NAME xrr_world_rows_contract COMMAND xrr_world_rows_contract)
 endif()
 
 # Layer 1: Third-party & Foundation Engine Subsystems

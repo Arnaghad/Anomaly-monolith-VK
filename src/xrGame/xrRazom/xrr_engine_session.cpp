@@ -2,6 +2,7 @@
 #include "xrr_engine_session.h"
 #include "net/xrr_content.h"
 #include "net/xrr_lan_session.h"
+#include "sync/xrr_world_rows_codec.h"
 #include "xrEngine/XR_IOConsole.h"
 #include "xrEngine/xr_ioc_cmd.h"
 
@@ -21,8 +22,10 @@ constexpr const char* lan_id_file = "xrrazom_lan_id.bin";
 constexpr std::uint64_t lan_id_mask = (std::uint64_t{1} << 48) - 1;
 constexpr int default_port = 27015;
 LanSession session;
+std::optional<WorldRowsSnapshot> received_world;
 LanSession::State logged_state = LanSession::State::idle;
 LanSession::CharacterState logged_character = LanSession::CharacterState::unavailable;
+LanSession::WorldRowsState logged_world = LanSession::WorldRowsState::waiting;
 std::string logged_error;
 
 const char* state_name(LanSession::State state)
@@ -111,6 +114,61 @@ void log_character_status()
         const auto faction = session.faction();
         Msg("[xrRazom] LAN character selected: %.*s", static_cast<int>(faction.size()), faction.data());
     }
+}
+
+const char* world_rows_status_name()
+{
+    switch (session.world_rows_state())
+    {
+    case LanSession::WorldRowsState::waiting: return "waiting";
+    case LanSession::WorldRowsState::sending: return "sending";
+    case LanSession::WorldRowsState::sent: return "sent";
+    case LanSession::WorldRowsState::receiving: return "receiving";
+    case LanSession::WorldRowsState::received: return received_world ? "verified" : "receiving";
+    }
+    return "waiting";
+}
+
+void sync_world_rows()
+{
+    if (session.state() != LanSession::State::connected)
+    {
+        received_world.reset();
+        logged_world = LanSession::WorldRowsState::waiting;
+        return;
+    }
+
+    if (auto packed = session.take_world_rows())
+    {
+        auto snapshot = unpack_world_rows(*packed);
+        if (!snapshot)
+        {
+            session.fail_world_rows(snapshot.error());
+            return;
+        }
+        Msg("[xrRazom] WORLD_ROWS verified: %u rows, %zu bytes, CRC %08x",
+            snapshot->row_count, snapshot->raw.size(), snapshot->crc);
+        received_world = std::move(*snapshot);
+    }
+    const auto world_state = session.world_rows_state();
+    if (world_state == LanSession::WorldRowsState::sent && logged_world != world_state)
+        Msg("[xrRazom] WORLD_ROWS sent");
+    logged_world = world_state;
+
+    if (!session.is_host() || world_state != LanSession::WorldRowsState::waiting ||
+        session.character_state() != LanSession::CharacterState::selected || !world_rows_capture_ready())
+        return;
+
+    auto snapshot = capture_world_rows();
+    if (!snapshot)
+    {
+        session.fail_world_rows(snapshot.error());
+        return;
+    }
+    Msg("[xrRazom] WORLD_ROWS captured: %u bytes, %zu compressed, CRC %08x",
+        snapshot->raw_size, snapshot->packed.size(), snapshot->raw_crc);
+    if (!session.send_world_rows(std::move(*snapshot)))
+        session.fail_world_rows("Cannot start sending the xrRazom world snapshot");
 }
 
 std::string start_lan(bool host, std::string_view address)
@@ -228,6 +286,13 @@ int lua_factions(lua_State* lua)
     }
     return 1;
 }
+
+int lua_world_rows_status(lua_State* lua)
+{
+    lua_pushstring(lua, world_rows_status_name());
+    lua_pushinteger(lua, received_world ? received_world->row_count : 0);
+    return 2;
+}
 }
 
 void register_lan_commands()
@@ -247,6 +312,8 @@ void register_lan_commands()
         const auto error = session.error();
         Msg("[xrRazom] %s %s%s%.*s", session.is_host() ? "Host" : "LAN", state_name(session.state()),
             error.empty() ? "" : ": ", static_cast<int>(error.size()), error.data());
+        if (session.character_state() == LanSession::CharacterState::selected)
+            Msg("[xrRazom] WORLD_ROWS %s", world_rows_status_name());
     });
     Console->AddCommand(&host);
     Console->AddCommand(&join);
@@ -258,7 +325,8 @@ void register_lan_lua(lua_State* lua)
 {
     const luaL_Reg methods[]{{"host", lua_host}, {"join", lua_join}, {"leave", lua_leave},
         {"status", lua_status}, {"character_status", lua_character_status},
-        {"select_character", lua_select_character}, {"factions", lua_factions}, {nullptr, nullptr}};
+        {"select_character", lua_select_character}, {"factions", lua_factions},
+        {"world_rows_status", lua_world_rows_status}, {nullptr, nullptr}};
     luaL_register(lua, "xrrazom_lan", methods);
     lua_pop(lua, 1);
 }
@@ -266,6 +334,7 @@ void register_lan_lua(lua_State* lua)
 void poll_lan()
 {
     session.poll();
+    sync_world_rows();
     log_status();
     log_character_status();
 }
@@ -273,6 +342,7 @@ void poll_lan()
 void close_lan()
 {
     session.stop();
+    sync_world_rows();
     log_status();
     log_character_status();
 }

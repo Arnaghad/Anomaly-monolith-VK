@@ -10,9 +10,11 @@ namespace
 {
 LanSession* active_session = nullptr;
 constexpr auto handshake_timeout = std::chrono::seconds(10);
+constexpr auto world_rows_timeout = std::chrono::seconds(30);
 constexpr int disconnected = k_ESteamNetConnectionEnd_App_Min;
 constexpr int failure = k_ESteamNetConnectionEnd_AppException_Min;
 constexpr int busy = failure + 1;
+constexpr int world_rows_failed = failure + 2;
 constexpr int first_hello_error = failure + 16;
 constexpr std::array accepted{static_cast<std::uint8_t>(MessageType::HELLO_ACCEPTED)};
 constexpr std::array character_accepted{static_cast<std::uint8_t>(MessageType::PEER_CHARACTER_ACCEPTED)};
@@ -63,6 +65,8 @@ std::string rejection_text(int reason)
         return std::string(hello_error_text(static_cast<HelloError>(reason - first_hello_error)));
     if (reason == busy)
         return "xrRazom LAN session is full";
+    if (reason == world_rows_failed)
+        return "xrRazom world snapshot transfer failed";
     if (reason == disconnected)
         return "xrRazom LAN connection closed";
     return "xrRazom LAN connection lost";
@@ -177,6 +181,7 @@ void LanSession::stop()
     character_state_ = CharacterState::unavailable;
     peer_id_ = 0;
     faction_.clear();
+    reset_world_rows();
 }
 
 void LanSession::drop(std::string reason, int close_reason, bool linger)
@@ -188,11 +193,105 @@ void LanSession::drop(std::string reason, int close_reason, bool linger)
     character_state_ = CharacterState::unavailable;
     peer_id_ = 0;
     faction_.clear();
+    reset_world_rows();
     error_ = std::move(reason);
     if (is_host())
         state_ = State::listening;
     else
         release_transport();
+}
+
+void LanSession::reset_world_rows()
+{
+    world_rows_state_ = WorldRowsState::waiting;
+    world_rows_receiver_ = {};
+    world_rows_out_.reset();
+    world_rows_in_.reset();
+    world_rows_chunk_ = 0;
+}
+
+bool LanSession::send_world_rows(PackedWorldRows cut)
+{
+    if (!is_host() || character_state_ != CharacterState::selected || world_rows_state_ != WorldRowsState::waiting ||
+        cut.packed.empty() || cut.packed.size() > max_packed_world_rows_size ||
+        cut.raw_size < 12 || cut.raw_size > max_world_rows_size)
+        return false;
+
+    if (!send_reliable(connection_, world_rows_begin()))
+        return false;
+    world_rows_out_ = std::move(cut);
+    world_rows_state_ = WorldRowsState::sending;
+    deadline_ = Clock::now() + world_rows_timeout;
+    return true;
+}
+
+void LanSession::pump_world_rows()
+{
+    SteamNetConnectionRealTimeStatus_t status{};
+    if (SteamNetworkingSockets()->GetConnectionRealTimeStatus(connection_, &status, 0, nullptr) != k_EResultOK)
+    {
+        fail_world_rows("Cannot query the xrRazom world snapshot connection");
+        return;
+    }
+    // Keep headroom beneath GNS's default 512 KiB send buffer, including retransmissions.
+    if (status.m_cbPendingReliable + status.m_cbSentUnackedReliable > 128 * 1024)
+        return;
+
+    const auto packed = std::span(world_rows_out_->packed);
+    for (int i = 0; i < 4; ++i)
+    {
+        const auto offset = static_cast<std::size_t>(world_rows_chunk_) * world_rows_chunk_size;
+        if (offset >= packed.size())
+        {
+            if (!send_reliable(connection_, world_rows_end(*world_rows_out_, world_rows_chunk_)))
+                fail_world_rows("Cannot send xrRazom WORLD_ROWS END");
+            else
+            {
+                world_rows_out_.reset();
+                world_rows_state_ = WorldRowsState::sent;
+            }
+            return;
+        }
+
+        const auto bytes = packed.subspan(offset, std::min(world_rows_chunk_size, packed.size() - offset));
+        if (!send_reliable(connection_, world_rows_chunk(world_rows_chunk_, bytes)))
+        {
+            fail_world_rows("Cannot send an xrRazom WORLD_ROWS chunk");
+            return;
+        }
+        ++world_rows_chunk_;
+        deadline_ = Clock::now() + world_rows_timeout;
+    }
+}
+
+void LanSession::receive_world_rows(std::span<const std::uint8_t> packet)
+{
+    if (is_host() || character_state_ != CharacterState::selected ||
+        (world_rows_state_ != WorldRowsState::waiting && world_rows_state_ != WorldRowsState::receiving))
+    {
+        fail_world_rows("Unexpected xrRazom world snapshot");
+        return;
+    }
+    auto result = world_rows_receiver_.receive(packet);
+    if (!result)
+    {
+        fail_world_rows(result.error());
+        return;
+    }
+    world_rows_in_ = std::move(*result);
+    world_rows_state_ = world_rows_in_ ? WorldRowsState::received : WorldRowsState::receiving;
+    deadline_ = Clock::now() + world_rows_timeout;
+}
+
+std::optional<PackedWorldRows> LanSession::take_world_rows()
+{
+    return std::exchange(world_rows_in_, std::nullopt);
+}
+
+void LanSession::fail_world_rows(std::string_view reason)
+{
+    if (state_ == State::connected)
+        drop(std::string(reason), world_rows_failed);
 }
 
 void LanSession::status_callback(SteamNetConnectionStatusChangedCallback_t* event)
@@ -326,7 +425,9 @@ void LanSession::receive(std::span<const std::uint8_t> packet, bool reliable)
     }
     if (state_ == State::connected)
     {
-        if (!receive_character(packet))
+        if (packet.front() == static_cast<std::uint8_t>(MessageType::WORLD_ROWS))
+            receive_world_rows(packet);
+        else if (!receive_character(packet))
             drop("Unexpected xrRazom character selection message", reason_code(HelloError::unexpected_message));
         return;
     }
@@ -379,5 +480,10 @@ void LanSession::poll()
         drop("xrRazom handshake timed out", failure);
     else if (character_state_ == CharacterState::submitting && Clock::now() >= deadline_)
         drop("xrRazom character selection timed out", failure);
+    else if ((world_rows_state_ == WorldRowsState::sending || world_rows_state_ == WorldRowsState::receiving) &&
+        Clock::now() >= deadline_)
+        fail_world_rows("xrRazom world snapshot transfer timed out");
+    else if (world_rows_state_ == WorldRowsState::sending)
+        pump_world_rows();
 }
 }
