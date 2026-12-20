@@ -19,17 +19,25 @@ struct AvatarTelemetry
     float body_yaw = 0.f;
     std::uint32_t mstate = 0;
     std::uint32_t applied = 0;
+    std::string visual;
+    std::string weapon;
+    std::uint16_t slot = 0;
+    std::uint32_t equipped_applied = 0;
 };
 
 // GNS-free engine helpers called from xrr_engine_session.cpp.
 bool local_actor_ready();
+bool local_actor_dead();
 std::uint32_t current_time_delta_ms();
 std::uint32_t current_local_gvid();
 std::optional<ClientReady> build_local_client_ready(std::uint64_t player_id, std::string_view fallback_faction);
 std::optional<PlayerState> sample_local_player_state(std::uint64_t player_id, std::uint16_t seq, bool join_seed);
+std::optional<PlayerEquipped> sample_local_player_equipped(std::uint64_t player_id);
 std::uint16_t spawn_peer_avatar(const Vec3& pos, std::uint32_t lvid, std::uint32_t gvid,
                                 std::string_view visual, std::string_view nickname);
 bool apply_peer_avatar_state(std::uint16_t avatar_id, const PlayerState& state);
+bool apply_peer_avatar_equipped(std::uint16_t avatar_id, const PlayerEquipped& equipped);
+bool apply_peer_avatar_death(std::uint16_t avatar_id);
 void despawn_peer_avatar(std::uint16_t avatar_id);
 AvatarTelemetry query_peer_avatar_telemetry(std::uint16_t avatar_id);
 } // namespace xrr

@@ -46,7 +46,13 @@ bool host_saw_peer_live = false;
 std::uint16_t local_state_seq = 0;
 std::uint32_t send_accum_ms = 0;
 std::optional<PlayerState> deferred_avatar_state;
+std::optional<PlayerEquipped> last_sent_equipped;
+std::optional<PlayerEquipped> deferred_avatar_equipped;
+bool pending_avatar_death = false;
+bool local_death_sent = false;
+std::uint32_t equipped_accum_ms = 0;
 constexpr std::uint32_t player_state_period_ms = 60;
+constexpr std::uint32_t equipped_poll_period_ms = 250;
 constexpr auto cut_wait_timeout = std::chrono::seconds(30);
 constexpr auto create_wait_timeout = std::chrono::seconds(15);
 LanSession::State logged_state = LanSession::State::idle;
@@ -170,6 +176,11 @@ void reset_avatar_state()
     local_state_seq = 0;
     send_accum_ms = 0;
     deferred_avatar_state.reset();
+    last_sent_equipped.reset();
+    deferred_avatar_equipped.reset();
+    pending_avatar_death = false;
+    local_death_sent = false;
+    equipped_accum_ms = 0;
 }
 
 void reset_join_state()
@@ -437,6 +448,14 @@ int lua_avatar_status(lua_State* lua)
     lua_setfield(lua, -2, "applied");
     lua_pushboolean(lua, (session.is_host() ? host_saw_peer_live : peer_live_sent) ? 1 : 0);
     lua_setfield(lua, -2, "peer_live");
+    lua_pushlstring(lua, info.visual.data(), info.visual.size());
+    lua_setfield(lua, -2, "visual");
+    lua_pushlstring(lua, info.weapon.data(), info.weapon.size());
+    lua_setfield(lua, -2, "weapon");
+    lua_pushinteger(lua, static_cast<lua_Integer>(info.slot));
+    lua_setfield(lua, -2, "slot");
+    lua_pushinteger(lua, static_cast<lua_Integer>(info.equipped_applied));
+    lua_setfield(lua, -2, "equipped_applied");
     return 1;
 }
 }
@@ -615,6 +634,11 @@ void tick_level()
                     Msg("[xrRazom] GUEST: JOIN_BULK_COMPLETE received, PEER_LIVE sent");
                     if (auto seed = sample_local_player_state(session.local_player_id(), ++local_state_seq, true))
                         session.send_player_state(*seed, true);
+                    if (auto eq = sample_local_player_equipped(session.local_player_id()))
+                    {
+                        if (session.send_player_equipped(*eq))
+                            last_sent_equipped = std::move(*eq);
+                    }
                 }
             }
         }
@@ -635,6 +659,11 @@ void tick_level()
                 Msg("[xrRazom] HOST: CLIENT_READY received, avatar_id=%u", u32(remote_avatar_id));
                 if (auto seed = sample_local_player_state(session.local_player_id(), ++local_state_seq, true))
                     session.send_player_state(*seed, true);
+                if (auto eq = sample_local_player_equipped(session.local_player_id()))
+                {
+                    if (session.send_player_equipped(*eq))
+                        last_sent_equipped = std::move(*eq);
+                }
                 session.send_join_bulk_complete();
             }
         }
@@ -657,15 +686,53 @@ void tick_level()
         apply_peer_avatar_state(remote_avatar_id, *deferred_avatar_state))
         deferred_avatar_state.reset();
 
+    if (auto eq = session.take_player_equipped())
+    {
+        if (remote_avatar_id == no_entity_id || !apply_peer_avatar_equipped(remote_avatar_id, *eq))
+            deferred_avatar_equipped = std::move(*eq);
+    }
+    if (deferred_avatar_equipped && remote_avatar_id != no_entity_id &&
+        apply_peer_avatar_equipped(remote_avatar_id, *deferred_avatar_equipped))
+        deferred_avatar_equipped.reset();
+
+    if (session.take_player_died())
+        pending_avatar_death = true;
+    if (pending_avatar_death && remote_avatar_id != no_entity_id &&
+        apply_peer_avatar_death(remote_avatar_id))
+        pending_avatar_death = false;
+
     const bool sync_active = (session.is_host() && host_saw_client_ready) || (!session.is_host() && peer_live_sent);
     if (sync_active)
     {
-        send_accum_ms += current_time_delta_ms();
+        if (local_actor_dead())
+        {
+            if (!local_death_sent && session.send_player_died())
+                local_death_sent = true;
+            return;
+        }
+        local_death_sent = false;
+
+        const std::uint32_t dt_ms = current_time_delta_ms();
+        send_accum_ms += dt_ms;
         if (send_accum_ms >= player_state_period_ms)
         {
             send_accum_ms %= player_state_period_ms;
             if (auto sample = sample_local_player_state(session.local_player_id(), ++local_state_seq, false))
                 session.send_player_state(*sample, false);
+        }
+
+        equipped_accum_ms += dt_ms;
+        if (equipped_accum_ms >= equipped_poll_period_ms)
+        {
+            equipped_accum_ms %= equipped_poll_period_ms;
+            if (auto eq = sample_local_player_equipped(session.local_player_id()))
+            {
+                if (!last_sent_equipped || *eq != *last_sent_equipped)
+                {
+                    if (session.send_player_equipped(*eq))
+                        last_sent_equipped = std::move(*eq);
+                }
+            }
         }
     }
 }

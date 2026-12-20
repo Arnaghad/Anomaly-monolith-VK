@@ -19,10 +19,18 @@ public:
 
     bool accept_state_seq(u16 seq);
     void apply_player_state(const xrr::PlayerState& state);
+    void apply_equipped(const xrr::PlayerEquipped& equipped);
+    bool reconcile_equipped_weapon();
+    void apply_death();
+
+    void OnItemTake(CInventoryItem* inventory_item) override;
 
     u32 xrr_wire_mstate() const { return m_xrr_wire_mstate; }
     u32 xrr_applied_count() const { return m_xrr_applied_count; }
+    u32 xrr_equipped_count() const { return m_xrr_equipped_count; }
     bool xrr_is_third_person() const { return cam_active != eacFirstEye; }
+    pcstr xrr_active_weapon_section() const;
+    u16 xrr_active_slot() const;
 
     // Owner-authoritative: ignore local damage on peer avatars.
     void Hit(SHit* pHDS) override {}
@@ -48,6 +56,13 @@ protected:
 private:
     u32 m_xrr_wire_mstate{0};
     u32 m_xrr_applied_count{0};
+    u32 m_xrr_equipped_count{0};
     u16 m_xrr_state_seq{0};
     bool m_xrr_state_seq_known{false};
+    bool m_xrr_equipped_known{false};
+    xr_string m_xrr_want_weapon;
+    u8 m_xrr_want_slot{0};
+    u8 m_xrr_want_addons{0};
+    u8 m_xrr_want_fire_mode{xrr::xrr_wpn_mode_unstated};
+    u8 m_xrr_want_gl_mode{0};
 };

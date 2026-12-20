@@ -4,10 +4,17 @@
 
 #include "../../Actor.h"
 #include "../../ActorCondition.h"
+#include "../../CustomDevice.h"
+#include "../../Flashlight.h"
 #include "../../Inventory.h"
 #include "../../InventoryOwner.h"
 #include "../../Level.h"
+#include "../../Missile.h"
+#include "../../PDA.h"
+#include "../../Torch.h"
 #include "../../Weapon.h"
+#include "../../WeaponMagazined.h"
+#include "../../WeaponMagazinedWGrenade.h"
 #include "../../ai_object_location.h"
 #include "../../ai_space.h"
 #include "../../alife_object_registry.h"
@@ -97,11 +104,85 @@ std::uint8_t derive_flags(CActor* actor)
     }
     return flags;
 }
+std::uint16_t slot_item_id(CActor* actor, u16 slot)
+{
+    PIItem item = actor->inventory().ItemFromSlot(slot);
+    return item ? static_cast<std::uint16_t>(item->object().ID()) : xrr_no_item_id;
+}
+
+std::uint16_t read_active_device_id(CActor* actor)
+{
+    if (PIItem det = actor->inventory().ItemFromSlot(DETECTOR_SLOT))
+    {
+        if (auto* dev = smart_cast<CCustomDevice*>(det); dev && dev->GetState() != CHUDState::eHidden)
+            return static_cast<std::uint16_t>(det->object().ID());
+    }
+    if (PIItem binoc = actor->inventory().ItemFromSlot(BINOCULAR_SLOT))
+    {
+        if (auto* hud = smart_cast<CHudItemObject*>(binoc); hud && hud->GetState() != CHUDState::eHidden)
+            return static_cast<std::uint16_t>(binoc->object().ID());
+    }
+    if (PIItem active = actor->inventory().ActiveItem())
+    {
+        if (auto* pda = smart_cast<CPda*>(active); pda && pda->GetState() != CHUDState::eHidden)
+            return static_cast<std::uint16_t>(active->object().ID());
+    }
+    return xrr_no_item_id;
+}
+
+std::uint8_t read_actor_lights(CActor* actor)
+{
+    std::uint8_t lights = 0;
+    if (auto* torch = smart_cast<CTorch*>(actor->inventory().ItemFromSlot(TORCH_SLOT)))
+        if (torch->torch_active())
+            lights |= xrr_light_head_torch;
+    if (auto* fl = smart_cast<CFlashlight*>(actor->inventory().ItemFromSlot(DETECTOR_SLOT)))
+        if (fl->IsWorking())
+            lights |= xrr_light_hand_light;
+    return lights;
+}
+
+void release_alife_entity(u16 id)
+{
+    if (const CALifeSimulator* calife = ai().get_alife())
+    {
+        if (CSE_Abstract* se = calife->objects().object(id, true))
+        {
+            auto* ao = smart_cast<CSE_ALifeObject*>(se);
+            if (ao && ao->m_bOnline && g_pGameLevel)
+            {
+                NET_Packet packet;
+                packet.w_begin(M_EVENT);
+                packet.w_u32(Level().timeServer());
+                packet.w_u16(GE_DESTROY);
+                packet.w_u16(id);
+                Level().Send(packet, net_flags(TRUE, TRUE));
+                return;
+            }
+            const_cast<CALifeSimulator*>(calife)->release(se, true);
+            return;
+        }
+    }
+    if (g_pGameLevel && Level().Server && Level().Server->ID_to_entity(id))
+    {
+        NET_Packet packet;
+        packet.w_begin(M_EVENT);
+        packet.w_u32(Level().timeServer());
+        packet.w_u16(GE_DESTROY);
+        packet.w_u16(id);
+        Level().Send(packet, net_flags(TRUE, TRUE));
+    }
+}
 } // namespace
 
 bool local_actor_ready()
 {
     return g_pGameLevel && Actor() && !Actor()->getDestroy() && ai().get_alife();
+}
+
+bool local_actor_dead()
+{
+    return local_actor_ready() && Actor()->AlreadyDie();
 }
 
 std::uint32_t current_time_delta_ms()
@@ -209,6 +290,45 @@ std::optional<PlayerState> sample_local_player_state(std::uint64_t player_id, st
     return state;
 }
 
+std::optional<PlayerEquipped> sample_local_player_equipped(std::uint64_t player_id)
+{
+    if (!local_actor_ready() || !player_id)
+        return std::nullopt;
+
+    CActor* actor = Actor();
+    PlayerEquipped eq;
+    eq.player_id = player_id;
+    eq.visual = actor->cNameVisual().c_str() ? actor->cNameVisual().c_str() : "";
+    if (PIItem outfit = actor->inventory().ItemFromSlot(OUTFIT_SLOT))
+        eq.armor = outfit->object().cNameSect().c_str() ? outfit->object().cNameSect().c_str() : "";
+    if (PIItem helmet = actor->inventory().ItemFromSlot(HELMET_SLOT))
+        eq.helmet = helmet->object().cNameSect().c_str() ? helmet->object().cNameSect().c_str() : "";
+
+    eq.device_id = read_active_device_id(actor);
+    eq.lights = read_actor_lights(actor);
+    eq.outfit_item_id = slot_item_id(actor, OUTFIT_SLOT);
+    eq.helmet_item_id = slot_item_id(actor, HELMET_SLOT);
+    eq.torch_item_id = slot_item_id(actor, TORCH_SLOT);
+
+    if (PIItem active = actor->inventory().ActiveItem();
+        active && !smart_cast<CPda*>(active) &&
+        (smart_cast<CWeapon*>(active) || smart_cast<CMissile*>(active)))
+    {
+        eq.weapon = active->object().cNameSect().c_str() ? active->object().cNameSect().c_str() : "";
+        eq.active_slot = static_cast<std::uint8_t>(actor->inventory().GetActiveSlot());
+        eq.weapon_item_id = static_cast<std::uint16_t>(active->object().ID());
+        if (CWeapon* wpn = smart_cast<CWeapon*>(active))
+        {
+            eq.addon_state = wpn->GetAddonsState();
+            if (CWeaponMagazined* mag = smart_cast<CWeaponMagazined*>(wpn); mag && mag->HasFireModes())
+                eq.fire_mode = static_cast<std::uint8_t>(mag->GetCurrentFireModeIndex());
+            if (CWeaponMagazinedWGrenade* gl = smart_cast<CWeaponMagazinedWGrenade*>(wpn))
+                eq.gl_mode = gl->GetGrenadeLauncherMode() ? 1 : 0;
+        }
+    }
+    return eq;
+}
+
 std::uint16_t spawn_peer_avatar(const Vec3& pos, std::uint32_t lvid, std::uint32_t gvid,
                                 std::string_view visual, std::string_view nickname)
 {
@@ -279,43 +399,102 @@ bool apply_peer_avatar_state(std::uint16_t avatar_id, const PlayerState& state)
     return true;
 }
 
+bool apply_peer_avatar_equipped(std::uint16_t avatar_id, const PlayerEquipped& equipped)
+{
+    if (!g_pGameLevel || avatar_id == invalid_entity_id)
+        return false;
+    CObject* obj = Level().Objects.net_Find(avatar_id);
+    auto* avatar = smart_cast<CXrrPeerAvatar*>(obj);
+    if (!avatar || avatar->getDestroy())
+        return false;
+
+    const bool want_weapon = !equipped.weapon.empty() && equipped.active_slot != 0 &&
+        equipped.active_slot != NO_ACTIVE_SLOT && pSettings &&
+        pSettings->section_exist(equipped.weapon.c_str());
+
+    if (const CALifeSimulator* calife = ai().get_alife(); calife && Level().Server)
+    {
+        CSE_Abstract* se_avatar = Level().Server->ID_to_entity(avatar_id);
+        if (!se_avatar)
+            se_avatar = calife->objects().object(avatar_id, true);
+        if (se_avatar)
+        {
+            bool have_child = false;
+            xr_vector<u16> stale_children;
+            for (const u16 child_id : se_avatar->children)
+            {
+                CSE_Abstract* child_se = Level().Server->ID_to_entity(child_id);
+                if (!child_se)
+                    child_se = calife->objects().object(child_id, true);
+                if (!child_se)
+                    continue;
+                if (want_weapon && xr_strcmp(child_se->s_name.c_str(), equipped.weapon.c_str()) == 0)
+                    have_child = true;
+                else if (auto* child_ao = smart_cast<CSE_ALifeObject*>(child_se);
+                         child_ao && !child_ao->m_flags.test(CSE_ALifeObject::flCanSave))
+                    stale_children.push_back(child_id);
+            }
+            for (const u16 stale_id : stale_children)
+                release_alife_entity(stale_id);
+
+            if (want_weapon && !have_child)
+            {
+                auto* alife = const_cast<CALifeSimulator*>(calife);
+                CSE_Abstract* tmpl = alife->spawn_item(
+                    equipped.weapon.c_str(), avatar->Position(),
+                    avatar->ai_location().level_vertex_id(),
+                    avatar->ai_location().game_vertex_id(),
+                    avatar_id, false);
+                if (tmpl)
+                {
+                    if (auto* ao = smart_cast<CSE_ALifeObject*>(tmpl))
+                        ao->m_flags.set(CSE_ALifeObject::flCanSave, FALSE);
+
+                    NET_Packet packet;
+                    packet.w_begin(M_SPAWN);
+                    packet.w_stringZ(equipped.weapon.c_str());
+                    tmpl->Spawn_Write(packet, FALSE);
+                    Level().Server->FreeID(tmpl->ID, 0);
+                    F_entity_Destroy(tmpl);
+
+                    ClientID clientID;
+                    clientID.set(0xffff);
+                    u16 dummy = 0;
+                    packet.r_begin(dummy);
+                    if (CSE_Abstract* spawned = Level().Server->Process_spawn(packet, clientID))
+                    {
+                        Msg("[xrRazom] Spawned online avatar proxy weapon '%s' id=%u for avatar=%u (slot=%u)",
+                            equipped.weapon.c_str(), u32(spawned->ID), u32(avatar_id), u32(equipped.active_slot));
+                    }
+                }
+            }
+        }
+    }
+
+    Msg("[xrRazom] Applying PLAYER_EQUIPPED to avatar=%u visual='%s' weapon='%s' slot=%u",
+        u32(avatar_id), equipped.visual.c_str(), equipped.weapon.c_str(), u32(equipped.active_slot));
+    avatar->apply_equipped(equipped);
+    return true;
+}
+
+bool apply_peer_avatar_death(std::uint16_t avatar_id)
+{
+    if (!g_pGameLevel || avatar_id == invalid_entity_id)
+        return false;
+    CObject* obj = Level().Objects.net_Find(avatar_id);
+    auto* avatar = smart_cast<CXrrPeerAvatar*>(obj);
+    if (!avatar || avatar->getDestroy())
+        return false;
+    avatar->apply_death();
+    return true;
+}
+
 void despawn_peer_avatar(std::uint16_t avatar_id)
 {
     if (avatar_id == invalid_entity_id)
         return;
-
-    if (const CALifeSimulator* calife = ai().get_alife())
-    {
-        if (CSE_Abstract* se = calife->objects().object(avatar_id, true))
-        {
-            auto* ao = smart_cast<CSE_ALifeObject*>(se);
-            if (ao && ao->m_bOnline && g_pGameLevel)
-            {
-                NET_Packet packet;
-                packet.w_begin(M_EVENT);
-                packet.w_u32(Level().timeServer());
-                packet.w_u16(GE_DESTROY);
-                packet.w_u16(avatar_id);
-                Level().Send(packet, net_flags(TRUE, TRUE));
-                Msg("[xrRazom] Despawning online peer avatar id=%u", u32(avatar_id));
-                return;
-            }
-            const_cast<CALifeSimulator*>(calife)->release(se, true);
-            Msg("[xrRazom] Released offline peer avatar id=%u", u32(avatar_id));
-            return;
-        }
-    }
-
-    if (g_pGameLevel && Level().Server && Level().Server->ID_to_entity(avatar_id))
-    {
-        NET_Packet packet;
-        packet.w_begin(M_EVENT);
-        packet.w_u32(Level().timeServer());
-        packet.w_u16(GE_DESTROY);
-        packet.w_u16(avatar_id);
-        Level().Send(packet, net_flags(TRUE, TRUE));
-        Msg("[xrRazom] Despawning non-ALife peer avatar id=%u", u32(avatar_id));
-    }
+    release_alife_entity(avatar_id);
+    Msg("[xrRazom] Released peer avatar id=%u", u32(avatar_id));
 }
 
 AvatarTelemetry query_peer_avatar_telemetry(std::uint16_t avatar_id)
@@ -339,6 +518,10 @@ AvatarTelemetry query_peer_avatar_telemetry(std::uint16_t avatar_id)
     info.body_yaw = avatar->xrr_model_yaw();
     info.mstate = avatar->xrr_wire_mstate();
     info.applied = avatar->xrr_applied_count();
+    info.visual = avatar->cNameVisual().c_str() ? avatar->cNameVisual().c_str() : "";
+    info.weapon = avatar->xrr_active_weapon_section();
+    info.slot = avatar->xrr_active_slot();
+    info.equipped_applied = avatar->xrr_equipped_count();
     return info;
 }
 } // namespace xrr

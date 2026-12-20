@@ -3,8 +3,13 @@
 
 #include "../../ActorCondition.h"
 #include "../../CharacterPhysicsSupport.h"
+#include "../../Inventory.h"
+#include "../../inventory_item.h"
 #include "../../Level.h"
 #include "../../PHMovementControl.h"
+#include "../../Weapon.h"
+#include "../../WeaponMagazined.h"
+#include "../../WeaponMagazinedWGrenade.h"
 #include "../../map_manager.h"
 #include "xrServerEntities/xrMessages.h"
 #include "xrEngine/CameraBase.h"
@@ -154,9 +159,108 @@ void CXrrPeerAvatar::apply_player_state(const xrr::PlayerState& state)
     }
 }
 
+void CXrrPeerAvatar::apply_equipped(const xrr::PlayerEquipped& equipped)
+{
+    if (!equipped.visual.empty() && xr_strcmp(cNameVisual().c_str(), equipped.visual.c_str()) != 0)
+        ChangeVisual(equipped.visual.c_str());
+
+    m_xrr_equipped_known = true;
+    m_xrr_want_weapon = equipped.weapon.c_str();
+    m_xrr_want_slot = equipped.active_slot;
+    m_xrr_want_addons = equipped.addon_state;
+    m_xrr_want_fire_mode = equipped.fire_mode;
+    m_xrr_want_gl_mode = equipped.gl_mode;
+    ++m_xrr_equipped_count;
+    reconcile_equipped_weapon();
+}
+
+bool CXrrPeerAvatar::reconcile_equipped_weapon()
+{
+    if (!m_xrr_equipped_known)
+        return true;
+
+    CInventory& inv = inventory();
+    if (m_xrr_want_weapon.empty() || m_xrr_want_slot == 0 || m_xrr_want_slot == NO_ACTIVE_SLOT)
+    {
+        if (inv.GetActiveSlot() != NO_ACTIVE_SLOT || inv.GetNextActiveSlot() != NO_ACTIVE_SLOT)
+            inv.Activate(NO_ACTIVE_SLOT);
+        return true;
+    }
+
+    CInventoryItem* found = nullptr;
+    for (CInventoryItem* item : inv.m_all)
+    {
+        if (item && xr_strcmp(item->object().cNameSect().c_str(), m_xrr_want_weapon.c_str()) == 0)
+        {
+            found = item;
+            break;
+        }
+    }
+    if (!found)
+        return false;
+
+    const u16 slot = static_cast<u16>(m_xrr_want_slot);
+    if (PIItem occupant = inv.ItemFromSlot(slot); occupant && occupant != found)
+        inv.Ruck(occupant);
+    if (inv.ItemFromSlot(slot) != found)
+        inv.Slot(slot, found, true, true);
+    if (inv.GetActiveSlot() != slot && inv.GetNextActiveSlot() != slot)
+        inv.Activate(slot);
+
+    if (CWeapon* wpn = smart_cast<CWeapon*>(found))
+    {
+        if (m_xrr_want_addons != xrr::xrr_addons_unstated && wpn->GetAddonsState() != m_xrr_want_addons)
+        {
+            wpn->SetAddonsState(m_xrr_want_addons);
+            wpn->InitAddons();
+            wpn->UpdateAddonsVisibility();
+        }
+        if (CWeaponMagazined* mag = smart_cast<CWeaponMagazined*>(wpn))
+        {
+            if (m_xrr_want_fire_mode != xrr::xrr_wpn_mode_unstated && mag->HasFireModes())
+                mag->SetFireMode(static_cast<int>(m_xrr_want_fire_mode));
+        }
+        if (CWeaponMagazinedWGrenade* gl = smart_cast<CWeaponMagazinedWGrenade*>(wpn))
+            gl->SetGrenadeLauncherMode(m_xrr_want_gl_mode != 0);
+    }
+    return true;
+}
+
+void CXrrPeerAvatar::apply_death()
+{
+    if (g_Alive())
+        Die(this);
+}
+
+void CXrrPeerAvatar::OnItemTake(CInventoryItem* inventory_item)
+{
+    inherited::OnItemTake(inventory_item);
+    reconcile_equipped_weapon();
+}
+
+pcstr CXrrPeerAvatar::xrr_active_weapon_section() const
+{
+    if (const CInventoryItem* active = inventory().ActiveItem())
+        return active->object().cNameSect().c_str();
+    return "";
+}
+
+u16 CXrrPeerAvatar::xrr_active_slot() const
+{
+    const u16 slot = inventory().GetActiveSlot();
+    return slot == NO_ACTIVE_SLOT ? 0 : slot;
+}
+
 void CXrrPeerAvatar::UpdateCL()
 {
     inherited::UpdateCL();
+
+    if (m_xrr_equipped_known && !m_xrr_want_weapon.empty())
+    {
+        const u16 want = static_cast<u16>(m_xrr_want_slot);
+        if (inventory().GetActiveSlot() != want && inventory().GetNextActiveSlot() != want)
+            reconcile_equipped_weapon();
+    }
 
     if (!Holder())
     {
