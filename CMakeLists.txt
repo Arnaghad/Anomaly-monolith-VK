@@ -205,6 +205,7 @@ if(XRAY_ENABLE_TESTS OR XRAY_BUILD_XRRAZOM_TRANSPORT_TESTS OR XRAY_ENABLE_XRRAZO
         message(FATAL_ERROR "XRAY_XRRAZOM_BUILD_TAG must be a non-empty version suffix using letters, digits, dot, hyphen or underscore")
     endif()
     add_library(xrr_protocol STATIC
+        src/xrGame/xrRazom/core/xrr_id_space.cpp
         src/xrGame/xrRazom/net/xrr_handshake.cpp
         src/xrGame/xrRazom/sync/xrr_world_rows.cpp
     )
@@ -345,6 +346,12 @@ if(XRAY_ENABLE_TESTS)
     target_include_directories(id_generator_contract PRIVATE "${MONOLITH_SRC_ROOT}/xrGame")
     target_link_libraries(id_generator_contract PRIVATE xrCore)
     add_test(NAME id_generator_contract COMMAND id_generator_contract)
+
+    add_executable(xrr_id_space_contract tests/xrr_id_space_contract.cpp)
+    target_compile_features(xrr_id_space_contract PRIVATE cxx_std_23)
+    target_include_directories(xrr_id_space_contract PRIVATE "${MONOLITH_SRC_ROOT}/xrGame")
+    target_link_libraries(xrr_id_space_contract PRIVATE xrr_protocol xrCore)
+    add_test(NAME xrr_id_space_contract COMMAND xrr_id_space_contract)
 endif()
 
 # Layer 1: Third-party & Foundation Engine Subsystems
