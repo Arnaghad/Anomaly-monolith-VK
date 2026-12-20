@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -24,6 +25,7 @@ public:
     void u16(std::uint16_t value) { number(value); }
     void u32(std::uint32_t value) { number(value); }
     void u64(std::uint64_t value) { number(value); }
+    void f32(float value) { u32(std::bit_cast<std::uint32_t>(value)); }
 
     void string(std::string_view value)
     {
@@ -85,6 +87,7 @@ public:
     std::uint16_t u16() { return number<std::uint16_t>(); }
     std::uint32_t u32() { return number<std::uint32_t>(); }
     std::uint64_t u64() { return number<std::uint64_t>(); }
+    float f32() { return std::bit_cast<float>(u32()); }
 
     std::string_view string()
     {

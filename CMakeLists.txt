@@ -200,13 +200,14 @@ endif()
 add_subdirectory("src/3rd party/luajit-2")
 
 if(XRAY_ENABLE_TESTS OR XRAY_BUILD_XRRAZOM_TRANSPORT_TESTS OR XRAY_ENABLE_XRRAZOM)
-    set(XRAY_XRRAZOM_BUILD_TAG "-mvk.4" CACHE STRING "Build tag advertised in the xrRazom handshake")
+    set(XRAY_XRRAZOM_BUILD_TAG "-mvk.5" CACHE STRING "Build tag advertised in the xrRazom handshake")
     if(NOT XRAY_XRRAZOM_BUILD_TAG MATCHES "^[-.A-Za-z0-9_]+$")
         message(FATAL_ERROR "XRAY_XRRAZOM_BUILD_TAG must be a non-empty version suffix using letters, digits, dot, hyphen or underscore")
     endif()
     add_library(xrr_protocol STATIC
         src/xrGame/xrRazom/core/xrr_id_space.cpp
         src/xrGame/xrRazom/net/xrr_handshake.cpp
+        src/xrGame/xrRazom/sync/xrr_world_join.cpp
         src/xrGame/xrRazom/sync/xrr_world_rows.cpp
     )
     target_compile_features(xrr_protocol PUBLIC cxx_std_23)
@@ -218,6 +219,10 @@ if(XRAY_ENABLE_TESTS)
     add_executable(xrr_handshake_contract tests/xrr_handshake_contract.cpp)
     target_link_libraries(xrr_handshake_contract PRIVATE xrr_protocol)
     add_test(NAME xrr_handshake_contract COMMAND xrr_handshake_contract)
+
+    add_executable(xrr_world_join_contract tests/xrr_world_join_contract.cpp)
+    target_link_libraries(xrr_world_join_contract PRIVATE xrr_protocol)
+    add_test(NAME xrr_world_join_contract COMMAND xrr_world_join_contract)
 
     add_executable(server_spawn_order_contract tests/server_spawn_order_contract.cpp)
     target_compile_features(server_spawn_order_contract PRIVATE cxx_std_23)

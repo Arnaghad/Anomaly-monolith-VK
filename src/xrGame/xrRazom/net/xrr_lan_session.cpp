@@ -207,6 +207,13 @@ void LanSession::reset_world_rows()
     world_rows_receiver_ = {};
     world_rows_out_.reset();
     world_rows_in_.reset();
+    world_create_out_.reset();
+    load_level_in_.reset();
+    world_create_in_.reset();
+    lease_refill_in_.reset();
+    lease_grant_in_.reset();
+    load_level_seen_ = false;
+    world_create_seen_ = false;
     world_rows_chunk_ = 0;
 }
 
@@ -223,6 +230,41 @@ bool LanSession::send_world_rows(PackedWorldRows cut)
     world_rows_state_ = WorldRowsState::sending;
     deadline_ = Clock::now() + world_rows_timeout;
     return true;
+}
+
+bool LanSession::send_world_join(const LoadLevelTarget& target, PackedWorldRows cut, const WorldCreateBundle& create)
+{
+    if (!is_host() || state_ != State::connected || character_state_ != CharacterState::selected ||
+        world_rows_state_ != WorldRowsState::waiting)
+        return false;
+    const auto load_level_wire = encode_load_level(target);
+    auto world_create_wire = encode_world_create(create);
+    if (!load_level_wire || !world_create_wire)
+        return false;
+    if (!send_reliable(connection_, *load_level_wire))
+        return false;
+    world_create_out_ = std::move(*world_create_wire);
+    if (!send_world_rows(std::move(cut)))
+    {
+        world_create_out_.reset();
+        return false;
+    }
+    return true;
+}
+
+bool LanSession::send_lease_grant(std::span<const std::uint16_t> ids)
+{
+    if (!is_host() || state_ != State::connected)
+        return false;
+    const auto wire = encode_id_lease_grant(ids);
+    return wire && send_reliable(connection_, *wire);
+}
+
+bool LanSession::send_lease_refill(std::uint16_t wanted)
+{
+    if (is_host() || state_ != State::connected || wanted == 0 || wanted > id_lease_max_grant)
+        return false;
+    return send_reliable(connection_, encode_id_lease_refill({local_hello_.player_id, wanted}));
 }
 
 void LanSession::pump_world_rows()
@@ -248,6 +290,16 @@ void LanSession::pump_world_rows()
             else
             {
                 world_rows_out_.reset();
+                if (world_create_out_)
+                {
+                    const auto create_wire = std::move(*world_create_out_);
+                    world_create_out_.reset();
+                    if (!send_reliable(connection_, create_wire))
+                    {
+                        fail_world_rows("Cannot send xrRazom WORLD_CREATE");
+                        return;
+                    }
+                }
                 world_rows_state_ = WorldRowsState::sent;
             }
             return;
@@ -283,9 +335,29 @@ void LanSession::receive_world_rows(std::span<const std::uint8_t> packet)
     deadline_ = Clock::now() + world_rows_timeout;
 }
 
+std::optional<LoadLevelTarget> LanSession::take_load_level()
+{
+    return std::exchange(load_level_in_, std::nullopt);
+}
+
 std::optional<PackedWorldRows> LanSession::take_world_rows()
 {
     return std::exchange(world_rows_in_, std::nullopt);
+}
+
+std::optional<WorldCreateBundle> LanSession::take_world_create()
+{
+    return std::exchange(world_create_in_, std::nullopt);
+}
+
+std::optional<IdLeaseRefill> LanSession::take_lease_refill()
+{
+    return std::exchange(lease_refill_in_, std::nullopt);
+}
+
+std::optional<std::vector<std::uint16_t>> LanSession::take_lease_grant()
+{
+    return std::exchange(lease_grant_in_, std::nullopt);
 }
 
 void LanSession::fail_world_rows(std::string_view reason)
@@ -425,8 +497,78 @@ void LanSession::receive(std::span<const std::uint8_t> packet, bool reliable)
     }
     if (state_ == State::connected)
     {
-        if (packet.front() == static_cast<std::uint8_t>(MessageType::WORLD_ROWS))
+        const auto type = static_cast<MessageType>(packet.front());
+        if (type == MessageType::LOAD_LEVEL)
+        {
+            if (is_host() || character_state_ != CharacterState::selected ||
+                world_rows_state_ != WorldRowsState::waiting || load_level_seen_)
+            {
+                fail_world_rows("Unexpected xrRazom LOAD_LEVEL message");
+                return;
+            }
+            auto target = decode_load_level(packet);
+            if (!target)
+            {
+                fail_world_rows(target.error());
+                return;
+            }
+            load_level_in_ = std::move(*target);
+            load_level_seen_ = true;
+            deadline_ = Clock::now() + world_rows_timeout;
+        }
+        else if (type == MessageType::WORLD_ROWS)
             receive_world_rows(packet);
+        else if (type == MessageType::WORLD_CREATE)
+        {
+            if (is_host() || character_state_ != CharacterState::selected)
+            {
+                fail_world_rows("Unexpected xrRazom WORLD_CREATE message");
+                return;
+            }
+            if (world_rows_state_ != WorldRowsState::received || world_create_seen_)
+            {
+                fail_world_rows("WORLD_CREATE arrived before a complete WORLD_ROWS snapshot");
+                return;
+            }
+            auto bundle = decode_world_create(packet);
+            if (!bundle)
+            {
+                fail_world_rows(bundle.error());
+                return;
+            }
+            world_create_in_ = std::move(*bundle);
+            world_create_seen_ = true;
+        }
+        else if (type == MessageType::ID_LEASE_REFILL)
+        {
+            if (!is_host() || world_rows_state_ != WorldRowsState::sent)
+            {
+                drop("Unexpected xrRazom ID_LEASE_REFILL message", reason_code(HelloError::unexpected_message));
+                return;
+            }
+            auto refill = decode_id_lease_refill(packet);
+            if (!refill)
+            {
+                drop(refill.error(), reason_code(HelloError::unexpected_message));
+                return;
+            }
+            lease_refill_in_ = *refill;
+        }
+        else if (type == MessageType::ID_LEASE_GRANT)
+        {
+            if (is_host() || !world_create_seen_)
+            {
+                drop("Unexpected xrRazom ID_LEASE_GRANT message", reason_code(HelloError::unexpected_message));
+                return;
+            }
+            auto grant = decode_id_lease_grant(packet);
+            if (!grant)
+            {
+                drop(grant.error(), reason_code(HelloError::unexpected_message));
+                return;
+            }
+            lease_grant_in_ = std::move(*grant);
+        }
         else if (!receive_character(packet))
             drop("Unexpected xrRazom character selection message", reason_code(HelloError::unexpected_message));
         return;

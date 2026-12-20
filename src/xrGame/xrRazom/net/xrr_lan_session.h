@@ -1,6 +1,8 @@
 #pragma once
 
 #include "xrr_handshake.h"
+#include "../core/xrr_id_space.h"
+#include "../sync/xrr_world_join.h"
 #include "../sync/xrr_world_rows.h"
 
 #include <chrono>
@@ -29,7 +31,14 @@ public:
     bool join(std::string_view address, const Hello& hello);
     bool select_character(std::string_view faction);
     bool send_world_rows(PackedWorldRows cut);
+    bool send_world_join(const LoadLevelTarget& target, PackedWorldRows cut, const WorldCreateBundle& create);
+    bool send_lease_grant(std::span<const std::uint16_t> ids);
+    bool send_lease_refill(std::uint16_t wanted);
+    std::optional<LoadLevelTarget> take_load_level();
     std::optional<PackedWorldRows> take_world_rows();
+    std::optional<WorldCreateBundle> take_world_create();
+    std::optional<IdLeaseRefill> take_lease_refill();
+    std::optional<std::vector<std::uint16_t>> take_lease_grant();
     void fail_world_rows(std::string_view reason);
     void stop();
     void poll();
@@ -37,6 +46,8 @@ public:
     State state() const { return state_; }
     CharacterState character_state() const { return character_state_; }
     WorldRowsState world_rows_state() const { return world_rows_state_; }
+    std::uint64_t peer_id() const { return peer_id_; }
+    std::uint64_t local_player_id() const { return local_hello_.player_id; }
     std::string_view faction() const { return faction_; }
     bool is_host() const { return listener_ != k_HSteamListenSocket_Invalid; }
     std::string_view error() const { return error_; }
@@ -73,6 +84,13 @@ private:
     WorldRowsReceiver world_rows_receiver_;
     std::optional<PackedWorldRows> world_rows_out_;
     std::optional<PackedWorldRows> world_rows_in_;
+    std::optional<WireBytes> world_create_out_;
+    std::optional<LoadLevelTarget> load_level_in_;
+    std::optional<WorldCreateBundle> world_create_in_;
+    std::optional<IdLeaseRefill> lease_refill_in_;
+    std::optional<std::vector<std::uint16_t>> lease_grant_in_;
+    bool load_level_seen_ = false;
+    bool world_create_seen_ = false;
     std::uint16_t world_rows_chunk_ = 0;
 };
 }
