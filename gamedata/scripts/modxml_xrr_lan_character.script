@@ -1,0 +1,97 @@
+if not xrrazom_lan then
+    return
+end
+
+class "XrrLanCharacterDialog" (CUIScriptWnd)
+
+function XrrLanCharacterDialog:__init(owner) super()
+    self.owner = owner
+    self.buttons = {}
+    self:SetWndRect(Frect():set(0, 0, 1024, 768))
+    self:Enable(true)
+
+    local xml = CScriptXmlInit()
+    xml:ParseFile("ui_mm_xrr_lan_character.xml")
+    local panel = xml:InitStatic("panel", self)
+    self.prompt = xml:InitTextWnd("panel:prompt", panel)
+
+    for index, faction in ipairs(xrrazom_lan.factions()) do
+        local button = xml:Init3tButton("panel:faction", panel)
+        local column = (index - 1) % 3
+        local row = math.floor((index - 1) / 3)
+        button:SetWndPos(vector2():set(38 + column * 168, 88 + row * 42))
+        button:TextControl():SetTextST("ui_xrr_lan_faction_" .. faction)
+        self.buttons[#self.buttons + 1] = button
+        self:Register(button, faction)
+        self:AddCallback(faction, ui_events.BUTTON_CLICKED, function() self:Submit(faction) end, self)
+    end
+
+    local back = xml:Init3tButton("panel:back", panel)
+    self:Register(back, "back")
+    self:AddCallback("back", ui_events.BUTTON_CLICKED, self.Leave, self)
+end
+
+function XrrLanCharacterDialog:Submit(faction)
+    if not xrrazom_lan.select_character(faction) then
+        self.prompt:SetTextST("ui_xrr_lan_character_failed")
+    end
+end
+
+function XrrLanCharacterDialog:Close()
+    self:HideDialog()
+    self.owner.xrr_lan_character = nil
+end
+
+function XrrLanCharacterDialog:Leave()
+    xrrazom_lan.leave()
+    self:Close()
+end
+
+function XrrLanCharacterDialog:OnKeyboard(dik, action)
+    if dik == DIK_keys.DIK_ESCAPE and action == ui_events.WINDOW_KEY_PRESSED then
+        self:Leave()
+        return true
+    end
+    return CUIScriptWnd.OnKeyboard(self, dik, action)
+end
+
+function XrrLanCharacterDialog:Update()
+    CUIScriptWnd.Update(self)
+    local state, faction = xrrazom_lan.character_status()
+    if state == "unavailable" then
+        self:Close()
+        return
+    end
+    if state == self.state then return end
+    self.state = state
+    if state == "selected" then
+        self.prompt:SetText(string.format(game.translate_string("ui_xrr_lan_character_selected"),
+            game.translate_string("ui_xrr_lan_faction_" .. faction)))
+    else
+        self.prompt:SetTextST("ui_xrr_lan_character_" .. state)
+    end
+    for _, button in ipairs(self.buttons) do
+        button:Enable(state == "choosing")
+    end
+end
+
+local installed = false
+
+local function on_main_menu_init()
+    if installed then return end
+    installed = true
+    local menu_class = ui_main_menu.main_menu
+    local original_update = menu_class.Update
+    menu_class.Update = function(self, ...)
+        original_update(self, ...)
+        local state, _, hosting = xrrazom_lan.character_status()
+        if not hosting and state == "choosing" and self:IsShown() and not self.xrr_lan_character then
+            self.xrr_lan_character = XrrLanCharacterDialog(self)
+            self.xrr_lan_character:ShowDialog(true)
+        end
+    end
+end
+
+function on_xml_read()
+    RegisterScriptCallback("main_menu_on_init", on_main_menu_init)
+end

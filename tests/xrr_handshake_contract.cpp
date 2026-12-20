@@ -14,7 +14,7 @@ constexpr std::array<std::uint8_t, 56> reference_hello{
     0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01,
     0x02, 0x00, 0xD0, 0x9B,
     0x04, 0x03, 0x02, 0x01,
-    0x71, 0x6E, 0xD4, 0x95,
+    0x29, 0xCC, 0x9C, 0xAC,
     0x14, 0x13, 0x12, 0x11,
     0x24, 0x23, 0x22, 0x21,
     0x01, 0x00, 0x00, 0x00,
@@ -131,9 +131,11 @@ bool differences()
         !wrong_message && wrong_message.error() == HelloError::unexpected_message;
 }
 
-static_assert(message_table_fingerprint() == 0x95D46E71);
+static_assert(message_table_fingerprint() == 0xAC9CCC29);
 static_assert(static_cast<std::uint8_t>(MessageType::HELLO_MODS_DIFF) == 1);
 static_assert(static_cast<std::uint8_t>(MessageType::WORLD_ROWS) == 32);
+static_assert(static_cast<std::uint8_t>(MessageType::HELLO_ACCEPTED) == 175);
+static_assert(static_cast<std::uint8_t>(MessageType::PEER_CHARACTER_ACCEPTED) == 176);
 static_assert(message_info(32)->join_flow && message_info(32)->direction == Direction::DOWN);
 static_assert(accepts_message(Role::host, 0) && !accepts_message(Role::peer, 0));
 static_assert(accepts_message(Role::peer, 1) && !accepts_message(Role::host, 1));

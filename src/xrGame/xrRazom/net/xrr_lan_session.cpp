@@ -1,5 +1,6 @@
 #include "xrr_lan_session.h"
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 
@@ -14,6 +15,19 @@ constexpr int failure = k_ESteamNetConnectionEnd_AppException_Min;
 constexpr int busy = failure + 1;
 constexpr int first_hello_error = failure + 16;
 constexpr std::array accepted{static_cast<std::uint8_t>(MessageType::HELLO_ACCEPTED)};
+constexpr std::array character_accepted{static_cast<std::uint8_t>(MessageType::PEER_CHARACTER_ACCEPTED)};
+constexpr std::array<std::uint8_t, 25> lobby_show_start{
+    static_cast<std::uint8_t>(MessageType::SHOW_START),
+    0, 0, // No level name while preparing a character in the lobby.
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, // Level and game vertex IDs.
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // Spawn position.
+    0, 1, // Story flags and economy tier.
+};
+
+bool valid_faction(std::string_view faction)
+{
+    return std::ranges::find(lobby_factions, faction) != std::end(lobby_factions);
+}
 
 bool parse_address(std::string_view text, SteamNetworkingIPAddr& result)
 {
@@ -160,6 +174,9 @@ void LanSession::stop()
     remote_close_.reset();
     local_hello_ = {};
     outgoing_hello_.clear();
+    character_state_ = CharacterState::unavailable;
+    peer_id_ = 0;
+    faction_.clear();
 }
 
 void LanSession::drop(std::string reason, int close_reason, bool linger)
@@ -168,6 +185,9 @@ void LanSession::drop(std::string reason, int close_reason, bool linger)
         SteamNetworkingSockets()->CloseConnection(connection_, close_reason, nullptr, linger);
     connection_ = k_HSteamNetConnection_Invalid;
     remote_close_.reset();
+    character_state_ = CharacterState::unavailable;
+    peer_id_ = 0;
+    faction_.clear();
     error_ = std::move(reason);
     if (is_host())
         state_ = State::listening;
@@ -224,10 +244,14 @@ void LanSession::accept_hello(std::span<const std::uint8_t> packet)
     const auto mismatch = peer ? check_hello(local_hello_, *peer) : std::optional{peer.error()};
     if (!mismatch)
     {
-        if (send_reliable(connection_, accepted))
+        if (send_reliable(connection_, accepted) && send_reliable(connection_, lobby_show_start))
+        {
+            peer_id_ = peer->player_id;
             state_ = State::connected;
+            character_state_ = CharacterState::choosing;
+        }
         else
-            drop("Cannot acknowledge the xrRazom handshake", failure);
+            drop("Cannot open xrRazom character selection", failure);
         return;
     }
 
@@ -241,10 +265,72 @@ void LanSession::accept_hello(std::span<const std::uint8_t> packet)
     drop(std::string(hello_error_text(*mismatch)), reason_code(*mismatch), sent_diff);
 }
 
+bool LanSession::select_character(std::string_view faction)
+{
+    if (is_host() || character_state_ != CharacterState::choosing || !valid_faction(faction))
+        return false;
+
+    WireWriter packet;
+    packet.u8(static_cast<std::uint8_t>(MessageType::PEER_CHARACTER_SELECT));
+    packet.u64(local_hello_.player_id);
+    packet.string(faction);
+    packet.u32(0); // Starting money will be assigned by the host world.
+    packet.u16(0); // No client-supplied items in the lobby.
+    const auto bytes = std::move(packet).take();
+    if (!send_reliable(connection_, bytes))
+        return false;
+    faction_ = faction;
+    character_state_ = CharacterState::submitting;
+    deadline_ = Clock::now() + handshake_timeout;
+    return true;
+}
+
+bool LanSession::receive_character(std::span<const std::uint8_t> packet)
+{
+    if (!is_host())
+    {
+        if (character_state_ == CharacterState::unavailable && std::ranges::equal(packet, lobby_show_start))
+            character_state_ = CharacterState::choosing;
+        else if (character_state_ == CharacterState::submitting && std::ranges::equal(packet, character_accepted))
+            character_state_ = CharacterState::selected;
+        else
+            return false;
+        return true;
+    }
+
+    WireReader selection(packet);
+    if (character_state_ != CharacterState::choosing ||
+        selection.u8() != static_cast<std::uint8_t>(MessageType::PEER_CHARACTER_SELECT) ||
+        selection.u64() != peer_id_)
+        return false;
+    const auto faction = selection.string();
+    if (!valid_faction(faction) || selection.u32() != 0 || selection.u16() != 0 || !selection.finished())
+        return false;
+    if (!send_reliable(connection_, character_accepted))
+    {
+        drop("Cannot confirm xrRazom character selection", failure);
+        return true;
+    }
+    faction_ = faction;
+    character_state_ = CharacterState::selected;
+    return true;
+}
+
 void LanSession::receive(std::span<const std::uint8_t> packet, bool reliable)
 {
-    if (state_ != State::checking || !reliable || packet.empty() ||
+    if (!reliable || packet.empty() ||
         !accepts_message(is_host() ? Role::host : Role::peer, packet.front()))
+    {
+        drop("Unexpected xrRazom LAN message", reason_code(HelloError::unexpected_message));
+        return;
+    }
+    if (state_ == State::connected)
+    {
+        if (!receive_character(packet))
+            drop("Unexpected xrRazom character selection message", reason_code(HelloError::unexpected_message));
+        return;
+    }
+    if (state_ != State::checking)
     {
         drop("Unexpected xrRazom LAN message", reason_code(HelloError::unexpected_message));
         return;
@@ -291,5 +377,7 @@ void LanSession::poll()
         drop(rejection_text(*remote_close_), disconnected);
     else if ((state_ == State::connecting || state_ == State::checking) && Clock::now() >= deadline_)
         drop("xrRazom handshake timed out", failure);
+    else if (character_state_ == CharacterState::submitting && Clock::now() >= deadline_)
+        drop("xrRazom character selection timed out", failure);
 }
 }

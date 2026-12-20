@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<string_table>
+    <string id="ui_xrr_lan_character_choosing"><text>Choose a faction for LAN co-op</text></string>
+    <string id="ui_xrr_lan_character_submitting"><text>Waiting for the host to confirm</text></string>
+    <string id="ui_xrr_lan_character_selected"><text>%s confirmed by the host</text></string>
+    <string id="ui_xrr_lan_character_failed"><text>Could not send your choice. Try again.</text></string>
+    <string id="ui_xrr_lan_character_leave"><text>Leave session</text></string>
+    <string id="ui_xrr_lan_faction_stalker"><text>Loners</text></string>
+    <string id="ui_xrr_lan_faction_bandit"><text>Bandits</text></string>
+    <string id="ui_xrr_lan_faction_csky"><text>Clear Sky</text></string>
+    <string id="ui_xrr_lan_faction_dolg"><text>Duty</text></string>
+    <string id="ui_xrr_lan_faction_freedom"><text>Freedom</text></string>
+    <string id="ui_xrr_lan_faction_killer"><text>Mercenaries</text></string>
+    <string id="ui_xrr_lan_faction_army"><text>Military</text></string>
+    <string id="ui_xrr_lan_faction_ecolog"><text>Ecologists</text></string>
+    <string id="ui_xrr_lan_faction_monolith"><text>Monolith</text></string>
+</string_table>

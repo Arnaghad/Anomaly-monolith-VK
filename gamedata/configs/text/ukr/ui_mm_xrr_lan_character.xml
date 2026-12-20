@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<string_table>
+    <string id="ui_xrr_lan_character_choosing"><text>Вибери угруповання для гри через LAN</text></string>
+    <string id="ui_xrr_lan_character_submitting"><text>Очікуємо підтвердження від хоста</text></string>
+    <string id="ui_xrr_lan_character_selected"><text>Хост підтвердив вибір «%s»</text></string>
+    <string id="ui_xrr_lan_character_failed"><text>Не вдалося надіслати вибір. Спробуй ще раз.</text></string>
+    <string id="ui_xrr_lan_character_leave"><text>Покинути сесію</text></string>
+    <string id="ui_xrr_lan_faction_stalker"><text>Одинаки</text></string>
+    <string id="ui_xrr_lan_faction_bandit"><text>Бандити</text></string>
+    <string id="ui_xrr_lan_faction_csky"><text>Чисте Небо</text></string>
+    <string id="ui_xrr_lan_faction_dolg"><text>Долг</text></string>
+    <string id="ui_xrr_lan_faction_freedom"><text>Свобода</text></string>
+    <string id="ui_xrr_lan_faction_killer"><text>Найманці</text></string>
+    <string id="ui_xrr_lan_faction_army"><text>Військові</text></string>
+    <string id="ui_xrr_lan_faction_ecolog"><text>Науковці</text></string>
+    <string id="ui_xrr_lan_faction_monolith"><text>Моноліт</text></string>
+</string_table>

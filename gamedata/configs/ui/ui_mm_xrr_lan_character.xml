@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<w>
+    <panel x="218" y="235" width="588" height="298" stretch="1">
+        <texture>ui_inGame2_message_box</texture>
+        <prompt x="38" y="36" width="512" height="36">
+            <text r="240" g="240" b="240" font="letterica18" align="c" vert_align="c">ui_xrr_lan_character_choosing</text>
+        </prompt>
+        <faction x="0" y="0" width="158" height="32">
+            <texture>ui_button_ordinary</texture>
+            <text font="letterica18" align="c"/>
+        </faction>
+        <back x="214" y="236" width="160" height="32">
+            <texture>ui_button_ordinary</texture>
+            <text font="letterica18" align="c">ui_xrr_lan_character_leave</text>
+        </back>
+    </panel>
+</w>

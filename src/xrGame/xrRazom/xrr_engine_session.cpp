@@ -22,6 +22,7 @@ constexpr std::uint64_t lan_id_mask = (std::uint64_t{1} << 48) - 1;
 constexpr int default_port = 27015;
 LanSession session;
 LanSession::State logged_state = LanSession::State::idle;
+LanSession::CharacterState logged_character = LanSession::CharacterState::unavailable;
 std::string logged_error;
 
 const char* state_name(LanSession::State state)
@@ -35,6 +36,18 @@ const char* state_name(LanSession::State state)
     case LanSession::State::connected: return "connected";
     }
     return "idle";
+}
+
+const char* character_state_name(LanSession::CharacterState state)
+{
+    switch (state)
+    {
+    case LanSession::CharacterState::unavailable: return "unavailable";
+    case LanSession::CharacterState::choosing: return "choosing";
+    case LanSession::CharacterState::submitting: return "submitting";
+    case LanSession::CharacterState::selected: return "selected";
+    }
+    return "unavailable";
 }
 
 std::optional<std::uint64_t> player_id()
@@ -84,6 +97,19 @@ void log_status()
             Msg("[xrRazom] Host world CRC: %08x", diff->world_crc);
         else
             Msg("[xrRazom] Received the host config manifest (%zu files)", diff->config_files.size());
+    }
+}
+
+void log_character_status()
+{
+    const auto state = session.character_state();
+    if (state == logged_character)
+        return;
+    logged_character = state;
+    if (state == LanSession::CharacterState::selected)
+    {
+        const auto faction = session.faction();
+        Msg("[xrRazom] LAN character selected: %.*s", static_cast<int>(faction.size()), faction.data());
     }
 }
 
@@ -173,6 +199,35 @@ int lua_status(lua_State* lua)
     lua_pushlstring(lua, error.data(), error.size());
     return 3;
 }
+
+int lua_character_status(lua_State* lua)
+{
+    lua_pushstring(lua, character_state_name(session.character_state()));
+    const auto faction = session.faction();
+    lua_pushlstring(lua, faction.data(), faction.size());
+    lua_pushboolean(lua, session.is_host());
+    return 3;
+}
+
+int lua_select_character(lua_State* lua)
+{
+    size_t size = 0;
+    const char* faction = luaL_checklstring(lua, 1, &size);
+    lua_pushboolean(lua, session.select_character({faction, size}));
+    return 1;
+}
+
+int lua_factions(lua_State* lua)
+{
+    lua_createtable(lua, static_cast<int>(std::size(lobby_factions)), 0);
+    int index = 1;
+    for (const auto faction : lobby_factions)
+    {
+        lua_pushlstring(lua, faction.data(), faction.size());
+        lua_rawseti(lua, -2, index++);
+    }
+    return 1;
+}
 }
 
 void register_lan_commands()
@@ -202,7 +257,8 @@ void register_lan_commands()
 void register_lan_lua(lua_State* lua)
 {
     const luaL_Reg methods[]{{"host", lua_host}, {"join", lua_join}, {"leave", lua_leave},
-        {"status", lua_status}, {nullptr, nullptr}};
+        {"status", lua_status}, {"character_status", lua_character_status},
+        {"select_character", lua_select_character}, {"factions", lua_factions}, {nullptr, nullptr}};
     luaL_register(lua, "xrrazom_lan", methods);
     lua_pop(lua, 1);
 }
@@ -211,11 +267,13 @@ void poll_lan()
 {
     session.poll();
     log_status();
+    log_character_status();
 }
 
 void close_lan()
 {
     session.stop();
     log_status();
+    log_character_status();
 }
 }
