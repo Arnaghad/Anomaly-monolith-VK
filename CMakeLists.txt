@@ -214,6 +214,10 @@ if(XRAY_ENABLE_TESTS)
     add_executable(xrr_handshake_contract tests/xrr_handshake_contract.cpp)
     target_link_libraries(xrr_handshake_contract PRIVATE xrr_protocol)
     add_test(NAME xrr_handshake_contract COMMAND xrr_handshake_contract)
+
+    add_executable(server_spawn_order_contract tests/server_spawn_order_contract.cpp)
+    target_compile_features(server_spawn_order_contract PRIVATE cxx_std_23)
+    add_test(NAME server_spawn_order_contract COMMAND server_spawn_order_contract)
 endif()
 
 if(XRAY_ENABLE_XRRAZOM OR XRAY_BUILD_XRRAZOM_TRANSPORT_TESTS)

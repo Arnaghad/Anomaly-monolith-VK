@@ -1169,7 +1169,8 @@ void CAI_Stalker::shedule_Update(u32 DT)
 			{
 				animation().play_delayed_callbacks();
 
-				float const dist_sqr = Actor()->Position().distance_to_sqr(Position());
+				const auto* actor = Actor();
+				const float dist_sqr = actor ? actor->Position().distance_to_sqr(Position()) : flt_max;
 				if (dist_sqr < NPCsLookAtActorMinDistance * NPCsLookAtActorMinDistance)
 				{
 					StkPhase _stk(4);

@@ -375,16 +375,9 @@ void CObjectList::net_Register(CObject* O)
 
 void CObjectList::net_Unregister(CObject* O)
 {
-	//R_ASSERT (O->ID() < 0xffff);
-	if (O->ID() < 0xffff) //demo_spectator can have 0xffff
-		map_NETID[O->ID()] = NULL;
-	/*
-	 xr_map<u32,CObject*>::iterator it = map_NETID.find(O->ID());
-	 if ((it!=map_NETID.end()) && (it->second == O)) {
-	 // Msg ("-------------------------------- Unregster: %s",O->cName());
-	 map_NETID.erase(it);
-	 }
-	 */
+	const u16 id = O->ID();
+	if (id != 0xffff && map_NETID[id] == O)
+		map_NETID[id] = nullptr;
 }
 
 int g_Dump_Export_Obj = 0;

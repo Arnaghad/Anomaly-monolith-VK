@@ -17,6 +17,8 @@ void xrServer::Perform_destroy(CSE_Abstract* object, u32 mode)
 		CSE_Abstract* parent = game->get_entity_from_eid(object->ID_Parent);
 		if (parent)
 			Perform_reject(object, parent, 2 * NET_Latency);
+		else
+			object->ID_Parent = 0xffff;
 	}
 	R_ASSERT(object->ID_Parent == 0xffff);
 
@@ -72,21 +74,19 @@ void xrServer::SLS_Clear()
 	while (!entities.empty())
 	{
 		bool found = false;
-		xrS_entities::const_iterator I = entities.begin();
-		xrS_entities::const_iterator E = entities.end();
-		for (; I != E; ++I)
+		const auto ids = get_entity_ids_in_spawn_order();
+		// Keep the actor until the other roots are removed. A destroy can erase descendants.
+		for (auto it = ids.rbegin(); it != ids.rend(); ++it)
 		{
-			if ((*I).second->ID_Parent != 0xffff)
+			auto* entity = ID_to_entity(*it);
+			if (!entity || ID_to_entity(entity->ID_Parent))
 				continue;
 			found = true;
-			Perform_destroy((*I).second, mode);
-			break;
+			Perform_destroy(entity, mode);
 		}
 		if (!found) //R_ASSERT(found);
 		{
-			I = entities.begin();
-			E = entities.end();
-			for (; I != E; ++I)
+			for (auto I = entities.begin(); I != entities.end(); ++I)
 			{
 				if (I->second)
 					Msg("! ERROR: can't destroy object [%d][%s] with parent [%d]",

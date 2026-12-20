@@ -9,23 +9,10 @@
 void xrServer::Perform_connect_spawn(CSE_Abstract* E, xrClientData* CL, NET_Packet& P)
 {
 	P.B.count = 0;
-	xr_vector<u16>::iterator it = std::find(conn_spawned_ids.begin(), conn_spawned_ids.end(), E->ID);
-	if (it != conn_spawned_ids.end())
-	{
-		//.		Msg("Rejecting redundant SPAWN data [%d]", E->ID);
-		return;
-	}
-
-	conn_spawned_ids.push_back(E->ID);
-
 	if (E->net_Processed) return;
 	if (E->s_flags.is(M_SPAWN_OBJECT_PHANTOM)) return;
 
 	//.	Msg("Perform connect spawn [%d][%s]", E->ID, E->s_name.c_str());
-
-	// Connectivity order
-	CSE_Abstract* Parent = ID_to_entity(E->ID_Parent);
-	if (Parent) Perform_connect_spawn(Parent, CL, P);
 
 	// Process
 	Flags16 save = E->s_flags;
@@ -74,35 +61,18 @@ void xrServer::SendConfigFinished(ClientID const& clientId)
 
 void xrServer::SendConnectionData(IClient* _CL)
 {
-	conn_spawned_ids.clear();
 	xrClientData* CL = (xrClientData*)_CL;
 	NET_Packet P;
-	// Replicate current entities on to this client in deterministic ascending ID order
-	// so actor (ID=0) always spawns before NPCs/items regardless of std::unordered_map bucket order
-	xr_vector<CSE_Abstract*> sorted_entities;
-	sorted_entities.reserve(entities.size());
-	for (xrS_entities::iterator I = entities.begin(), E = entities.end(); I != E; ++I)
-	{
-		I->second->net_Processed = FALSE;
-		sorted_entities.push_back(I->second);
-	}
-	std::sort(sorted_entities.begin(), sorted_entities.end(),
-		[](const CSE_Abstract* a, const CSE_Abstract* b) { return a->ID < b->ID; });
-	for (CSE_Abstract* entity : sorted_entities)
-		Perform_connect_spawn(entity, CL, P);
+	const auto ids = get_entity_ids_in_spawn_order();
+	for (u16 id : ids)
+		if (auto* entity = ID_to_entity(id))
+			entity->net_Processed = FALSE;
+	for (u16 id : ids)
+		if (auto* entity = ID_to_entity(id))
+			Perform_connect_spawn(entity, CL, P);
 
 	// Start to send server logo and rules
 	SendServerInfoToClient(CL->ID);
-
-	/*
-		Msg("--- Our sended SPAWN IDs:");
-		xr_vector<u16>::iterator it = conn_spawned_ids.begin();
-		for (; it != conn_spawned_ids.end(); ++it)
-		{
-			Msg("%d", *it);
-		}
-		Msg("---- Our sended SPAWN END");
-	*/
 };
 
 void xrServer::OnCL_Connected(IClient* _CL)

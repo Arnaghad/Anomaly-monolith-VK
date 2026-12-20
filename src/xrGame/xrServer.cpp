@@ -4,6 +4,7 @@
 
 #include "pch_script.h"
 #include "xrServer.h"
+#include "xrServer_spawn_order.h"
 #include "xrMessages.h"
 #include "xrServer_Objects_ALife_All.h"
 #include "Level.h"
@@ -21,6 +22,7 @@
 #include "screenshot_server.h"
 #include "xrServer_info.h"
 #include <functional>
+#include <optional>
 
 #pragma warning(push)
 #pragma warning(disable:4995)
@@ -95,6 +97,21 @@ CSE_Abstract* xrServer::ID_to_entity(u16 ID)
 	xrS_entities::iterator I = entities.find(ID);
 	if (entities.end() != I) return I->second;
 	else return 0;
+}
+
+xr_vector<u16> xrServer::get_entity_ids_in_spawn_order()
+{
+	xr_vector<u16> ids;
+	ids.reserve(entities.size());
+	for (const auto& entry : entities)
+		ids.push_back(entry.first);
+
+	return xr_order_entity_spawns(std::move(ids), [this](u16 id) -> std::optional<u16>
+	{
+		if (const auto* entity = ID_to_entity(id))
+			return entity->ID_Parent;
+		return std::nullopt;
+	});
 }
 
 //--------------------------------------------------------------------
