@@ -607,13 +607,20 @@ int CScriptStorage::vscript_log(ScriptStorage::ELuaMessageType tLuaMessageType, 
 	}
 
 	xr_strcpy(S2, S);
-	S1 = S2 + xr_strlen(S);
-	int l_iResult = vsprintf(S1, caFormat, marker);
+	const size_t prefix_len = xr_strlen(S);
+	S1 = S2 + prefix_len;
+	va_list marker_copy;
+	va_copy(marker_copy, marker);
+	int l_iResult = vsnprintf(S1, sizeof(S2) - prefix_len, caFormat, marker);
 	Msg("%s", S2);
 
 	xr_strcpy(S2, SS);
-	S1 = S2 + xr_strlen(SS);
-	vsprintf(S1, caFormat, marker);
+	const size_t ss_len = xr_strlen(SS);
+	S1 = S2 + ss_len;
+	const size_t avail = sizeof(S2) - ss_len;
+	const int written = vsnprintf(S1, avail > 2 ? avail - 2 : 0, caFormat, marker_copy);
+	va_end(marker_copy);
+	(void)written;
 	xr_strcat(S2, "\r\n");
 
 #ifdef LUA_DEBUG_PRINT //DEBUG
@@ -637,27 +644,29 @@ void CScriptStorage::print_stack()
 #endif //-DEBUG
 
 	lua_State* L = lua();
-	lua_Debug l_tDebugInfo;
+	lua_Debug l_tDebugInfo{};
 	for (int i = 0; lua_getstack(L, i, &l_tDebugInfo); ++i)
 	{
 		lua_getinfo(L, "nSlu", &l_tDebugInfo);
+		const char* what = l_tDebugInfo.what ? l_tDebugInfo.what : "?";
+		const char* short_src = l_tDebugInfo.short_src ? l_tDebugInfo.short_src : "?";
 		if (!l_tDebugInfo.name)
 		{
-			script_log_no_stack(ScriptStorage::eLuaMessageTypeError, "%2d : [%s] %s(%d) : %s", i, l_tDebugInfo.what,
-			                    l_tDebugInfo.short_src, l_tDebugInfo.currentline, "");
+			script_log_no_stack(ScriptStorage::eLuaMessageTypeError, "%2d : [%s] %s(%d) : %s", i, what,
+			                    short_src, l_tDebugInfo.currentline, "");
 			//script_log(ScriptStorage::eLuaMessageTypeError, "%2d : [%s] %s(%d) : %s", i, l_tDebugInfo.what, l_tDebugInfo.short_src, l_tDebugInfo.currentline, "");
 		}
 		else
 		{
-			if (!xr_strcmp(l_tDebugInfo.what, "C"))
+			if (!xr_strcmp(what, "C"))
 			{
 				script_log_no_stack(ScriptStorage::eLuaMessageTypeError, "%2d : [C  ] %s", i, l_tDebugInfo.name);
 				//script_log(ScriptStorage::eLuaMessageTypeError, "%2d : [C  ] %s", i, l_tDebugInfo.name);
 			}
 			else
 			{
-				script_log_no_stack(ScriptStorage::eLuaMessageTypeError, "%2d : [%s] %s(%d) : %s", i, l_tDebugInfo.what,
-				                    l_tDebugInfo.short_src, l_tDebugInfo.currentline, l_tDebugInfo.name);
+				script_log_no_stack(ScriptStorage::eLuaMessageTypeError, "%2d : [%s] %s(%d) : %s", i, what,
+				                    short_src, l_tDebugInfo.currentline, l_tDebugInfo.name);
 				//script_log(ScriptStorage::eLuaMessageTypeError, "%2d : [%s] %s(%d) : %s", i, l_tDebugInfo.what, l_tDebugInfo.short_src, l_tDebugInfo.currentline, l_tDebugInfo.name);
 			}
 		}
