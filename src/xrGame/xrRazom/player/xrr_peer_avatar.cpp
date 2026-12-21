@@ -3,7 +3,9 @@
 
 #include "../../ActorCondition.h"
 #include "../../CharacterPhysicsSupport.h"
+#include "../../Hit.h"
 #include "../../Inventory.h"
+#include "../bridge/xrr_bridge_creatures.h"
 #include "../../inventory_item.h"
 #include "../../Level.h"
 #include "../../PHMovementControl.h"
@@ -20,6 +22,15 @@ extern float g_cl_lvInterp;
 namespace
 {
 constexpr s16 xrr_state_seq_reorder_window = 64;
+
+void clear_reload_pose(CWeapon& weapon)
+{
+    if (weapon.GetState() == CWeapon::eReload && weapon.GetNextState() == CWeapon::eReload)
+    {
+        weapon.SetState(CWeapon::eIdle);
+        weapon.SetNextState(CWeapon::eIdle);
+    }
+}
 }
 
 BOOL CXrrPeerAvatar::net_Spawn(CSE_Abstract* DC)
@@ -115,6 +126,8 @@ void CXrrPeerAvatar::apply_player_state(const xrr::PlayerState& state)
 
     if ((state.mask & xrr::ai_health) && g_Alive())
         SetfHealth(_max(state.health, EPS));
+    if (state.mask & xrr::player_radiation)
+        m_xrr_radiation = state.radiation;
 
     ++m_xrr_applied_count;
 
@@ -164,14 +177,63 @@ void CXrrPeerAvatar::apply_equipped(const xrr::PlayerEquipped& equipped)
     if (!equipped.visual.empty() && xr_strcmp(cNameVisual().c_str(), equipped.visual.c_str()) != 0)
         ChangeVisual(equipped.visual.c_str());
 
+    if (m_xrr_want_weapon_id != equipped.weapon_item_id || m_xrr_want_slot != equipped.active_slot ||
+        m_xrr_want_weapon.c_str() != std::string_view(equipped.weapon))
+    {
+        m_xrr_pending_weapon_state.reset();
+        if (auto* weapon = smart_cast<CWeapon*>(inventory().ActiveItem()))
+            clear_reload_pose(*weapon);
+    }
+
     m_xrr_equipped_known = true;
     m_xrr_want_weapon = equipped.weapon.c_str();
+    m_xrr_want_weapon_id = equipped.weapon_item_id;
     m_xrr_want_slot = equipped.active_slot;
     m_xrr_want_addons = equipped.addon_state;
     m_xrr_want_fire_mode = equipped.fire_mode;
     m_xrr_want_gl_mode = equipped.gl_mode;
     ++m_xrr_equipped_count;
     reconcile_equipped_weapon();
+}
+
+void CXrrPeerAvatar::apply_weapon_state(const xrr::WeaponStateEdge& edge)
+{
+    if (!g_Alive() || m_xrr_want_weapon.empty())
+        return;
+
+    m_xrr_pending_weapon_state = edge;
+    reconcile_weapon_state();
+}
+
+void CXrrPeerAvatar::reconcile_weapon_state()
+{
+    if (!m_xrr_pending_weapon_state || inventory().GetActiveSlot() != m_xrr_want_slot ||
+        inventory().GetNextActiveSlot() != m_xrr_want_slot)
+        return;
+
+    auto* weapon = smart_cast<CWeapon*>(inventory().ActiveItem());
+    if (!weapon || weapon->getDestroy() || xr_strcmp(weapon->cNameSect().c_str(), m_xrr_want_weapon.c_str()) != 0)
+        return;
+
+    const u32 state = weapon->GetState();
+    if (state != weapon->GetNextState() || (state != CWeapon::eIdle && state != CWeapon::eReload))
+        return;
+
+    // The third-person torso animation reads the state and substate. The owner's
+    // reload event is presentation only here, so no ammo or HUD callbacks run.
+    const auto& edge = *m_xrr_pending_weapon_state;
+    if (edge.state == xrr::WeaponEdgeState::reload)
+    {
+        weapon->m_sub_state = edge.reload_substate;
+        if (state != CWeapon::eReload)
+        {
+            weapon->SetState(CWeapon::eReload);
+            weapon->SetNextState(CWeapon::eReload);
+        }
+    }
+    else
+        clear_reload_pose(*weapon);
+    m_xrr_pending_weapon_state.reset();
 }
 
 bool CXrrPeerAvatar::reconcile_equipped_weapon()
@@ -228,6 +290,7 @@ bool CXrrPeerAvatar::reconcile_equipped_weapon()
 
 void CXrrPeerAvatar::apply_death()
 {
+    m_xrr_pending_weapon_state.reset();
     if (g_Alive())
         Die(this);
 }
@@ -253,6 +316,7 @@ u16 CXrrPeerAvatar::xrr_active_slot() const
 
 void CXrrPeerAvatar::UpdateCL()
 {
+    reconcile_weapon_state();
     inherited::UpdateCL();
 
     if (m_xrr_equipped_known && !m_xrr_want_weapon.empty())
@@ -272,6 +336,12 @@ void CXrrPeerAvatar::UpdateCL()
             Position().set(body_pos);
         }
     }
+}
+
+void CXrrPeerAvatar::Hit(SHit* pHDS)
+{
+    if (pHDS && g_Alive() && pHDS->power > 0.f && pHDS->whoID != ID())
+        xrr::on_host_avatar_hit(ID(), *pHDS);
 }
 
 void CXrrPeerAvatar::Die(CObject* who)

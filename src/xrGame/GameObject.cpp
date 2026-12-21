@@ -1,5 +1,8 @@
 #include "pch_script.h"
 #include "GameObject.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_creatures.h"
+#endif
 //#include "../Include/xrRender/RenderVisual.h"
 #include "../Include/xrRender/RenderVisual.h"
 #include "../xrPhysics/PhysicsShell.h"
@@ -279,6 +282,11 @@ BOOL CGameObject::net_Spawn(CSE_Abstract* DC)
 	m_ai_obstacle = xr_new<ai_obstacle>(this);
 
 	CSE_Abstract* E = (CSE_Abstract*)DC;
+#ifdef XRAY_ENABLE_XRRAZOM
+	const bool passive_creature = E->s_flags.test(xrr::creature_mirror_spawn_flag);
+#else
+	constexpr bool passive_creature = false;
+#endif
 	VERIFY(E);
 
 	const CSE_Visual* visual = smart_cast<const CSE_Visual*>(E);
@@ -392,11 +400,11 @@ BOOL CGameObject::net_Spawn(CSE_Abstract* DC)
 	}
 
 	reload(*cNameSect());
-	if (!g_dedicated_server)
+	if (!g_dedicated_server && !passive_creature)
 		CScriptBinder::reload(*cNameSect());
 
 	reinit();
-	if (!g_dedicated_server)
+	if (!g_dedicated_server && !passive_creature)
 		CScriptBinder::reinit();
 #ifdef DEBUG
 	if(ph_dbg_draw_mask1.test(ph_m1_DbgTrackObject)&&stricmp(PH_DBG_ObjectTrackName(),*cName())==0)
@@ -461,6 +469,8 @@ BOOL CGameObject::net_Spawn(CSE_Abstract* DC)
 	inherited::net_Spawn(DC);
 
 	m_bObjectRemoved = false;
+	if (passive_creature)
+		return TRUE;
 
 	spawn_supplies();
 #ifdef DEBUG

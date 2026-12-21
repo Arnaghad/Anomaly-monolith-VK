@@ -14,6 +14,9 @@
 #include "GameFont.h"
 
 #include "../Include/xrRender/UIRender.h"
+#include "../xrCore/pal/cp1251.h"
+
+#include <string>
 
 //#include "securom_api.h"
 
@@ -418,7 +421,16 @@ void CConsole::OnRender()
 		pFont->SetColor(get_mark_color(cm));
 		//u8 b = (is_mark( cm ))? 2 : 0;
 		//OutFont( ls + b, ypos );
-		OutFont(ls, ypos);
+		std::string cp1251_line;
+		if (pFont && !pFont->IsMultibyte() &&
+			xray::pal::try_convert_utf8_to_cp1251_lossless(ls, cp1251_line))
+		{
+			OutFont(cp1251_line.c_str(), ypos);
+		}
+		else
+		{
+			OutFont(ls, ypos);
+		}
 	}
 
 	string16 q;

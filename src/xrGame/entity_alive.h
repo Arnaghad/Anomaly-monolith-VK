@@ -108,7 +108,9 @@ protected:
 	static float m_fStopBurnWoundSize;
 
 
+public:
 	virtual void BloodyWallmarks(float P, const Fvector& dir, s16 element, const Fvector& position_in_object_space);
+protected:
 	static void LoadBloodyWallmarks(LPCSTR section);
 public:
 	static void UnloadBloodyWallmarks();

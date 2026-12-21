@@ -68,6 +68,7 @@ public:
     std::size_t lease_size(std::uint64_t peer_id) const;
 
     bool consume(std::uint64_t peer_id, std::uint16_t id);
+    bool adopt(IdAllocator& allocator, std::uint64_t peer_id, std::uint16_t id);
     std::size_t free_lease(IdAllocator& allocator, std::uint64_t peer_id);
     std::size_t free_all(IdAllocator& allocator);
     std::size_t reconcile_after_load(IdAllocator& allocator);

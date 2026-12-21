@@ -1,0 +1,432 @@
+if not xrrazom_lan then
+    return
+end
+
+local FILES = {
+    [ [[ui\ui_mm_main_16.xml]] ] = true,
+    [ [[ui\ui_mm_main.xml]] ] = true,
+}
+
+local LISTS = { "menu_main", "menu_main_last_save", "menu_main_single" }
+
+local BTN = {
+    name = "btn",
+    attr = { name = "btn_xrr_lan", caption = "ui_xrr_lan_menu_btn" },
+}
+
+local DEFAULT_PORT = "27015"
+local CFG_SECTION = "xrrazom"
+
+local function read_cfg(key, default_val)
+    if not axr_main or not axr_main.config then
+        return default_val
+    end
+    local v = axr_main.config:r_value(CFG_SECTION, key, nil, default_val)
+    if not v or v == "" then
+        return default_val
+    end
+    return tostring(v)
+end
+
+local function write_cfg(key, val)
+    if not axr_main or not axr_main.config then
+        return
+    end
+    axr_main.config:w_value(CFG_SECTION, key, tostring(val or ""))
+    axr_main.config:save()
+end
+
+local function tr(id)
+    if game and game.translate_string then
+        return game.translate_string(id)
+    end
+    return id
+end
+
+local function to_ui(s)
+    if not s or s == "" then
+        return ""
+    end
+    if xrrazom_lan.utf8_to_ui then
+        return xrrazom_lan.utf8_to_ui(s)
+    end
+    return s
+end
+
+local function localize_error(err_key, err_text)
+    if err_key and err_key ~= "" then
+        local localized = tr(err_key)
+        if localized and localized ~= err_key then
+            return localized
+        end
+    end
+    return err_text or ""
+end
+
+local function normalize_address(raw)
+    local addr = (raw or ""):match("^%s*(.-)%s*$")
+    if addr == "" then
+        return "127.0.0.1:" .. DEFAULT_PORT
+    end
+    if not addr:find(":", 1, true) then
+        return addr .. ":" .. DEFAULT_PORT
+    end
+    return addr
+end
+
+local function inject_list(xml_obj, list_name)
+    local list = xml_obj:query(list_name)[1]
+    if not list then
+        return false
+    end
+    local pos, exists
+    xml_obj:iterateChildren(list, function(child, i)
+        local el = xml_obj:getElement(child)
+        local name = el and el.attr and el.attr.name
+        if name == "btn_xrr_lan" then
+            exists = true
+            return true
+        end
+        if name == "btn_quit" then
+            pos = i
+        end
+    end)
+    if exists then
+        return false
+    end
+    xml_obj:insertElement(BTN, list, pos)
+    return true
+end
+
+function inject_lan_button(xml_file_name, xml_obj)
+    if not FILES[xml_file_name] then
+        return
+    end
+    local count = 0
+    for _, list_name in ipairs(LISTS) do
+        if inject_list(xml_obj, list_name) then
+            count = count + 1
+        end
+    end
+    if count > 0 then
+        log("[xrRazom] menu: injected btn_xrr_lan into " .. xml_file_name)
+    end
+end
+
+class "XrrLanMenuDialog" (CUIScriptWnd)
+
+function XrrLanMenuDialog:__init(owner) super()
+    self.owner = owner
+    self.last_status = nil
+    self.custom_error = nil
+    self.last_port = read_cfg("last_port", DEFAULT_PORT)
+
+    self:SetWndRect(Frect():set(0, 0, 1024, 768))
+    self:Enable(true)
+
+    local xml = CScriptXmlInit()
+    xml:ParseFile("ui_mm_xrr_lan_menu.xml")
+    local panel = xml:InitStatic("panel", self)
+
+    xml:InitTextWnd("panel:title", panel)
+    self.status_wnd = xml:InitTextWnd("panel:status", panel)
+    self.transport_wnd = xml:InitTextWnd("panel:transport_status", panel)
+    self.error_wnd = xml:InitTextWnd("panel:error_text", panel)
+    xml:InitTextWnd("panel:nick_label", panel)
+    self.edit_nick = xml:InitEditBox("panel:edit_nick", panel)
+    xml:InitTextWnd("panel:port_label", panel)
+    self.edit_port = xml:InitEditBox("panel:edit_port", panel)
+    xml:InitTextWnd("panel:addr_label", panel)
+    self.edit_addr = xml:InitEditBox("panel:edit_addr", panel)
+    xml:InitTextWnd("panel:hint", panel)
+
+    self.edit_nick:SetText(xrrazom_lan.nickname() or "")
+    self.edit_port:SetText(self.last_port)
+    self.edit_addr:SetText(read_cfg("last_ip", "127.0.0.1:" .. DEFAULT_PORT))
+
+    self.btn_nick = xml:Init3tButton("panel:btn_nick", panel)
+    self.btn_host = xml:Init3tButton("panel:btn_host", panel)
+    self.btn_join = xml:Init3tButton("panel:btn_join", panel)
+    self.btn_leave = xml:Init3tButton("panel:btn_leave", panel)
+    self.btn_back = xml:Init3tButton("panel:btn_back", panel)
+
+    self:Register(self.btn_nick, "btn_nick")
+    self:Register(self.btn_host, "btn_host")
+    self:Register(self.btn_join, "btn_join")
+    self:Register(self.btn_leave, "btn_leave")
+    self:Register(self.btn_back, "btn_back")
+
+    self:AddCallback("btn_nick", ui_events.BUTTON_CLICKED, self.OnSaveName, self)
+    self:AddCallback("btn_host", ui_events.BUTTON_CLICKED, self.OnHost, self)
+    self:AddCallback("btn_join", ui_events.BUTTON_CLICKED, self.OnJoin, self)
+    self:AddCallback("btn_leave", ui_events.BUTTON_CLICKED, self.OnLeave, self)
+    self:AddCallback("btn_back", ui_events.BUTTON_CLICKED, self.Close, self)
+
+    self:RefreshStatus()
+end
+
+function XrrLanMenuDialog:SetError(text, ok_color)
+    self.custom_error = text or ""
+    if ok_color then
+        self.error_wnd:SetTextColor(GetARGB(255, 130, 235, 140))
+    else
+        self.error_wnd:SetTextColor(GetARGB(255, 255, 120, 110))
+    end
+    self.error_wnd:SetText(self.custom_error)
+end
+
+function XrrLanMenuDialog:OnSaveName()
+    local name = (self.edit_nick:GetText() or ""):match("^%s*(.-)%s*$")
+    local ok = xrrazom_lan.set_nickname(name)
+    if ok then
+        self:SetError(tr("ui_xrr_lan_nick_saved"), true)
+    else
+        self:SetError(tr("ui_xrr_lan_nick_invalid"), false)
+    end
+end
+
+function XrrLanMenuDialog:OnHost()
+    if not level.present() then
+        self:SetError(tr("ui_xrr_err_need_game"), false)
+        return
+    end
+    local port_str = (self.edit_port:GetText() or ""):match("^%s*(.-)%s*$")
+    local port = tonumber(port_str)
+    if not port or port < 1 or port > 65535 then
+        self:SetError(tr("ui_xrr_err_bad_address"), false)
+        return
+    end
+    self.last_port = tostring(math.floor(port))
+    write_cfg("last_port", self.last_port)
+    self:SetError("", false)
+    local ok, err_or_mode
+    if xrrazom_lan.host_auto then
+        ok, err_or_mode = xrrazom_lan.host_auto(math.floor(port))
+    else
+        ok, err_or_mode = xrrazom_lan.host(math.floor(port))
+    end
+    if not ok then
+        local ekey = xrrazom_lan.error_key and xrrazom_lan.error_key() or ""
+        self:SetError(localize_error(ekey, err_or_mode), false)
+    end
+    self:RefreshStatus()
+end
+
+function XrrLanMenuDialog:OnJoin()
+    local raw = (self.edit_addr:GetText() or ""):match("^%s*(.-)%s*$")
+    local is_steam_target = raw:match("^%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d%d$") or raw:find("+connect", 1, true)
+    local addr = is_steam_target and raw or normalize_address(raw)
+    write_cfg("last_ip", addr)
+    self.edit_addr:SetText(addr)
+    self:SetError("", false)
+    local ok, err
+    if xrrazom_lan.join_auto then
+        ok, err = xrrazom_lan.join_auto(addr)
+    else
+        ok, err = xrrazom_lan.join(addr)
+    end
+    if not ok then
+        local ekey = xrrazom_lan.error_key and xrrazom_lan.error_key() or ""
+        self:SetError(localize_error(ekey, err), false)
+    end
+    self:RefreshStatus()
+end
+
+function XrrLanMenuDialog:OnLeave()
+    xrrazom_lan.leave()
+    self:SetError("", false)
+    self:RefreshStatus()
+end
+
+function XrrLanMenuDialog:Close()
+    self:HideDialog()
+    if self.owner then
+        self.owner.xrr_lan_menu = nil
+    end
+end
+
+function XrrLanMenuDialog:OnKeyboard(dik, action)
+    if dik == DIK_keys.DIK_ESCAPE and action == ui_events.WINDOW_KEY_PRESSED then
+        self:Close()
+        return true
+    end
+    return CUIScriptWnd.OnKeyboard(self, dik, action)
+end
+
+function XrrLanMenuDialog:RefreshStatus()
+    local state, is_host = xrrazom_lan.status()
+    local peer_nick = to_ui(xrrazom_lan.peer_nickname and xrrazom_lan.peer_nickname() or "")
+    local tinfo = xrrazom_lan.transport_info and xrrazom_lan.transport_info() or { online = true, mode = "lan" }
+    local online = (tinfo.online ~= false)
+    if self.transport_wnd then
+        if not online then
+            self.transport_wnd:SetText(tr("ui_xrr_transport_offline"))
+        elseif tinfo.steam_ready then
+            self.transport_wnd:SetText(string.format(tr("ui_xrr_transport_steam_ready"), tinfo.steam_id or ""))
+        elseif tinfo.steam_enabled then
+            self.transport_wnd:SetText(tr("ui_xrr_transport_steam_fallback"))
+        else
+            self.transport_wnd:SetText(tr("ui_xrr_transport_lan"))
+        end
+    end
+    if state == "idle" then
+        self.status_wnd:SetText(tr("ui_xrr_lan_status_idle"))
+    elseif state == "listening" then
+        if tinfo.session_transport == "steam" then
+            self.status_wnd:SetText(string.format(tr("ui_xrr_lan_status_listening_steam"), tinfo.steam_id or ""))
+        else
+            self.status_wnd:SetText(string.format(tr("ui_xrr_lan_status_listening"), self.last_port))
+        end
+    elseif state == "connecting" then
+        self.status_wnd:SetText(tr("ui_xrr_lan_status_connecting"))
+    elseif state == "checking" then
+        self.status_wnd:SetText(tr("ui_xrr_lan_status_checking"))
+    elseif state == "connected" then
+        if is_host then
+            self.status_wnd:SetText(string.format(tr("ui_xrr_lan_status_connected_host"), peer_nick))
+        else
+            self.status_wnd:SetText(string.format(tr("ui_xrr_lan_status_connected_guest"), peer_nick))
+        end
+    end
+    local idle = (state == "idle")
+    self.btn_host:Enable(idle and online)
+    self.btn_join:Enable(idle and online)
+    self.btn_leave:Enable(not idle)
+end
+
+function XrrLanMenuDialog:Update()
+    CUIScriptWnd.Update(self)
+    local state = xrrazom_lan.status()
+    local tinfo = xrrazom_lan.transport_info and xrrazom_lan.transport_info() or {}
+    local sig = tostring(state) .. "|" .. tostring(tinfo.mode or "") .. "|" .. tostring(tinfo.session_transport or "")
+    if sig ~= self.last_status then
+        self.last_status = sig
+        self:RefreshStatus()
+    end
+end
+
+local mm_class = nil
+
+local function install_methods()
+    if mm_class then
+        return
+    end
+    local cls = ui_main_menu.main_menu
+    mm_class = cls
+
+    local orig_update = cls.Update
+    local orig_save_clicked = cls.OnButton_save_clicked
+    local orig_load_clicked = cls.OnButton_load_clicked
+    local orig_last_save = cls.OnButton_last_save
+    local orig_quit_game = cls.OnMessageQuitGame
+    local orig_quit_win = cls.OnMessageQuitWin
+
+    cls.OnButton_xrr_lan_clicked = function(self)
+        if not self.xrr_lan_menu then
+            self.xrr_lan_menu = XrrLanMenuDialog(self)
+            self.xrr_lan_menu:ShowDialog(true)
+        end
+    end
+
+    cls.OnButton_save_clicked = function(self, ...)
+        if xrrazom_lan.is_peering() then
+            return
+        end
+        return orig_save_clicked(self, ...)
+    end
+
+    cls.OnButton_load_clicked = function(self, ...)
+        if xrrazom_lan.is_peering() then
+            return
+        end
+        return orig_load_clicked(self, ...)
+    end
+
+    cls.OnButton_last_save = function(self, ...)
+        if xrrazom_lan.is_peering() then
+            xrrazom_lan.request_load_last_save("")
+            exec_console_cmd("main_menu off")
+            return
+        end
+        return orig_last_save(self, ...)
+    end
+
+    cls.OnMessageQuitGame = function(self, ...)
+        xrrazom_lan.leave()
+        return orig_quit_game(self, ...)
+    end
+
+    cls.OnMessageQuitWin = function(self, ...)
+        xrrazom_lan.leave()
+        return orig_quit_win(self, ...)
+    end
+
+    cls.Update = function(self, ...)
+        orig_update(self, ...)
+
+        if xrrazom_lan.take_pending_steam_join then
+            local pending_sid = xrrazom_lan.take_pending_steam_join()
+            if pending_sid and pending_sid ~= "" and xrrazom_lan.status() == "idle" then
+                if not self.xrr_lan_menu then
+                    self.xrr_lan_menu = XrrLanMenuDialog(self)
+                    self.xrr_lan_menu:ShowDialog(true)
+                end
+                local ok, err = xrrazom_lan.join_auto(pending_sid)
+                if not ok and self.xrr_lan_menu then
+                    local ekey = xrrazom_lan.error_key and xrrazom_lan.error_key() or ""
+                    self.xrr_lan_menu:SetError(localize_error(ekey, err), false)
+                end
+            end
+        end
+
+        local char_state, _, hosting = xrrazom_lan.character_status()
+        local join_state = xrrazom_lan.world_join_status and xrrazom_lan.world_join_status() or "idle"
+        if self.xrr_lan_menu and not hosting and (char_state == "choosing" or join_state == "loading") then
+            self.xrr_lan_menu:Close()
+        end
+
+        if xrrazom_lan.consume_error then
+            local ekey, etext = xrrazom_lan.consume_error()
+            if (ekey and ekey ~= "") or (etext and etext ~= "") then
+                local msg = localize_error(ekey, etext)
+                if self.xrr_lan_menu then
+                    self.xrr_lan_menu:SetError(msg, false)
+                elseif not os.getenv("XRAY_AVATAR_PROBE") and self.xrr_err_box then
+                    self.xrr_err_box:InitMessageBox("message_box_ok")
+                    self.xrr_err_box:SetText(msg)
+                    self.xrr_err_box:ShowDialog(true)
+                end
+            end
+        end
+    end
+end
+
+local function on_main_menu_init(menu)
+    install_methods()
+
+    if not menu.xrr_err_box then
+        menu.xrr_err_box = CUIMessageBoxEx()
+        menu:Register(menu.xrr_err_box, "xrr_err_box")
+    end
+
+    for _, cb in ipairs({
+        { "btn_xrr_lan", ui_events.BUTTON_CLICKED, "OnButton_xrr_lan_clicked" },
+        { "btn_save", ui_events.BUTTON_CLICKED, "OnButton_save_clicked" },
+        { "btn_load", ui_events.BUTTON_CLICKED, "OnButton_load_clicked" },
+        { "btn_lastsave", ui_events.BUTTON_CLICKED, "OnButton_last_save" },
+        { "msg_box", ui_events.MESSAGE_BOX_QUIT_GAME_CLICKED, "OnMessageQuitGame" },
+        { "msg_box", ui_events.MESSAGE_BOX_QUIT_WIN_CLICKED, "OnMessageQuitWin" },
+    }) do
+        menu:AddCallback(cb[1], cb[2], mm_class[cb[3]], menu)
+    end
+
+    if xrrazom_lan.is_peering() and level.present() and menu.shniaga then
+        menu.shniaga:SetButtonDisabled("btn_save", true)
+        menu.shniaga:SetButtonDisabled("btn_load", true)
+    end
+end
+
+function on_xml_read()
+    RegisterScriptCallback("on_xml_read", inject_lan_button)
+    RegisterScriptCallback("main_menu_on_init", on_main_menu_init)
+end

@@ -41,5 +41,43 @@ function on_game_start()
         stub(sim_squad_bounty, "state_timer", RETURN_TRUE)
     end
 
+    -- Host owns dynamic anomaly spawning/shuffling and world-item respawning.
+    -- Real host dyn_anomalies and game_setup flags arrive via WORLD_CREATE m_data + WORLD_MDATA.
+    if bind_anomaly_field then
+        stub(bind_anomaly_field, "dyn_anomalies_spawn", NOP)
+        stub(bind_anomaly_field, "dyn_anomalies_suffle", NOP)
+    end
+
+    if game_setup then
+        stub(game_setup, "try_spawn_world_item", NOP)
+    end
+
+    if level_weathers and level_weathers.WeatherManager then
+        stub(level_weathers.WeatherManager, "update", NOP)
+        stub(level_weathers.WeatherManager, "change_period", NOP)
+        stub(level_weathers.WeatherManager, "select_weather", function(self)
+            self.levelWeather = self.levelWeather or self.weatherType or "[default]"
+        end)
+        stub(level_weathers.WeatherManager, "forced_weather_change", NOP)
+    end
+
     log("[xrRazom] Peer simulation stubs installed")
+end
+
+-- Remove companion <save>.xrr_peers file alongside deleted savegames.
+if ui_load_dialog and type(ui_load_dialog.delete_save_game) == "function" then
+    local orig_delete_save = ui_load_dialog.delete_save_game
+    ui_load_dialog.delete_save_game = function(filename, ...)
+        orig_delete_save(filename, ...)
+        if type(filename) == "string" and #filename > 0 then
+            local base = filename:gsub("%.[sS][cC][oO][pPcC]$", "")
+            local f = getFS()
+            if f then
+                local p = f:update_path("$game_saves$", base .. ".xrr_peers")
+                if p and f:exist(p) then
+                    f:file_delete(p)
+                end
+            end
+        end
+    end
 end

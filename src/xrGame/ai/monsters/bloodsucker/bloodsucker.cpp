@@ -610,6 +610,11 @@ void CAI_Bloodsucker::update_invisibility()
 
 void CAI_Bloodsucker::UpdateCL()
 {
+	if (passive_creature_mirror())
+	{
+		inherited::UpdateCL();
+		return;
+	}
 	update_invisibility();
 	inherited::UpdateCL();
 	CControlledActor::frame_update();
@@ -641,6 +646,11 @@ void CAI_Bloodsucker::shedule_Update(u32 dt)
 
 void CAI_Bloodsucker::Die(CObject* who)
 {
+	if (passive_creature_mirror())
+	{
+		inherited::Die(who);
+		return;
+	}
 	inherited::Die(who);
 	stop_invisible_predator();
 }
@@ -841,6 +851,11 @@ bool CAI_Bloodsucker::in_solid_state()
 
 void CAI_Bloodsucker::Hit(SHit* pHDS)
 {
+	if (passive_creature_mirror())
+	{
+		inherited::Hit(pHDS);
+		return;
+	}
 	if (!collision_hit_off)
 	{
 		inherited::Hit(pHDS);

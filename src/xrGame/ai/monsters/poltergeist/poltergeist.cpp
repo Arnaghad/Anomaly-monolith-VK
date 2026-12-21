@@ -323,6 +323,11 @@ void CPoltergeist::renderable_Render()
 
 void CPoltergeist::UpdateCL()
 {
+	if (passive_creature_mirror())
+	{
+		inherited::UpdateCL();
+		return;
+	}
 	update_detection();
 	inherited::UpdateCL();
 
@@ -367,6 +372,8 @@ BOOL CPoltergeist::net_Spawn(CSE_Abstract* DC)
 {
 	if (!inherited::net_Spawn(DC))
 		return (FALSE);
+	if (passive_creature_mirror())
+		return (TRUE);
 	VERIFY(character_physics_support());
 	VERIFY(character_physics_support()->movement());
 	character_physics_support()->movement()->DestroyCharacter();
@@ -394,6 +401,11 @@ void CPoltergeist::net_Destroy()
 BOOL poltergeist_spawn_corpse_on_death = TRUE;
 void CPoltergeist::Die(CObject* who)
 {
+	if (passive_creature_mirror())
+	{
+		inherited::Die(who);
+		return;
+	}
 	if (poltergeist_spawn_corpse_on_death || m_tele)
 	{
 		if (state_invisible)
@@ -422,6 +434,11 @@ void CPoltergeist::Die(CObject* who)
 
 void CPoltergeist::Hit(SHit* pHDS)
 {
+	if (passive_creature_mirror())
+	{
+		inherited::Hit(pHDS);
+		return;
+	}
 	ability()->on_hit(pHDS);
 
 	if (pHDS->who == Actor())

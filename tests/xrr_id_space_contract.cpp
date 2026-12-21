@@ -97,6 +97,26 @@ bool host_lease_book_contract()
         book.lease_size(1001) != id_lease_initial - 1)
         return false;
 
+    // Adopt a free leasable ID for the peer, reject duplicate/occupied/non-leasable, then free with lease.
+    const std::uint16_t adopted = 42000;
+    if (!allocator.is_free(adopted) || !book.adopt(allocator, 1001, adopted) ||
+        allocator.is_free(adopted) || book.owner_of(adopted) != 1001 ||
+        book.lease_size(1001) != id_lease_initial ||
+        book.adopt(allocator, 1001, adopted) || book.adopt(allocator, 2002, adopted) ||
+        book.adopt(allocator, 1001, 0) || book.adopt(allocator, 0, 42001))
+        return false;
+    // After consume, the ID is still occupied in allocator so adopt must refuse it until freed.
+    if (!book.consume(1001, adopted) || allocator.is_free(adopted) || book.adopt(allocator, 1001, adopted))
+        return false;
+    allocator.release(adopted);
+    if (!book.adopt(allocator, 1001, adopted) || book.owner_of(adopted) != 1001)
+        return false;
+    if (book.free_lease(allocator, 1001) != id_lease_initial || !allocator.is_free(adopted))
+        return false;
+    // Re-grant a 511-ID lease so the existing replace-lease assertions below stay intact.
+    if (book.grant_lease(allocator, 1001, id_lease_initial - 1).size() != id_lease_initial - 1)
+        return false;
+
     // Replace existing lease frees the remaining 511 IDs and mints a fresh small lease.
     const auto replaced = book.grant_lease(allocator, 1001, 4, true);
     if (replaced.size() != 4 || book.lease_size(1001) != 4 || allocator.is_free(consumed))

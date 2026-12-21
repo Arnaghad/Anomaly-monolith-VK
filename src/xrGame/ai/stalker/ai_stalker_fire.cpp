@@ -38,6 +38,9 @@
 #include "ai_stalker_space.h"
 #include "../../EffectorShot.h"
 #include "../../BoneProtections.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "../../xrRazom/bridge/xrr_bridge_creatures.h"
+#endif
 #include "../../RadioactiveZone.h"
 #include "../../restricted_object.h"
 #include "../../ai_object_location.h"
@@ -265,6 +268,14 @@ void CAI_Stalker::g_WeaponBones(int& L, int& R1, int& R2)
 
 void CAI_Stalker::Hit(SHit* pHDS)
 {
+	if (passive_creature_mirror())
+	{
+#ifdef XRAY_ENABLE_XRRAZOM
+		if (pHDS && g_Alive())
+			xrr::on_peer_creature_hit(ID(), *pHDS);
+#endif
+		return;
+	}
 	//хит может меняться в зависимости от ранга (новички получают больше хита, чем ветераны)
 	SHit HDS = *pHDS;
 	HDS.add_wound = true;

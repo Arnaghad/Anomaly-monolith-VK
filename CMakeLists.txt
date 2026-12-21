@@ -15,7 +15,12 @@ option(XRAY_USE_SYSTEM_BULLET "Prefer system Bullet via pkg-config when availabl
 option(XRAY_PHYSICS_BULLET_MT "Enable multithreaded Bullet (BT_THREADSAFE=1, btDiscreteDynamicsWorldMt)" ON)
 option(XRAY_BUILD_LINUX_FULL_ENGINE "Build the native Linux engine layers" OFF)
 option(XRAY_BUILD_WINDOWS_R5_ONLY "Build the Windows engine with only the Vulkan R5 renderer" OFF)
-set(XRAY_ANOMALY_DIR "C:/Anomaly" CACHE STRING "Read-only path to local Anomaly 1.5.3 game data for smoke tests")
+set(_anomaly_default "C:/Anomaly")
+if(WIN32 AND NOT CMAKE_CROSSCOMPILING AND NOT EXISTS "${_anomaly_default}/fsgame.ltx"
+   AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../Anomaly-Monolith-VK-Windows/fsgame.ltx")
+    set(_anomaly_default "${CMAKE_CURRENT_SOURCE_DIR}/../Anomaly-Monolith-VK-Windows")
+endif()
+set(XRAY_ANOMALY_DIR "${_anomaly_default}" CACHE STRING "Read-only path to local Anomaly 1.5.3 game data for smoke tests")
 
 if(XRAY_ENABLE_XRRAZOM AND XRAY_BUILD_PAL_TESTS_ONLY)
     message(FATAL_ERROR "XRAY_ENABLE_XRRAZOM requires a full engine build")
@@ -83,6 +88,11 @@ target_link_libraries(monolith_pal PUBLIC
 
 if(XRAY_ENABLE_TESTS)
     enable_testing()
+    set(_test_anomaly_dir "${XRAY_ANOMALY_DIR}")
+    if(NOT WIN32 AND XRAY_ANOMALY_DIR STREQUAL "C:/Anomaly")
+        set(_test_anomaly_dir "${CMAKE_CURRENT_SOURCE_DIR}/../Anomaly")
+    endif()
+    string(REPLACE "\\" "/" _test_anomaly_dir "${_test_anomaly_dir}")
 
     add_executable(h1_pal_core_contract tests/h1_pal_core_contract.cpp)
     target_link_libraries(h1_pal_core_contract PRIVATE monolith_pal)
@@ -134,6 +144,16 @@ if(XRAY_ENABLE_TESTS)
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/r1_r2_r3_cmake_contract.py" "${CMAKE_CURRENT_SOURCE_DIR}"
         )
         set_tests_properties(r1_r2_r3_cmake_contract PROPERTIES TIMEOUT 30)
+        if(WIN32 AND NOT CMAKE_CROSSCOMPILING)
+            # Native MinGW shells do not always include MSYS2's bash and coreutils.
+            get_filename_component(_mingw_bin "${CMAKE_CXX_COMPILER}" DIRECTORY)
+            get_filename_component(_msys_root "${_mingw_bin}/../.." ABSOLUTE)
+            if(EXISTS "${_msys_root}/usr/bin/bash.exe")
+                set_tests_properties(r1_r2_r3_cmake_contract PROPERTIES
+                    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_msys_root}/usr/bin"
+                    TIMEOUT 90)
+            endif()
+        endif()
     endif()
 endif()
 
@@ -188,6 +208,12 @@ if(XRAY_BUILD_VULKAN_RHI)
             set_tests_properties(${_h2_vk_test} PROPERTIES ENVIRONMENT "${_H2_DXC_ENV}" TIMEOUT 60)
         endforeach()
 
+        foreach(_fixture_test h2_dds_anomaly_loader_contract h2_vk_ui_imgui_video_contract
+                h2_vk_level_ogf_scene_contract h2_vk_materials_blenders_contract)
+            target_compile_definitions(${_fixture_test} PRIVATE
+                XRAY_ANOMALY_DATA_ROOT="${_test_anomaly_dir}" XRAY_TEST_REPO_ROOT="${CMAKE_CURRENT_SOURCE_DIR}")
+        endforeach()
+
         add_executable(h4_mt_stability_contract "tests/h4_mt_stability_contract.cpp")
         target_compile_features(h4_mt_stability_contract PRIVATE cxx_std_23)
         target_include_directories(h4_mt_stability_contract PRIVATE "${MONOLITH_SRC_ROOT}/xrCore")
@@ -200,15 +226,22 @@ endif()
 add_subdirectory("src/3rd party/luajit-2")
 
 if(XRAY_ENABLE_TESTS OR XRAY_BUILD_XRRAZOM_TRANSPORT_TESTS OR XRAY_ENABLE_XRRAZOM)
-    set(XRAY_XRRAZOM_BUILD_TAG "-mvk.7" CACHE STRING "Build tag advertised in the xrRazom handshake")
+    set(XRAY_XRRAZOM_BUILD_TAG "-mvk.24" CACHE STRING "Build tag advertised in the xrRazom handshake")
     if(NOT XRAY_XRRAZOM_BUILD_TAG MATCHES "^[-.A-Za-z0-9_]+$")
         message(FATAL_ERROR "XRAY_XRRAZOM_BUILD_TAG must be a non-empty version suffix using letters, digits, dot, hyphen or underscore")
     endif()
     add_library(xrr_protocol STATIC
         src/xrGame/xrRazom/core/xrr_id_space.cpp
         src/xrGame/xrRazom/net/xrr_handshake.cpp
+        src/xrGame/xrRazom/player/xrr_peer_db.cpp
         src/xrGame/xrRazom/player/xrr_player_wire.cpp
+        src/xrGame/xrRazom/mirror/xrr_creature_wire.cpp
+        src/xrGame/xrRazom/sync/xrr_creation_rows.cpp
         src/xrGame/xrRazom/sync/xrr_world_join.cpp
+        src/xrGame/xrRazom/sync/xrr_world_mdata.cpp
+        src/xrGame/xrRazom/sync/xrr_env_wire.cpp
+        src/xrGame/xrRazom/sync/xrr_item_wire.cpp
+        src/xrGame/xrRazom/sync/xrr_world_sync_wire.cpp
         src/xrGame/xrRazom/sync/xrr_world_rows.cpp
     )
     target_compile_features(xrr_protocol PUBLIC cxx_std_23)
@@ -229,20 +262,59 @@ if(XRAY_ENABLE_TESTS)
     target_link_libraries(xrr_player_wire_contract PRIVATE xrr_protocol)
     add_test(NAME xrr_player_wire_contract COMMAND xrr_player_wire_contract)
 
+    add_executable(xrr_peer_db_contract tests/xrr_peer_db_contract.cpp)
+    target_link_libraries(xrr_peer_db_contract PRIVATE xrr_protocol)
+    add_test(NAME xrr_peer_db_contract COMMAND xrr_peer_db_contract)
+
     add_executable(server_spawn_order_contract tests/server_spawn_order_contract.cpp)
     target_compile_features(server_spawn_order_contract PRIVATE cxx_std_23)
     add_test(NAME server_spawn_order_contract COMMAND server_spawn_order_contract)
 endif()
 
 if(XRAY_ENABLE_XRRAZOM OR XRAY_BUILD_XRRAZOM_TRANSPORT_TESTS)
-    find_package(GameNetworkingSockets CONFIG REQUIRED)
-    add_library(xrr_lan_session STATIC src/xrGame/xrRazom/net/xrr_lan_session.cpp)
+    if(WIN32)
+        set(_xrr_gns_hint "${CMAKE_CURRENT_SOURCE_DIR}/build/xrr-deps/gns-win/lib/cmake/GameNetworkingSockets")
+        set(_xrr_protobuf_hint "${CMAKE_CURRENT_SOURCE_DIR}/build/xrr-deps/protobuf-win/lib/cmake/protobuf")
+    else()
+        set(_xrr_gns_hint "${CMAKE_CURRENT_SOURCE_DIR}/build/xrr-deps/gns-linux/lib64/cmake/GameNetworkingSockets")
+        set(_xrr_protobuf_hint "${CMAKE_CURRENT_SOURCE_DIR}/build/xrr-deps/protobuf-linux/lib64/cmake/protobuf")
+    endif()
+    if(NOT Protobuf_DIR AND EXISTS "${_xrr_protobuf_hint}/protobuf-config.cmake")
+        set(Protobuf_DIR "${_xrr_protobuf_hint}" CACHE PATH "Protobuf CMake config directory")
+    endif()
+    # GNS uses find_dependency(Protobuf) in module mode, which ignores Protobuf_DIR.
+    if(WIN32 AND NOT CMAKE_CROSSCOMPILING AND Protobuf_DIR AND NOT Protobuf_ROOT
+       AND NOT DEFINED ENV{Protobuf_ROOT})
+        get_filename_component(Protobuf_ROOT "${Protobuf_DIR}/../../.." ABSOLUTE)
+    endif()
+    find_package(GameNetworkingSockets CONFIG REQUIRED HINTS "${_xrr_gns_hint}")
+
+    set(XRAY_STEAMWORKS_SDK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../sdk" CACHE PATH
+        "Path to unpacked Steamworks SDK (headers only; loaded dynamically at runtime)")
+    add_library(xrr_steam_transport STATIC src/xrGame/xrRazom/net/xrr_steam_transport.cpp)
+    target_compile_features(xrr_steam_transport PRIVATE cxx_std_23)
+    target_include_directories(xrr_steam_transport PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/xrGame/xrRazom")
+    if(EXISTS "${XRAY_STEAMWORKS_SDK_DIR}/public/steam/steam_api_flat.h")
+        target_include_directories(xrr_steam_transport PRIVATE "${XRAY_STEAMWORKS_SDK_DIR}/public")
+        target_compile_definitions(xrr_steam_transport PRIVATE XRAY_HAS_STEAMWORKS_HEADERS=1)
+        message(STATUS "xrRazom Steamworks dynamic transport enabled (headers: ${XRAY_STEAMWORKS_SDK_DIR}/public)")
+    else()
+        message(STATUS "xrRazom Steamworks SDK headers not found at ${XRAY_STEAMWORKS_SDK_DIR}; building stub transport")
+    endif()
+    if(UNIX)
+        target_link_libraries(xrr_steam_transport PRIVATE ${CMAKE_DL_LIBS})
+    endif()
+
+    add_library(xrr_lan_session STATIC
+        src/xrGame/xrRazom/net/xrr_lan_session.cpp
+        src/xrGame/xrRazom/net/xrr_gns_transport.cpp
+    )
     if(TARGET GameNetworkingSockets::GameNetworkingSockets_s)
         set(_xrr_gns_target GameNetworkingSockets::GameNetworkingSockets_s)
     else()
         set(_xrr_gns_target GameNetworkingSockets::GameNetworkingSockets)
     endif()
-    target_link_libraries(xrr_lan_session PUBLIC xrr_protocol ${_xrr_gns_target})
+    target_link_libraries(xrr_lan_session PUBLIC xrr_protocol PRIVATE ${_xrr_gns_target} xrr_steam_transport)
 endif()
 
 if(XRAY_BUILD_XRRAZOM_TRANSPORT_TESTS)
@@ -250,6 +322,8 @@ if(XRAY_BUILD_XRRAZOM_TRANSPORT_TESTS)
     target_link_libraries(xrr_gns_transport_smoke PRIVATE xrr_protocol ${_xrr_gns_target})
     add_executable(xrr_lan_session_smoke tests/xrr_lan_session_smoke.cpp)
     target_link_libraries(xrr_lan_session_smoke PRIVATE xrr_lan_session)
+    add_executable(xrr_transport_contract tests/xrr_transport_contract.cpp)
+    target_link_libraries(xrr_transport_contract PRIVATE xrr_lan_session)
     if(XRAY_ENABLE_TESTS)
         find_package(Python3 REQUIRED COMPONENTS Interpreter)
         add_test(NAME xrr_gns_transport_smoke
@@ -259,7 +333,9 @@ if(XRAY_BUILD_XRRAZOM_TRANSPORT_TESTS)
         add_test(NAME xrr_lan_session_smoke
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/xrr_gns_transport_smoke.py"
                 "$<TARGET_FILE:xrr_lan_session_smoke>" --session ${CMAKE_CROSSCOMPILING_EMULATOR})
-        set_tests_properties(xrr_lan_session_smoke PROPERTIES TIMEOUT 60)
+        set_tests_properties(xrr_lan_session_smoke PROPERTIES TIMEOUT 90)
+        add_test(NAME xrr_transport_contract COMMAND xrr_transport_contract)
+        set_tests_properties(xrr_transport_contract PROPERTIES TIMEOUT 30)
     endif()
 endif()
 
@@ -279,7 +355,7 @@ if(XRAY_ENABLE_TESTS)
     target_compile_features(h4_luajit_gc64_save_migration_contract PRIVATE cxx_std_23)
     target_link_libraries(h4_luajit_gc64_save_migration_contract PRIVATE luajit_marshal_migrator)
     target_compile_definitions(h4_luajit_gc64_save_migration_contract PRIVATE
-        XRAY_ANOMALY_DATA_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/../Anomaly"
+        XRAY_ANOMALY_DATA_ROOT="${_test_anomaly_dir}"
     )
     add_test(NAME h4_luajit_gc64_save_migration_contract COMMAND h4_luajit_gc64_save_migration_contract)
     set_tests_properties(h4_luajit_gc64_save_migration_contract PROPERTIES TIMEOUT 60)
@@ -446,6 +522,7 @@ set(_XRENGINE_RUNTIME_DLLS
     "${MONOLITH_SDK_ROOT}/binaries/discord_game_sdk.dll"
 )
 foreach(_dll_name
+    libiconv-2.dll
     libicuuc78.dll
     libicudt78.dll
     icuuc78.dll
@@ -481,6 +558,29 @@ if(XRAY_USE_SDL3)
             break()
         endif()
     endforeach()
+endif()
+
+add_custom_target(stage_windows_runtime
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${_XRENGINE_RUNTIME_DLLS} "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}"
+    COMMENT "Staging Windows runtime DLLs"
+    VERBATIM
+)
+
+if(NOT CMAKE_CROSSCOMPILING)
+    # Reuse the engine's decoder in the host-side Python staging tool only.
+    add_library(xray_stage_lzo SHARED tools/xray_stage_lzo.def)
+    set_target_properties(xray_stage_lzo PROPERTIES LINKER_LANGUAGE CXX PREFIX ""
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tools")
+    target_link_libraries(xray_stage_lzo PRIVATE xrCore)
+    if(XRAY_ENABLE_TESTS AND Python3_Interpreter_FOUND)
+        add_dependencies(h1_sdl3_window_input_contract stage_windows_runtime xray_stage_lzo)
+        add_test(NAME windows_staging_contract
+            COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/windows_staging_contract.py"
+                "$<TARGET_FILE:h1_sdl3_window_input_contract>")
+        set_tests_properties(windows_staging_contract PROPERTIES TIMEOUT 30)
+    endif()
 endif()
 
 function(monolith_add_windows_engine_executable)
@@ -551,12 +651,10 @@ function(monolith_add_windows_engine_executable)
         crypt32
         avrt
     )
-    add_custom_command(TARGET ${ARG_TARGET} POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            ${_XRENGINE_RUNTIME_DLLS}
-            "$<TARGET_FILE_DIR:${ARG_TARGET}>"
-        COMMENT "Staging runtime DLLs alongside $<TARGET_FILE_NAME:${ARG_TARGET}>"
-    )
+    add_dependencies(${ARG_TARGET} stage_windows_runtime)
+    if(TARGET xray_stage_lzo)
+        add_dependencies(${ARG_TARGET} xray_stage_lzo)
+    endif()
 endfunction()
 
 # Layer 2E: Main Engine Executable

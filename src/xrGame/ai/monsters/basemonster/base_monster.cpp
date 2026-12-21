@@ -2,6 +2,9 @@
 #include "base_monster.h"
 #include "../../../../xrPhysics/PhysicsShell.h"
 #include "../../../Hit.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "../../../xrRazom/bridge/xrr_bridge_creatures.h"
+#endif
 #include "../../../PHDestroyable.h"
 #include "../../../CharacterPhysicsSupport.h"
 #include "../../../game_level_cross_table.h"
@@ -328,6 +331,13 @@ void CBaseMonster::update_enemy_accessible_and_at_home_info()
 
 void CBaseMonster::UpdateCL()
 {
+	if (passive_creature_mirror())
+	{
+		inherited::UpdateCL();
+		if (!g_Alive() && m_pPhysics_support)
+			m_pPhysics_support->in_UpdateCL();
+		return;
+	}
 #ifdef DEBUG
 	if ( Level().CurrentEntity() == this )
 	{
@@ -405,6 +415,11 @@ void CBaseMonster::shedule_Update(u32 dt)
 
 void CBaseMonster::Die(CObject* who)
 {
+	if (passive_creature_mirror())
+	{
+		inherited::Die(who);
+		return;
+	}
 	if (StateMan) StateMan->critical_finalize();
 
 	m_psy_aura.on_monster_death();
@@ -438,6 +453,14 @@ void CBaseMonster::Die(CObject* who)
 
 void CBaseMonster::Hit(SHit* pHDS)
 {
+	if (passive_creature_mirror())
+	{
+#ifdef XRAY_ENABLE_XRRAZOM
+		if (pHDS && g_Alive())
+			xrr::on_peer_creature_hit(ID(), *pHDS);
+#endif
+		return;
+	}
 	if (ignore_collision_hit && (pHDS->hit_type == ALife::eHitTypeStrike))
 		return;
 

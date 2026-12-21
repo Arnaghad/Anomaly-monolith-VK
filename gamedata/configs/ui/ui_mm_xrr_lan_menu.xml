@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<w>
+    <panel x="202" y="164" width="620" height="440" stretch="1">
+        <texture>ui_inGame2_message_box</texture>
+
+        <title x="30" y="24" width="560" height="30">
+            <text r="245" g="220" b="160" font="graffiti22" align="c" vert_align="c">ui_xrr_lan_title</text>
+        </title>
+
+        <status x="36" y="56" width="548" height="22">
+            <text r="220" g="220" b="220" font="letterica18" align="c" vert_align="c">ui_xrr_lan_status_idle</text>
+        </status>
+
+        <transport_status x="36" y="78" width="548" height="20">
+            <text r="170" g="215" b="170" font="letterica16" align="c" vert_align="c"/>
+        </transport_status>
+
+        <error_text x="36" y="98" width="548" height="36">
+            <text r="255" g="120" b="110" font="letterica16" align="c" vert_align="c" complex_mode="1"/>
+        </error_text>
+
+        <nick_label x="38" y="142" width="190" height="26">
+            <text r="215" g="215" b="215" font="letterica16" align="l" vert_align="c">ui_xrr_lan_nick_label</text>
+        </nick_label>
+        <edit_nick x="230" y="140" width="195" height="28" max_symb_count="32">
+            <text x="6" font="letterica16" vert_align="c"/>
+            <texture>ui_inGame2_edit_box_1</texture>
+        </edit_nick>
+        <btn_nick x="435" y="138" width="148" height="32">
+            <texture>ui_button_ordinary</texture>
+            <text font="letterica16" align="c">ui_xrr_lan_btn_nick</text>
+        </btn_nick>
+
+        <port_label x="38" y="192" width="190" height="26">
+            <text r="215" g="215" b="215" font="letterica16" align="l" vert_align="c">ui_xrr_lan_port_label</text>
+        </port_label>
+        <edit_port x="230" y="190" width="195" height="28" max_symb_count="6">
+            <text x="6" font="letterica16" vert_align="c"/>
+            <texture>ui_inGame2_edit_box_1</texture>
+        </edit_port>
+        <btn_host x="435" y="188" width="148" height="32">
+            <texture>ui_button_ordinary</texture>
+            <text font="letterica16" align="c">ui_xrr_lan_btn_host</text>
+        </btn_host>
+
+        <addr_label x="38" y="242" width="190" height="26">
+            <text r="215" g="215" b="215" font="letterica16" align="l" vert_align="c">ui_xrr_lan_addr_label</text>
+        </addr_label>
+        <edit_addr x="230" y="240" width="195" height="28" max_symb_count="32">
+            <text x="6" font="letterica16" vert_align="c"/>
+            <texture>ui_inGame2_edit_box_1</texture>
+        </edit_addr>
+        <btn_join x="435" y="238" width="148" height="32">
+            <texture>ui_button_ordinary</texture>
+            <text font="letterica16" align="c">ui_xrr_lan_btn_join</text>
+        </btn_join>
+
+        <hint x="36" y="294" width="548" height="32">
+            <text r="180" g="180" b="170" font="letterica16" align="c" vert_align="c" complex_mode="1">ui_xrr_lan_hint</text>
+        </hint>
+
+        <btn_leave x="116" y="362" width="180" height="34">
+            <texture>ui_button_ordinary</texture>
+            <text font="letterica18" align="c">ui_xrr_lan_btn_leave</text>
+        </btn_leave>
+        <btn_back x="324" y="362" width="180" height="34">
+            <texture>ui_button_ordinary</texture>
+            <text font="letterica18" align="c">ui_xrr_lan_btn_back</text>
+        </btn_back>
+    </panel>
+</w>

@@ -1,0 +1,388 @@
+-- World interactables (doors/buttons logic sections) and shared tasks sync for xrRazom.
+-- Wrappers are gated dynamically on xrrazom_lan.is_host() / is_guest() for zero singleplayer overhead.
+
+local applying_remote_logic = false
+local applying_remote_task = false
+local last_task_sig = {}
+local pending_logic_sections = {}
+local pending_task_updates = {}
+local pending_forced_tasks = {}
+
+local function clamp_u16_id(val)
+    local n = tonumber(val)
+    if not n or n < 0 or n >= 65535 then
+        return 65535
+    end
+    if n >= 65532 then
+        return 65535
+    end
+    return math.floor(n)
+end
+
+local function make_task_entry(task_id, tsk)
+    return {
+        task_id = tostring(task_id),
+        stage = math.max(0, math.min(65535, math.floor(tonumber(tsk.stage) or 0))),
+        target_id = clamp_u16_id(tsk.current_target),
+        giver_id = clamp_u16_id(tsk.task_giver_id),
+        title = tostring(tsk.current_title or ""),
+        descr = tostring(tsk.current_descr or ""),
+    }
+end
+
+local function task_sig(entry)
+    return string.format("%d|%d|%d|%s|%s", entry.stage, entry.target_id, entry.giver_id, entry.title, entry.descr)
+end
+
+local function emit_task_update(task_id, tsk, force)
+    if not (xrrazom_lan and xrrazom_lan.notify_task_update) then
+        return
+    end
+    local entry = make_task_entry(task_id, tsk)
+    local sig = task_sig(entry)
+    if not force and last_task_sig[task_id] == sig then
+        return
+    end
+    last_task_sig[task_id] = sig
+    xrrazom_lan.notify_task_update(entry.task_id, entry.stage, entry.target_id, entry.giver_id, entry.title, entry.descr)
+end
+
+function capture_logic_sections()
+    local out = {}
+    if not (db and db.storage and level and level.object_by_id) then
+        return out
+    end
+    for id, st in pairs(db.storage) do
+        if type(id) == "number" and id > 0 and id < 65532 and st and
+           (st.active_scheme == "ph_door" or st.active_scheme == "ph_button") and
+           type(st.active_section) == "string" and #st.active_section > 0 and
+           level.object_by_id(id) then
+            out[#out + 1] = { id = id, section = st.active_section }
+        end
+    end
+    return out
+end
+
+function apply_logic_section(id, section)
+    if not (type(id) == "number" and type(section) == "string" and #section > 0) then
+        return
+    end
+    local obj = level and level.object_by_id and level.object_by_id(id)
+    local st = db and db.storage and db.storage[id]
+    if not (obj and st and st.ini and xr_logic and xr_logic.switch_to_section) then
+        pending_logic_sections[id] = section
+        return
+    end
+    pending_logic_sections[id] = nil
+    if st.active_section == section then
+        return
+    end
+    local prev = applying_remote_logic
+    applying_remote_logic = true
+    local ok, err = pcall(xr_logic.switch_to_section, obj, st.ini, section)
+    applying_remote_logic = prev
+    if not ok then
+        log(string.format("![xrRazom] apply_logic_section(%s, %s) error: %s", tostring(id), tostring(section), tostring(err)))
+    end
+end
+
+function capture_active_tasks()
+    local out = {}
+    if not (task_manager and task_manager.get_task_manager) then
+        return out
+    end
+    local tm = task_manager.get_task_manager()
+    if not (tm and tm.task_info) then
+        return out
+    end
+    for task_id, tsk in pairs(tm.task_info) do
+        if tsk and (tsk.status == "selected" or (db.actor and db.actor:get_task(task_id, true) ~= nil)) then
+            local entry = make_task_entry(task_id, tsk)
+            last_task_sig[task_id] = task_sig(entry)
+            out[#out + 1] = entry
+        end
+    end
+    return out
+end
+
+function apply_task_update(task_id, stage, target_id, giver_id, title, descr)
+    if not (xrrazom_lan and xrrazom_lan.is_guest()) then
+        return
+    end
+    if not (db and db.actor and db.actor.afterFirstUpdate) then
+        pending_task_updates[#pending_task_updates + 1] = { task_id, stage, target_id, giver_id, title, descr }
+        return
+    end
+    if not (task_manager and task_manager.get_task_manager and task_objects and task_objects.CGeneralTask) then
+        return
+    end
+    local task_ini = task_manager.task_ini or ini_file("misc\\task\\task_manager.ltx")
+    if not (task_ini and task_ini:section_exist(task_id)) then
+        return
+    end
+
+    local tm = task_manager.get_task_manager()
+    local valid_target = nil
+    if target_id and target_id ~= 65535 and (target_id == 0 or (alife and alife():object(target_id, true) ~= nil)) then
+        valid_target = target_id
+    end
+    local valid_giver = (giver_id and giver_id ~= 65535) and giver_id or nil
+
+    local prev = applying_remote_task
+    applying_remote_task = true
+    local ok, err = pcall(function()
+        local tsk = tm.task_info[task_id]
+        local engine_task = db.actor:get_task(task_id, true)
+        if not tsk or engine_task == nil then
+            tsk = task_objects.CGeneralTask(task_id)
+            tsk.current_target = valid_target
+            if title and title ~= "" then
+                tsk.current_title = title
+            end
+            if descr and descr ~= "" then
+                tsk.current_descr = descr
+            end
+            tsk.task_giver_id = valid_giver
+            tsk:give_task()
+            tm.task_info[task_id] = tsk
+            engine_task = tsk.t or db.actor:get_task(task_id, true)
+        end
+
+        tsk.stage = stage or 0
+        tsk.task_giver_id = valid_giver
+        tsk.t = engine_task
+        if engine_task then
+            if title and title ~= "" and tsk.current_title ~= title then
+                tsk.current_title = title
+                engine_task:set_title(game.translate_string(title))
+            end
+            if descr and descr ~= "" and tsk.current_descr ~= descr then
+                tsk.current_descr = descr
+                engine_task:set_description(game.translate_string(descr))
+            end
+            if tsk.current_target ~= valid_target then
+                if valid_target == nil then
+                    engine_task:remove_map_locations(false)
+                elseif tsk.spot then
+                    engine_task:change_map_location(tsk.spot, valid_target)
+                end
+                tsk.current_target = valid_target
+            end
+        end
+    end)
+    applying_remote_task = prev
+    if not ok then
+        log(string.format("![xrRazom] apply_task_update(%s) error: %s", tostring(task_id), tostring(err)))
+    end
+end
+
+function apply_forced_task(task_id, status_str, is_host)
+    if not is_host and not (db and db.actor and db.actor.afterFirstUpdate) then
+        pending_forced_tasks[#pending_forced_tasks + 1] = { task_id, status_str, is_host }
+        return
+    end
+    if not (task_manager and task_manager.get_task_manager) then
+        return
+    end
+    local tm = task_manager.get_task_manager()
+    if not (tm and tm.task_info and tm.task_info[task_id]) then
+        return
+    end
+    local prev = applying_remote_task
+    applying_remote_task = true
+    local ok, err = pcall(function()
+        if status_str == "completed" then
+            tm:set_task_completed(task_id)
+        elseif status_str == "failed" then
+            tm:set_task_failed(task_id)
+        elseif status_str == "cancelled" then
+            tm:set_task_cancelled(task_id)
+        end
+    end)
+    applying_remote_task = prev
+    if not ok then
+        log(string.format("![xrRazom] apply_forced_task(%s, %s) error: %s", tostring(task_id), tostring(status_str), tostring(err)))
+    end
+end
+
+local function is_coop()
+    return xrrazom_lan and (xrrazom_lan.is_host() or xrrazom_lan.is_guest())
+end
+
+local function flush_pending()
+    if not is_coop() then
+        pending_logic_sections = {}
+        pending_task_updates = {}
+        pending_forced_tasks = {}
+        last_task_sig = {}
+        return
+    end
+    if not (db and db.actor and db.actor.afterFirstUpdate) then
+        return
+    end
+    if #pending_task_updates > 0 then
+        local batch = pending_task_updates
+        pending_task_updates = {}
+        for i = 1, #batch do
+            local e = batch[i]
+            apply_task_update(e[1], e[2], e[3], e[4], e[5], e[6])
+        end
+    end
+    if #pending_forced_tasks > 0 then
+        local batch = pending_forced_tasks
+        pending_forced_tasks = {}
+        for i = 1, #batch do
+            local e = batch[i]
+            apply_forced_task(e[1], e[2], e[3])
+        end
+    end
+    for id, sec in pairs(pending_logic_sections) do
+        local obj = level and level.object_by_id and level.object_by_id(id)
+        local st = db.storage and db.storage[id]
+        if obj and st and st.ini then
+            pending_logic_sections[id] = nil
+            apply_logic_section(id, sec)
+        end
+    end
+end
+
+function on_game_start()
+    if RegisterScriptCallback then
+        RegisterScriptCallback("actor_on_update", flush_pending)
+    end
+    if xr_logic and type(xr_logic.switch_to_section) == "function" then
+        local orig_switch = xr_logic.switch_to_section
+        xr_logic.switch_to_section = function(npc, ini, section)
+            local ok = orig_switch(npc, ini, section)
+            if ok and not applying_remote_logic and is_coop() and npc and type(section) == "string" and #section > 0 then
+                local id = npc:id()
+                local st = db and db.storage and db.storage[id]
+                if id and id > 0 and id < 65532 and st and
+                   (st.active_scheme == "ph_door" or st.active_scheme == "ph_button") and
+                   xrrazom_lan.notify_logic_section then
+                    xrrazom_lan.notify_logic_section(id, section)
+                end
+            end
+            return ok
+        end
+    end
+
+    if task_objects and task_objects.CGeneralTask then
+        local cls = task_objects.CGeneralTask
+
+        if type(cls.give_task) == "function" then
+            local orig_give_task = cls.give_task
+            cls.give_task = function(self, ...)
+                if xrrazom_lan and xrrazom_lan.is_guest() then
+                    local saved_init = self.on_init
+                    self.on_init = nil
+                    local ok, err = pcall(orig_give_task, self, ...)
+                    self.on_init = saved_init
+                    if not ok then
+                        error(err)
+                    end
+                    return
+                end
+                return orig_give_task(self, ...)
+            end
+        end
+
+        if type(cls.check_task) == "function" then
+            local orig_check_task = cls.check_task
+            cls.check_task = function(self, ...)
+                if xrrazom_lan and xrrazom_lan.is_guest() then
+                    return
+                end
+                local res = orig_check_task(self, ...)
+                if xrrazom_lan and xrrazom_lan.is_host() and self.status == "selected" and self.id then
+                    emit_task_update(self.id, self, false)
+                end
+                return res
+            end
+        end
+
+        if type(cls.give_reward) == "function" then
+            local orig_give_reward = cls.give_reward
+            cls.give_reward = function(self, ...)
+                if xrrazom_lan and xrrazom_lan.is_guest() then
+                    return
+                end
+                return orig_give_reward(self, ...)
+            end
+        end
+
+        if type(cls.deactivate_task) == "function" then
+            local orig_deactivate = cls.deactivate_task
+            cls.deactivate_task = function(self, ...)
+                if xrrazom_lan and xrrazom_lan.is_guest() then
+                    local saved_fail = self.on_fail
+                    local saved_rev = self.on_reversed
+                    self.on_fail = nil
+                    self.on_reversed = nil
+                    local ok, err = pcall(orig_deactivate, self, ...)
+                    self.on_fail = saved_fail
+                    self.on_reversed = saved_rev
+                    if not ok then
+                        error(err)
+                    end
+                    return
+                end
+                return orig_deactivate(self, ...)
+            end
+        end
+    end
+
+    if task_manager and task_manager.CRandomTask and type(task_manager.CRandomTask.give_task) == "function" then
+        local orig_tm_give = task_manager.CRandomTask.give_task
+        task_manager.CRandomTask.give_task = function(self, task_id, task_giver_id)
+            if xrrazom_lan and xrrazom_lan.is_guest() and not applying_remote_task then
+                return
+            end
+            local res = orig_tm_give(self, task_id, task_giver_id)
+            if xrrazom_lan and xrrazom_lan.is_host() and self.task_info and self.task_info[task_id] then
+                emit_task_update(task_id, self.task_info[task_id], true)
+            end
+            return res
+        end
+    end
+
+    if task_manager and type(task_manager.task_callback) == "function" then
+        local orig_task_cb = task_manager.task_callback
+        task_manager.task_callback = function(tsk, state)
+            local id = tsk and tsk:get_id()
+            local tm = task_manager.get_task_manager and task_manager.get_task_manager()
+            local rtask = id and tm and tm.task_info and tm.task_info[id]
+            local cancelled = rtask and rtask.cancelled_by_actor
+
+            if xrrazom_lan and xrrazom_lan.is_guest() and rtask then
+                local saved_c = rtask.on_complete
+                local saved_f = rtask.on_fail
+                local saved_x = rtask.on_cancel
+                rtask.on_complete = nil
+                rtask.on_fail = nil
+                rtask.on_cancel = nil
+                local ok, err = pcall(orig_task_cb, tsk, state)
+                rtask.on_complete = saved_c
+                rtask.on_fail = saved_f
+                rtask.on_cancel = saved_x
+                if not ok then
+                    error(err)
+                end
+                last_task_sig[id] = nil
+                return
+            end
+
+            local res = orig_task_cb(tsk, state)
+            if xrrazom_lan and xrrazom_lan.is_host() and id and not applying_remote_task and xrrazom_lan.notify_forced_task then
+                if state == task.completed then
+                    last_task_sig[id] = nil
+                    xrrazom_lan.notify_forced_task(id, "completed")
+                elseif state == task.fail then
+                    last_task_sig[id] = nil
+                    xrrazom_lan.notify_forced_task(id, cancelled and "cancelled" or "failed")
+                end
+            end
+            return res
+        end
+    end
+end

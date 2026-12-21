@@ -13,6 +13,16 @@ struct WorldRowsSnapshot
     std::uint32_t crc;
 };
 
+struct RootSaveRow
+{
+    std::span<const std::uint8_t> spawn;
+    std::span<const std::uint8_t> update;
+};
+
+std::expected<RootSaveRow, const char*> verify_root_save_row(std::span<const std::uint8_t> row, std::uint16_t id);
+std::expected<RootSaveRow, const char*> verify_item_save_row(
+    std::span<const std::uint8_t> row, std::uint16_t id, std::uint16_t expected_parent);
+
 std::expected<PackedWorldRows, const char*> pack_world_rows(std::span<const std::uint8_t> raw);
 std::expected<WorldRowsSnapshot, const char*> unpack_world_rows(const PackedWorldRows& cut);
 

@@ -2,6 +2,7 @@
 #pragma hdrstop
 
 #include "xrXMLParser.h"
+#include "../xrCore/pal/cp1251.h"
 
 extern void XMLLuaCallback(CXml &m_xml, LPCSTR xml_string);
 
@@ -21,7 +22,9 @@ void CXml::ClearInternal()
 	m_Doc.Clear();
 }
 
-void ParseFile(LPCSTR path, CMemoryWriter& W, IReader* F, CXml* xml)
+void ParseFile(LPCSTR path, CMemoryWriter& W, IReader* F, CXml* xml);
+
+static void ParseFileStream(LPCSTR path, CMemoryWriter& W, IReader* F, CXml* xml)
 {
 	string4096 str;
 
@@ -108,6 +111,23 @@ void ParseFile(LPCSTR path, CMemoryWriter& W, IReader* F, CXml* xml)
 	}
 }
 
+void ParseFile(LPCSTR path, CMemoryWriter& W, IReader* F, CXml* xml)
+{
+	if (F && F->elapsed() > 0)
+	{
+		const std::string_view raw(static_cast<const char*>(F->pointer()), static_cast<std::size_t>(F->elapsed()));
+		std::string converted;
+		if (xray::pal::normalize_xml_utf8_to_cp1251(raw, converted))
+		{
+			IReader mem_reader(converted.data(), static_cast<int>(converted.size()));
+			ParseFileStream(path, W, &mem_reader, xml);
+			F->seek(F->length());
+			return;
+		}
+	}
+	ParseFileStream(path, W, F, xml);
+}
+
 void CXml::Load(LPCSTR path_alias, LPCSTR path, LPCSTR _xml_filename)
 {
 	shared_str fn = correct_file_name(path, _xml_filename);
@@ -146,7 +166,11 @@ void CXml::Load(LPCSTR path, LPCSTR xml_filename)
 void CXml::LoadFromString(LPCSTR xml_string)
 {
 	ClearInternal();
-	m_Doc.Parse(&m_Doc, xml_string);
+	std::string converted;
+	LPCSTR to_parse = xml_string;
+	if (xml_string && xml_string[0] && xray::pal::normalize_xml_utf8_to_cp1251(xml_string, converted))
+		to_parse = converted.c_str();
+	m_Doc.Parse(&m_Doc, to_parse);
 	if (m_Doc.Error())
 	{
 		string1024 str;

@@ -412,6 +412,8 @@ void CBurer::UpdateGraviObject()
 void CBurer::UpdateCL()
 {
 	inherited::UpdateCL();
+	if (passive_creature_mirror())
+		return;
 
 	UpdateGraviObject();
 	//if (m_fast_gravi->check_start_conditions()) 
@@ -456,6 +458,11 @@ void CBurer::StopTeleObjectParticle(CGameObject* pO)
 
 void CBurer::Hit(SHit* pHDS)
 {
+	if (passive_creature_mirror())
+	{
+		inherited::Hit(pHDS);
+		return;
+	}
 	if (m_shield_active &&
 		pHDS->hit_type == ALife::eHitTypeFireWound &&
 		Device.dwFrame != last_hit_frame)
@@ -481,6 +488,11 @@ void CBurer::Hit(SHit* pHDS)
 
 void CBurer::Die(CObject* who)
 {
+	if (passive_creature_mirror())
+	{
+		inherited::Die(who);
+		return;
+	}
 	inherited::Die(who);
 
 	if (com_man().ta_is_active())

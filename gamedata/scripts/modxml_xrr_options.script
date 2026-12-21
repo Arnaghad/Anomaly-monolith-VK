@@ -1,0 +1,44 @@
+if not xrrazom_lan then
+    return
+end
+
+local function make_xrr_group()
+    return {
+        id = "xrrazom",
+        gr = {
+            {
+                id = "xrr_general",
+                sh = true,
+                gr = {
+                    { id = "slide_xrr_coop", type = "slide", link = "ui_options_slider_other", text = "ui_mm_title_xrr_coop", size = { 512, 50 } },
+                    { id = "xrr_online", type = "check", val = 1, def = true, cmd = "xrr_online" },
+                    { id = "xrr_steam", type = "check", val = 1, def = false, cmd = "xrr_steam" },
+                    { id = "xrr_host_steam", type = "check", val = 1, def = true, cmd = "xrr_host_steam" },
+                    { id = "xrr_max_players", type = "track", val = 2, min = 2, max = 8, step = 1, def = 4, cmd = "xrr_max_players" },
+                    { id = "xrr_lan_port", type = "track", val = 2, min = 1024, max = 65535, step = 1, def = 27015, cmd = "xrr_lan_port" },
+                    { id = "divider_xrr_hud", type = "line" },
+                    { id = "xrr_show_names", type = "check", val = 1, def = true, cmd = "xrr_show_names" },
+                    { id = "xrr_show_party_hud", type = "check", val = 1, def = true, cmd = "xrr_show_party_hud" },
+                },
+            },
+        },
+    }
+end
+
+function on_xml_read()
+    if ui_options._xrr_options_hooked then
+        return
+    end
+    ui_options._xrr_options_hooked = true
+    -- Register before the base menu indexes controls. Only the leaf page has sh=true.
+    local orig_init_opt_coder = ui_options.init_opt_coder
+    ui_options.init_opt_coder = function()
+        for _, entry in ipairs(ui_options.options) do
+            if entry.id == "xrrazom" then
+                return orig_init_opt_coder()
+            end
+        end
+        table.insert(ui_options.options, make_xrr_group())
+        return orig_init_opt_coder()
+    end
+end

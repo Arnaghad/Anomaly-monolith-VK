@@ -512,9 +512,9 @@ bool CLevel::PostponedSpawn(u16 id)
 {
     xrSRWLockGuard guard(prefetch_lock, true);
     const auto has_id = [id](const prefetch_event& event) { return event.id == id; };
-    return std::ranges::any_of(prefetch_events, has_id) ||
-        std::ranges::any_of(ready_spawn_events, has_id) ||
-        std::ranges::find(prefetch_in_flight, id) != prefetch_in_flight.end();
+    return std::any_of(prefetch_events.begin(), prefetch_events.end(), has_id) ||
+        std::any_of(ready_spawn_events.begin(), ready_spawn_events.end(), has_id) ||
+        std::find(prefetch_in_flight.begin(), prefetch_in_flight.end(), id) != prefetch_in_flight.end();
 }
 
 void CLevel::ProcessPrefetchEvents()
@@ -568,7 +568,7 @@ void CLevel::ProcessSpawnEvents()
         xrSRWLockGuard guard(prefetch_lock);
         batch.swap(ready_spawn_events);
     }
-    std::ranges::stable_partition(batch, [](const prefetch_event& event) { return event.parent_id == 0xffff; });
+    std::stable_partition(batch.begin(), batch.end(), [](const prefetch_event& event) { return event.parent_id == 0xffff; });
 
     for (auto it = batch.begin(); it != batch.end(); ++it)
     {

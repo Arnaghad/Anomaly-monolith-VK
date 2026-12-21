@@ -260,8 +260,8 @@ int main()
 
     // 4. Real Anomaly 1.5.3 assets (if available locally)
     for (char const* real_path : {
-        "/home/hturuta/Stalker/Anomaly/gamedata/textures/ui/cursor_cross.dds",
-        "/home/hturuta/Stalker/Anomaly/gamedata/levels/l05_bar/lmap#10_2.dds"
+        XRAY_ANOMALY_DATA_ROOT "/gamedata/textures/ui/cursor_cross.dds",
+        XRAY_ANOMALY_DATA_ROOT "/gamedata/levels/l05_bar/lmap#10_2.dds"
     })
     {
         std::filesystem::path p(real_path);

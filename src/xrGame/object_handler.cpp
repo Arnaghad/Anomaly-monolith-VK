@@ -84,6 +84,8 @@ void CObjectHandler::OnItemTake(CInventoryItem* inventory_item)
 	inherited::OnItemTake(inventory_item);
 
 	m_inventory_actual = false;
+	if (planner().object().passive_creature_mirror())
+		return;
 
 	planner().add_item(inventory_item);
 
@@ -111,6 +113,8 @@ void CObjectHandler::OnItemDrop(CInventoryItem* inventory_item, bool just_before
 	inherited::OnItemDrop(inventory_item, just_before_destroy);
 
 	m_inventory_actual = false;
+	if (planner().object().passive_creature_mirror())
+		return;
 
 	if (g_ai_unlimited_ammo && m_infinite_ammo && planner().object().g_Alive() && !inventory_item->useful_for_NPC())
 	{

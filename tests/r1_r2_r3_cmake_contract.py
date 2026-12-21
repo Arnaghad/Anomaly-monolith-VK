@@ -134,7 +134,8 @@ def check_staging_contract() -> None:
         script.parent.mkdir()
         script.write_bytes(b'local section = "roubles"\nreturn amount .. " RU"')
 
-        # Positive staging test
+        # Mix forward slashes with the native target path as MSYS2 does when
+        # resolving the default build directory for a Windows --target.
         subprocess.run(
             [
                 "bash", str(stage_script),
@@ -144,7 +145,7 @@ def check_staging_contract() -> None:
                 "--source-anomaly", str(src_anom),
                 "--no-saves",
                 "--legacy-source", "monolith",
-                "--win-bin-dir", str(win_v3),
+                "--win-bin-dir", win_v3.as_posix(),
                 "--legacy-baseline-bin-dir", str(win_base),
             ],
             check=True,
@@ -159,7 +160,15 @@ def check_staging_contract() -> None:
         assert not (target / "bin" / "tbb.dll").exists()
         assert (target / "bin" / "staging_manifest.txt").exists()
         assert (target / "bin" / "AnomalyVK.exe").read_bytes() == b"V3_R45"
+        for dll in dlls:
+            assert (target / "bin" / dll).read_bytes() == (win_v3 / dll).read_bytes()
 
+        # Exercise the native MSYS2 import names on the sync-only pass.
+        native_dlls = ["libicuuc78.dll", "libicudt78.dll", "libjpeg-8.dll", "libiconv-2.dll"]
+        for dll in ["icuuc78.dll", "icudata78.dll", "libjpeg-62.dll"]:
+            (win_v3 / dll).unlink()
+        for dll in native_dlls:
+            (win_v3 / dll).write_bytes(b"MSYS2_" + dll.encode())
         standalone_r5 = root / "standalone_r5.exe"
         standalone_r5.write_bytes(b"V3_R5")
         subprocess.run(
@@ -179,6 +188,8 @@ def check_staging_contract() -> None:
             stderr=subprocess.PIPE,
         )
         assert (target / "bin" / "AnomalyVK.exe").read_bytes() == b"V3_R5"
+        for dll in native_dlls:
+            assert (target / "bin" / dll).read_bytes() == (win_v3 / dll).read_bytes()
         assert (target / "bin" / "AnomalyDX11AVX.exe").read_bytes() == b"V3_R45"
         manifest = (target / "bin" / "staging_manifest.txt").read_text()
         assert any(line.startswith("AnomalyVK.exe ") and line.endswith(f"src={standalone_r5}")

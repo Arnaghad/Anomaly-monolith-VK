@@ -47,3 +47,7 @@ compressor/mod/
 *~
 
 __pycache__/
+
+# local DXC binaries staged separately in release archives
+sdk/binaries/dxcompiler.dll
+sdk/binaries/libdxcompiler.so

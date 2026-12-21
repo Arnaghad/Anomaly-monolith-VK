@@ -27,6 +27,7 @@ import struct
 import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
+from functools import lru_cache
 from pathlib import Path
 
 
@@ -223,6 +224,18 @@ def parse_xdb(path: Path) -> dict[str, tuple[int, int, int]]:
     return entries
 
 
+@lru_cache(maxsize=None)
+def _stage_library(linux_name: str, windows_path: str) -> ctypes.CDLL:
+    if os.name != "nt":
+        return ctypes.CDLL(linux_name)
+    default_bin = Path(__file__).resolve().parents[1] / "build/windows-x64-xrrazom-release/bin"
+    bin_dir = Path(os.environ.get("XRAY_STAGE_BIN_DIR", default_bin))
+    library = (bin_dir / windows_path).resolve()
+    if not library.is_file():
+        raise FileNotFoundError(f"Missing {library}. Build xrEngine and set XRAY_STAGE_BIN_DIR to its bin directory.")
+    return ctypes.CDLL(str(library))
+
+
 def read_xdb_file(path: Path, entry: tuple[int, int, int], lzo) -> bytes:
     sr, sc, ptr = entry
     with path.open("rb") as f:
@@ -230,6 +243,8 @@ def read_xdb_file(path: Path, entry: tuple[int, int, int], lzo) -> bytes:
         data = f.read(sc)
     if sr == sc:
         return data
+    if lzo is None:
+        lzo = _stage_library("liblzo2.so.2", "../tools/xray_stage_lzo.dll")
     dst = ctypes.create_string_buffer(sr)
     out_len = ctypes.c_size_t(sr)
     rc = lzo.lzo1x_decompress_safe(data, sc, dst, ctypes.byref(out_len), None)
@@ -658,7 +673,7 @@ def with_xray_sound_settings(voice: bytes, original: bytes) -> bytes:
 
     addr = ctypes.addressof(ctypes.c_char.from_buffer(data))
     view = OggPage(addr + page, body - page, addr + body, size)
-    ctypes.CDLL("libogg.so.0").ogg_page_checksum_set(ctypes.byref(view))
+    _stage_library("libogg.so.0", "libogg-0.dll").ogg_page_checksum_set(ctypes.byref(view))
     return bytes(data)
 
 
@@ -805,7 +820,8 @@ def refresh_mercenary_voices(root: Path, gamma: Path, lzo) -> int:
 def refresh_game_overrides(root: Path, localization_dirs: tuple[Path, ...]) -> None:
     """Apply the same overrides on fresh installs and existing staged game directories."""
     gd = root / "gamedata"
-    lzo = ctypes.CDLL("liblzo2.so.2")
+    # Loose-only installs have no compressed entries and need no decoder.
+    lzo = None
     changed = 0
 
     def write_override(path: Path, old: bytes, new: bytes) -> None:
@@ -888,7 +904,7 @@ def refresh_game_overrides(root: Path, localization_dirs: tuple[Path, ...]) -> N
 def integrate(args: argparse.Namespace) -> None:
     from PIL import Image
 
-    lzo = ctypes.CDLL("liblzo2.so.2")
+    lzo = _stage_library("liblzo2.so.2", "../tools/xray_stage_lzo.dll")
     anomaly_dir = Path(args.anomaly_dir)
     anomaly_db = anomaly_dir / "db"
     anomaly_gd = anomaly_dir / "gamedata"

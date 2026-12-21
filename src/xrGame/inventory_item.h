@@ -328,6 +328,7 @@ public:
 #ifdef GAME_OBJECT_EXTENDED_EXPORTS
 	Upgrades_type get_upgrades() { return m_upgrades; } //Alundaio
 #endif
+	const Upgrades_type& xrr_upgrades() const { return m_upgrades; }
 
 	bool equal_upgrades(Upgrades_type const& other_upgrades) const;
 

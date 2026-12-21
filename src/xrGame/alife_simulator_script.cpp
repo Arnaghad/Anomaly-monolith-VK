@@ -23,11 +23,16 @@
 #include "game_graph.h"
 #include "level_graph.h"
 #include "game_level_cross_table.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_creatures.h"
+#include "xrRazom/bridge/xrr_bridge_fixtures.h"
+#endif
 
 #include <luabind/iterator_policy.hpp>
 #include <luabind/iterator_pair_policy.hpp>
 
 using namespace luabind;
+using SpawnOrigin = CALifeSimulatorBase::SpawnOrigin;
 
 typedef xr_vector<std::pair<shared_str, int>> STORY_PAIRS;
 typedef STORY_PAIRS SPAWN_STORY_PAIRS;
@@ -167,6 +172,10 @@ CSE_ALifeDynamicObject* CALifeSimulator__create(CALifeSimulator* self, ALife::_S
 
 	CSE_ALifeDynamicObject* spawn = smart_cast<CSE_ALifeDynamicObject*>(&vertex->data()->object());
 	THROW(spawn);
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (xrr::blocks_local_creature(*spawn))
+		return nullptr;
+#endif
 
 	CSE_ALifeDynamicObject* object;
 	self->create(object, spawn, spawn_id);
@@ -177,13 +186,13 @@ CSE_ALifeDynamicObject* CALifeSimulator__create(CALifeSimulator* self, ALife::_S
 CSE_Abstract* CALifeSimulator__spawn_item(CALifeSimulator* self, LPCSTR section, const Fvector& position, u32 level_vertex_id, GameGraph::_GRAPH_ID game_vertex_id)
 {
 	THROW(self);
-	return (self->spawn_item(section, position, level_vertex_id, game_vertex_id, ALife::_OBJECT_ID(-1)));
+	return (self->spawn_item(section, position, level_vertex_id, game_vertex_id, ALife::_OBJECT_ID(-1), true, SpawnOrigin::script));
 }
 
 CSE_Abstract* CALifeSimulator__spawn_item2(CALifeSimulator* self, LPCSTR section, const Fvector& position, u32 level_vertex_id, GameGraph::_GRAPH_ID game_vertex_id, ALife::_OBJECT_ID id_parent)
 {
 	if (id_parent == ALife::_OBJECT_ID(-1))
-		return (self->spawn_item(section, position, level_vertex_id, game_vertex_id, id_parent));
+		return (self->spawn_item(section, position, level_vertex_id, game_vertex_id, id_parent, true, SpawnOrigin::script));
 
 	CSE_ALifeDynamicObject* object = ai().alife().objects().object(id_parent, true);
 	if (!object)
@@ -193,13 +202,15 @@ CSE_Abstract* CALifeSimulator__spawn_item2(CALifeSimulator* self, LPCSTR section
 	}
 
 	if (!object->m_bOnline)
-		return (self->spawn_item(section, position, level_vertex_id, game_vertex_id, id_parent));
+		return (self->spawn_item(section, position, level_vertex_id, game_vertex_id, id_parent, true, SpawnOrigin::script));
 
 	NET_Packet packet;
 	packet.w_begin(M_SPAWN);
 	packet.w_stringZ(section);
 
-	CSE_Abstract* item = self->spawn_item(section, position, level_vertex_id, game_vertex_id, id_parent, false);
+	CSE_Abstract* item = self->spawn_item(section, position, level_vertex_id, game_vertex_id, id_parent, false, SpawnOrigin::script);
+	if (!item)
+		return nullptr;
 	item->Spawn_Write(packet,FALSE);
 	self->server().FreeID(item->ID, 0);
 	F_entity_Destroy(item);
@@ -220,7 +231,7 @@ CSE_Abstract* CALifeSimulator__spawn_item3(CALifeSimulator* self, LPCSTR section
 		return CALifeSimulator__spawn_item2(self, section, position, level_vertex_id, game_vertex_id, id_parent);
 
 	if (id_parent == ALife::_OBJECT_ID(-1))
-		return (self->spawn_item(section, position, level_vertex_id, game_vertex_id, id_parent));
+		return (self->spawn_item(section, position, level_vertex_id, game_vertex_id, id_parent, true, SpawnOrigin::script));
 
 	CSE_ALifeDynamicObject* object = ai().alife().objects().object(id_parent, true);
 	if (!object)
@@ -230,11 +241,9 @@ CSE_Abstract* CALifeSimulator__spawn_item3(CALifeSimulator* self, LPCSTR section
 	}
 
 	if (!object->m_bOnline)
-		return (self->spawn_item(section, position, level_vertex_id, game_vertex_id, id_parent));
+		return (self->spawn_item(section, position, level_vertex_id, game_vertex_id, id_parent, true, SpawnOrigin::script));
 
-	CSE_Abstract* item = self->spawn_item(section, position, level_vertex_id, game_vertex_id, id_parent, false);
-
-	return (item);
+	return (self->spawn_item(section, position, level_vertex_id, game_vertex_id, id_parent, false, SpawnOrigin::script));
 }
 
 // create(section, position, level_vertex_id, game_vertex_id) with the ids derived from level_name and position. On
@@ -273,7 +282,7 @@ CSE_Abstract* CALifeSimulator__spawn_on_level2(CALifeSimulator* self, LPCSTR sec
 		if (level_vertex_id == u32(-1))
 			level_vertex_id = graph.vertex(vertex_id)->level_vertex_id();
 	}
-	return (self->spawn_item(section, position, level_vertex_id, game_vertex_id, ALife::_OBJECT_ID(-1)));
+	return (self->spawn_item(section, position, level_vertex_id, game_vertex_id, ALife::_OBJECT_ID(-1), true, SpawnOrigin::script));
 }
 
 CSE_Abstract* CALifeSimulator__spawn_on_level(CALifeSimulator* self, LPCSTR section, LPCSTR level_name, const Fvector& position)
@@ -298,7 +307,9 @@ CSE_Abstract* CALifeSimulator__spawn_ammo(CALifeSimulator* self, LPCSTR section,
 
 	if (!object || !object->m_bOnline)
 	{
-		CSE_Abstract* item = self->spawn_item(section, position, level_vertex_id, game_vertex_id, id_parent);
+		CSE_Abstract* item = self->spawn_item(section, position, level_vertex_id, game_vertex_id, id_parent, true, SpawnOrigin::script);
+		if (!item)
+			return nullptr;
 
 		CSE_ALifeItemAmmo* ammo = smart_cast<CSE_ALifeItemAmmo*>(item);
 		THROW(ammo);
@@ -312,7 +323,9 @@ CSE_Abstract* CALifeSimulator__spawn_ammo(CALifeSimulator* self, LPCSTR section,
 	packet.w_begin(M_SPAWN);
 	packet.w_stringZ(section);
 
-	CSE_Abstract* item = self->spawn_item(section, position, level_vertex_id, game_vertex_id, id_parent, false);
+	CSE_Abstract* item = self->spawn_item(section, position, level_vertex_id, game_vertex_id, id_parent, false, SpawnOrigin::script);
+	if (!item)
+		return nullptr;
 
 	CSE_ALifeItemAmmo* ammo = smart_cast<CSE_ALifeItemAmmo*>(item);
 	THROW(ammo);
@@ -347,6 +360,10 @@ void CALifeSimulator__release(CALifeSimulator* self, CSE_Abstract* object, bool)
 
 	THROW(object);
 	if (!object) return;
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (xrr::is_fixture_mirror(*object) || (object->ID != 0 && xrr::blocks_local_creature(*object)))
+		return;
+#endif
 	CSE_ALifeObject* alife_object = smart_cast<CSE_ALifeObject*>(object);
 	THROW(alife_object);
 	if (!alife_object) return;
@@ -451,6 +468,10 @@ void IterateInfo(const CALifeSimulator* alife, const ALife::_OBJECT_ID& id, cons
 
 CSE_Abstract* reprocess_spawn(CALifeSimulator* self, CSE_Abstract* object)
 {
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (object && xrr::blocks_local_creature(*object))
+		return nullptr;
+#endif
 	NET_Packet packet;
 	packet.w_begin(M_SPAWN);
 	packet.w_stringZ(object->s_name);
@@ -475,7 +496,7 @@ CSE_Abstract* try_to_clone_object(CALifeSimulator* self, CSE_Abstract* object, L
 	CSE_ALifeItemWeaponMagazined* wpnmag = smart_cast<CSE_ALifeItemWeaponMagazined*>(object);
 	if (wpnmag)
 	{
-		CSE_Abstract* absClone = self->spawn_item(section, position, level_vertex_id, game_vertex_id, id_parent, false);
+		CSE_Abstract* absClone = self->spawn_item(section, position, level_vertex_id, game_vertex_id, id_parent, false, SpawnOrigin::script);
 		if (!absClone)
 			return (0);
 

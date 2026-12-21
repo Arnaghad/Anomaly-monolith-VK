@@ -22,6 +22,9 @@
 #include "restriction_space.h"
 #include "profiler.h"
 #include "mt_config.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_world.h"
+#endif
 
 using namespace ALife;
 #ifdef	ENGINE_LUA_ALIFE_UPDAGE_MANAGER_CALLBACKS
@@ -143,7 +146,7 @@ void CALifeUpdateManager::shedule_Update(u32 dt)
 
 void CALifeUpdateManager::set_process_time(int microseconds)
 {
-	graph().set_process_time(float(microseconds) - float(microseconds) * update_monster_factor() / 1000000.f);
+	graph().set_process_time(float(microseconds) * (1.f - update_monster_factor()) / 1000000.f);
 }
 
 void CALifeUpdateManager::objects_per_update(const u32& objects_per_update)
@@ -206,6 +209,14 @@ bool CALifeUpdateManager::change_level(NET_Packet& net_packet)
 	graph().actor()->o_torso.pitch = graph().actor()->o_Angle.x;
 	graph().actor()->o_torso.roll = 0.f;
 
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr::on_host_change_level(
+		graph().actor()->m_tGraphID,
+		graph().actor()->m_tNodeID,
+		graph().actor()->o_Position,
+		graph().actor()->o_Angle.y);
+#endif
+
 	if (graph().actor()->m_holderID != 0xffff)
 	{
 		holder = objects().object(graph().actor()->m_holderID);
@@ -261,6 +272,10 @@ void CALifeUpdateManager::new_game(LPCSTR save_name)
 	spawns().load(save_name);
 	graph().on_load();
 	server().PerformIDgen(0x0000);
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (!xrr::peer_world_build_active())
+		xrr::on_alife_new_game();
+#endif
 	time_manager().init(m_section);
 	VERIFY(can_register_objects());
 
@@ -333,6 +348,9 @@ bool CALifeUpdateManager::load_game(LPCSTR game_name, bool no_assert)
 	R_ASSERT2(temp, "Invalid server options!");
 	strconcat(sizeof(S1), S1, game_name, temp);
 	*m_server_command_line = S1;
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr::on_host_load_game();
+#endif
 	return (true);
 }
 

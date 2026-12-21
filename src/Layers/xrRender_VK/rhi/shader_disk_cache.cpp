@@ -286,10 +286,21 @@ bool try_load_spirv_disk_cache(
     if (file_path.empty())
         return false;
 
+#if defined(_WIN32)
+    // MinGW's file_size uses the CRT stat implementation, which rejects
+    // extended-length paths even when the stream can open the same file.
+    WIN32_FILE_ATTRIBUTE_DATA attrs{};
+    if (!GetFileAttributesExW(file_path.c_str(), GetFileExInfoStandard, &attrs) ||
+        (attrs.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || attrs.nFileSizeHigh ||
+        attrs.nFileSizeLow < 16 || attrs.nFileSizeLow > k_max_disk_bytes)
+        return false;
+    auto const file_size = attrs.nFileSizeLow;
+#else
     std::error_code ec;
     auto const file_size = std::filesystem::file_size(file_path, ec);
     if (ec || file_size < 16 || file_size > k_max_disk_bytes)
         return false;
+#endif
 
     std::ifstream in(file_path, std::ios::binary);
     if (!in)

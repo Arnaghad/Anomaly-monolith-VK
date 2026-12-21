@@ -447,6 +447,8 @@ void CController::control_hit()
 void CController::UpdateCL()
 {
 	inherited::UpdateCL();
+	if (passive_creature_mirror())
+		return;
 
 	if (m_sndShockEffector)
 	{
@@ -511,6 +513,11 @@ void CController::shedule_Update(u32 dt)
 
 void CController::Die(CObject* who)
 {
+	if (passive_creature_mirror())
+	{
+		inherited::Die(who);
+		return;
+	}
 	inherited::Die(who);
 	FreeFromControl();
 

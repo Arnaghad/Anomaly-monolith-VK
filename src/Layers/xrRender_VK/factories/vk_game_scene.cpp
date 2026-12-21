@@ -984,6 +984,7 @@ void vk_game_scene::unload()
         m_context.taa.invalidate();
     }
     m_shadow_casters.clear();
+    m_sun_grid = {};
     m_sun_far_valid = false;
     m_sun_far_atlas = RHI_INVALID_HANDLE;
     m_sun_far_updated_at = {};
@@ -2540,15 +2541,7 @@ u32 vk_game_scene::render_sun_shadow(scene_camera const& camera, scene_lighting&
     float const far_half = cascades.far_half_extent();
     float const far_depth = std::max(320.0f, 2.0f * (far_half + 32.0f));
 
-    float const up[3] = {
-        0.0f,
-        std::abs(sy) > 0.98f ? 0.0f : 1.0f,
-        std::abs(sy) > 0.98f ? 1.0f : 0.0f
-    };
-    float const dir[3] = {sx, sy, sz};
-    float const origin[3] = {0.0f, 0.0f, 0.0f};
-    float basis_view[16] = {};
-    vk_scene_renderer::set_look_at_lh_vk(basis_view, origin, dir, up);
+    m_sun_grid.update(sx, sy, sz, camera.position);
 
     constexpr u32 k_atlas_extent = k_scene_shadow_atlas_extent;
     constexpr float k_high_tile_res = static_cast<float>(k_atlas_extent / 2);
@@ -2561,21 +2554,7 @@ u32 vk_game_scene::render_sun_shadow(scene_camera const& camera, scene_lighting&
             camera.position[2] + fz * fwd_offset / flen
         };
         float const texel_world = (2.0f * half_extent) / tile_res;
-        float const lx = basis_view[0] * center[0] + basis_view[1] * center[1] + basis_view[2] * center[2];
-        float const ly = basis_view[4] * center[0] + basis_view[5] * center[1] + basis_view[6] * center[2];
-        float const lz = basis_view[8] * center[0] + basis_view[9] * center[1] + basis_view[10] * center[2];
-        float const snapped_x = std::floor(lx / texel_world) * texel_world;
-        float const snapped_y = std::floor(ly / texel_world) * texel_world;
-        float const snapped_z = std::floor(lz);
-        out_center[0] = basis_view[0] * snapped_x + basis_view[4] * snapped_y + basis_view[8] * snapped_z;
-        out_center[1] = basis_view[1] * snapped_x + basis_view[5] * snapped_y + basis_view[9] * snapped_z;
-        out_center[2] = basis_view[2] * snapped_x + basis_view[6] * snapped_y + basis_view[10] * snapped_z;
-        float const eye[3] = {
-            out_center[0] - sx * (depth * 0.5f),
-            out_center[1] - sy * (depth * 0.5f),
-            out_center[2] - sz * (depth * 0.5f)
-        };
-        vk_scene_renderer::set_look_at_lh_vk(out_view, eye, out_center, up);
+        m_sun_grid.build_view(center, texel_world, depth, out_view, out_center);
         vk_scene_renderer::set_ortho_lh_vk(out_proj, -half_extent, half_extent, -half_extent, half_extent, 1.0f, depth);
     };
 

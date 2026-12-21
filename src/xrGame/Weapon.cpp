@@ -5,6 +5,10 @@
 
 #include "StdAfx.h"
 #include "Weapon.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_player.h"
+#include "xrRazom/player/xrr_player_wire.h"
+#endif
 #include "ParticlesObject.h"
 #include "entity_alive.h"
 #include "inventory_item_impl.h"
@@ -3366,6 +3370,21 @@ void CWeapon::OnStateSwitch(u32 S, u32 oldState)
 {
 	inherited::OnStateSwitch(S, oldState);
 	m_BriefInfo_CalcFrame = 0;
+
+#ifdef XRAY_ENABLE_XRRAZOM
+	static_assert(static_cast<u8>(xrr::WeaponEdgeState::idle) == eIdle);
+	static_assert(static_cast<u8>(xrr::WeaponEdgeState::reload) == eReload);
+	if ((S == eReload || oldState == eReload) && H_Parent() && H_Parent() == g_actor)
+	{
+		xrr::on_local_weapon_reload(*this, {
+			.state = S == eReload ? xrr::WeaponEdgeState::reload : xrr::WeaponEdgeState::idle,
+			.reload_substate = m_sub_state,
+			.ammo_type = m_ammoType,
+			.ammo_elapsed = static_cast<u8>(iAmmoElapsed),
+			.next_ammo_type = m_set_next_ammoType_on_reload,
+		});
+	}
+#endif
 
 	// NPC reload edges for Lua (npc_on_weapon_reload_start / _stop). Actor reloads already surface
 	// through the actor binder callback (actor_on_weapon_reload); a stalker's reload was observable

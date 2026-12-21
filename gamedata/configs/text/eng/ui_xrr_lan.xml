@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<string_table>
+    <string id="ui_xrr_lan_menu_btn"><text>Co-op</text></string>
+    <string id="ui_xrr_lan_title"><text>Co-op Session (xrRazom)</text></string>
+    <string id="ui_xrr_lan_status_idle"><text>Status: disconnected</text></string>
+    <string id="ui_xrr_lan_status_listening"><text>Status: waiting for peer (LAN port %s)</text></string>
+    <string id="ui_xrr_lan_status_listening_steam"><text>Status: waiting for Steam friends (ID %s)</text></string>
+    <string id="ui_xrr_lan_status_connecting"><text>Status: connecting...</text></string>
+    <string id="ui_xrr_lan_status_checking"><text>Status: checking compatibility...</text></string>
+    <string id="ui_xrr_lan_status_connected_host"><text>Status: hosting — connected %s</text></string>
+    <string id="ui_xrr_lan_status_connected_guest"><text>Status: connected to host (%s)</text></string>
+    <string id="ui_xrr_lan_nick_label"><text>Player name:</text></string>
+    <string id="ui_xrr_lan_btn_nick"><text>Save Name</text></string>
+    <string id="ui_xrr_lan_port_label"><text>Host port (UDP):</text></string>
+    <string id="ui_xrr_lan_btn_host"><text>Create Session</text></string>
+    <string id="ui_xrr_lan_addr_label"><text>IP:port or SteamID64:</text></string>
+    <string id="ui_xrr_lan_btn_join"><text>Join Session</text></string>
+    <string id="ui_xrr_lan_btn_leave"><text>Leave Session</text></string>
+    <string id="ui_xrr_lan_btn_back"><text>Back</text></string>
+    <string id="ui_xrr_lan_hint"><text>In-game chat: Y  |  Toggle Online &amp; Steam in Settings -> Co-op.</text></string>
+    <string id="ui_xrr_transport_offline"><text>Mode: Offline (enable in Settings -> Co-op)</text></string>
+    <string id="ui_xrr_transport_lan"><text>Transport: LAN (direct IPv4)</text></string>
+    <string id="ui_xrr_transport_steam_ready"><text>Transport: Steam (AppID 41700) | ID: %s</text></string>
+    <string id="ui_xrr_transport_steam_fallback"><text>Transport: LAN (Steam unavailable — start Steam or check Call of Pripyat)</text></string>
+    <string id="ui_xrr_lan_nick_saved"><text>Name saved.</text></string>
+    <string id="ui_xrr_lan_nick_invalid"><text>Invalid player name.</text></string>
+
+    <string id="ui_xrr_hud_host"><text>HOST</text></string>
+    <string id="ui_xrr_hud_guest"><text>PEER</text></string>
+    <string id="ui_xrr_hud_waiting"><text>Waiting for peer...</text></string>
+    <string id="ui_xrr_hud_loading"><text>Spawning peer...</text></string>
+    <string id="ui_xrr_hud_dead"><text>DEAD</text></string>
+    <string id="ui_xrr_hud_dist_fmt"><text>%d m</text></string>
+    <string id="ui_xrr_chat_title"><text>Chat</text></string>
+    <string id="ui_xrr_chat_send"><text>Send</text></string>
+    <string id="ui_xrr_chat_hint"><text>Enter to send, Esc to cancel</text></string>
+
+    <string id="ui_xrr_err_protocol_mismatch"><text>Incompatible xrRazom protocol version.</text></string>
+    <string id="ui_xrr_err_build_mismatch"><text>Incompatible build version. Both players must match.</text></string>
+    <string id="ui_xrr_err_message_table_mismatch"><text>Incompatible network message table.</text></string>
+    <string id="ui_xrr_err_config_mismatch"><text>Gameplay configs do not match the host.</text></string>
+    <string id="ui_xrr_err_task_mismatch"><text>Task configs do not match the host.</text></string>
+    <string id="ui_xrr_err_world_mismatch"><text>World or spawn data does not match the host.</text></string>
+    <string id="ui_xrr_err_invalid_player"><text>Invalid player identity or nickname.</text></string>
+    <string id="ui_xrr_err_duplicate_player_id"><text>Player ID matches the host.</text></string>
+    <string id="ui_xrr_err_duplicate_nickname"><text>That nickname is already in use.</text></string>
+    <string id="ui_xrr_err_handshake"><text>Handshake with the host failed.</text></string>
+    <string id="ui_xrr_err_session_full"><text>Session is full.</text></string>
+    <string id="ui_xrr_err_world_rows"><text>World snapshot transfer failed.</text></string>
+    <string id="ui_xrr_err_sync_failed"><text>World synchronization failed.</text></string>
+    <string id="ui_xrr_err_connection_closed"><text>Connection closed.</text></string>
+    <string id="ui_xrr_err_connection_lost"><text>LAN connection lost.</text></string>
+    <string id="ui_xrr_err_timeout"><text>Host handshake timed out.</text></string>
+    <string id="ui_xrr_err_bad_address"><text>Enter a valid IPv4:port address or SteamID64.</text></string>
+    <string id="ui_xrr_err_need_game"><text>Start or load a save before creating a session.</text></string>
+    <string id="ui_xrr_err_online_disabled"><text>Online mode is disabled in settings (Settings -> Co-op).</text></string>
+    <string id="ui_xrr_err_steam_unavailable"><text>Steam transport is unavailable. Launch Steam (Call of Pripyat) or use LAN.</text></string>
+
+    <string id="ui_mm_menu_xrrazom"><text>Co-op</text></string>
+    <string id="ui_mm_menu_xrr_general"><text>Network &amp; HUD</text></string>
+    <string id="ui_mm_title_xrr_coop"><text>xrRazom Co-op Settings</text></string>
+    <string id="ui_mm_xrrazom_xrr_general_xrr_online"><text>Enable Online Mode</text></string>
+    <string id="ui_mm_xrrazom_xrr_general_xrr_online_desc"><text>Allows hosting and joining LAN or Steam co-op sessions. When off, the game stays strictly offline with zero sockets opened.</text></string>
+    <string id="ui_mm_xrrazom_xrr_general_xrr_steam"><text>Use Steam (AppID 41700)</text></string>
+    <string id="ui_mm_xrrazom_xrr_general_xrr_steam_desc"><text>Dynamically loads Steamworks SDK via Call of Pripyat for P2P/SDR and friend invites. Falls back to LAN if Steam is unavailable.</text></string>
+    <string id="ui_mm_xrrazom_xrr_general_xrr_host_steam"><text>Host via Steam</text></string>
+    <string id="ui_mm_xrrazom_xrr_general_xrr_host_steam_desc"><text>When Steam is ready, Create Session hosts a Steam P2P room instead of a direct UDP port.</text></string>
+    <string id="ui_mm_xrrazom_xrr_general_xrr_max_players"><text>Max Players</text></string>
+    <string id="ui_mm_xrrazom_xrr_general_xrr_max_players_desc"><text>Total players allowed in a session including the host (2–8).</text></string>
+    <string id="ui_mm_xrrazom_xrr_general_xrr_lan_port"><text>LAN UDP Port</text></string>
+    <string id="ui_mm_xrrazom_xrr_general_xrr_lan_port_desc"><text>Default UDP port for direct LAN hosting (1024–65535).</text></string>
+    <string id="ui_mm_xrrazom_xrr_general_xrr_show_names"><text>Show Player Nametags</text></string>
+    <string id="ui_mm_xrrazom_xrr_general_xrr_show_names_desc"><text>Display floating 3D names above remote teammates.</text></string>
+    <string id="ui_mm_xrrazom_xrr_general_xrr_show_party_hud"><text>Show Party HUD</text></string>
+    <string id="ui_mm_xrrazom_xrr_general_xrr_show_party_hud_desc"><text>Display teammate health and distance indicators on the HUD.</text></string>
+</string_table>

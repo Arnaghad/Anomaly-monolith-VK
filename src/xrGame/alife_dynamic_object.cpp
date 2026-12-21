@@ -18,6 +18,9 @@
 #include "xrServer.h"
 #include "Level.h"
 #include "map_manager.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_creatures.h"
+#endif
 
 void CSE_ALifeDynamicObject::on_spawn()
 {
@@ -28,6 +31,10 @@ void CSE_ALifeDynamicObject::on_spawn()
 
 void CSE_ALifeDynamicObject::on_register()
 {
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (xrr::is_creature_mirror(ID))
+		return;
+#endif
 	CSE_ALifeObject* object = this;
 	while (object->ID_Parent != ALife::_OBJECT_ID(-1))
 	{
@@ -49,6 +56,13 @@ void CSE_ALifeDynamicObject::on_before_register()
 
 void CSE_ALifeDynamicObject::on_unregister()
 {
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (xrr::is_creature_mirror(ID))
+	{
+		Level().MapManager().OnObjectDestroyNotify(ID);
+		return;
+	}
+#endif
 	::luabind::functor<void> funct;
 	if (ai().script_engine().functor("_G.CSE_ALifeDynamicObject_on_unregister", funct))
 		funct((u16)ID);
@@ -157,7 +171,7 @@ void CSE_ALifeDynamicObject::try_switch_online()
 		return;
 	}
 
-	if (alife().graph().actor()->o_Position.distance_to(o_Position) > alife().online_distance())
+	if (!alife().player_within_switch_distance(o_Position, alife().online_distance()))
 	{
 		on_failed_switch_online();
 		return;
@@ -177,7 +191,7 @@ void CSE_ALifeDynamicObject::try_switch_offline()
 		return;
 	}
 
-	if (alife().graph().actor()->o_Position.distance_to(o_Position) <= alife().offline_distance())
+	if (alife().player_within_switch_distance(o_Position, alife().offline_distance()))
 		return;
 
 	alife().switch_offline(this);

@@ -4,6 +4,7 @@
 #include "effects/vk_detail_grass.h"
 #include "scene/vk_scene_renderer.h"
 #include "shadows/vk_lru_shadow_atlas.h"
+#include "shadows/vk_sun_shadow_grid.h"
 #include "vulkan/vk_secondary_recorder.h"
 
 #include <atomic>
@@ -423,6 +424,7 @@ private:
     std::vector<std::string> m_newly_uploaded_models;
     u32 m_capture_gen = 1;
 
+    sun_shadow_grid m_sun_grid;
     bool m_sun_far_valid = false;
     rhi::rhi_texture_handle m_sun_far_atlas = RHI_INVALID_HANDLE;
     float m_sun_far_center[3] = {};

@@ -44,6 +44,7 @@ enum class HelloError
     world_mismatch,
     invalid_player,
     duplicate_player_id,
+    duplicate_nickname,
 };
 
 enum class DiffKind : std::uint8_t { config_rejected, config_waived, world_rejected };

@@ -146,7 +146,7 @@ int main()
     check(mat_fx && mat_fx->desc.blend_enable && mat_fx->desc.dst_blend == rhi::blend::one,
         "shaders.xr mapped flame_custom to additive FX");
 
-    std::filesystem::path const real_s = "/home/hturuta/Stalker/anomaly-monolith-vk/gamedata/shaders/r3/effects_sun.s";
+    std::filesystem::path const real_s = XRAY_TEST_REPO_ROOT "/gamedata/shaders/r3/effects_sun.s";
     if (std::filesystem::exists(real_s))
     {
         check(materials.load_shader_script_file("effects/sun_real", real_s), "parse real Anomaly effects_sun.s");

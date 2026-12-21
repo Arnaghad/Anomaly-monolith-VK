@@ -172,6 +172,11 @@ void CPsyDog::net_Destroy()
 
 void CPsyDog::Die(CObject* who)
 {
+	if (passive_creature_mirror())
+	{
+		inherited::Die(who);
+		return;
+	}
 	inherited::Die(who);
 	m_aura->on_death();
 	delete_all_phantoms();

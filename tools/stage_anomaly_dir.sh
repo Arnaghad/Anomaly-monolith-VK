@@ -2,10 +2,13 @@
 set -euo pipefail
 
 PLATFORM=""
+EDITION="unified"
 TARGET=""
 SOURCE_ANOMALY="/home/hturuta/Stalker/Anomaly"
 REPO="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 LEGACY_SOURCE="monolith"
+LEGACY_SOURCE_SET=0
+LINUX_BIN_DIR=""
 WIN_BIN_DIR=""
 WIN_R5_EXE=""
 LEGACY_BASELINE_BIN_DIR=""
@@ -19,10 +22,12 @@ Usage: stage_anomaly_dir.sh --platform <linux|windows> --target <path> [options]
 
 Options:
   --platform <linux|windows>          Target platform (required)
+  --edition <unified|lan|solo>        Build edition to stage (default: unified single exe)
   --target <path>                     Target Anomaly directory path (required)
   --source-anomaly <path>             Original Anomaly directory (default: /home/hturuta/Stalker/Anomaly)
   --repo <path>                       anomaly-monolith-vk repo path (default: script's repository)
-  --legacy-source <monolith|vanilla>  Source for DX8-DX10 EXEs (default: monolith)
+  --legacy-source <monolith|vanilla>  Source for DX8-DX10 EXEs (default: monolith for solo, vanilla for lan)
+  --linux-bin-dir <path>              Linux bin dir override
   --win-bin-dir <path>                Windows v3/full bin dir override
   --win-r5-exe <path>                 Standalone Windows R5 executable for AnomalyVK.exe
   --legacy-baseline-bin-dir <path>    Windows baseline (no-V3) bin dir override
@@ -39,6 +44,10 @@ while [[ $# -gt 0 ]]; do
             PLATFORM="${2:-}"
             shift 2
             ;;
+        --edition)
+            EDITION="${2:-}"
+            shift 2
+            ;;
         --target)
             TARGET="${2:-}"
             shift 2
@@ -53,6 +62,11 @@ while [[ $# -gt 0 ]]; do
             ;;
         --legacy-source)
             LEGACY_SOURCE="${2:-}"
+            LEGACY_SOURCE_SET=1
+            shift 2
+            ;;
+        --linux-bin-dir)
+            LINUX_BIN_DIR="${2:-}"
             shift 2
             ;;
         --win-bin-dir)
@@ -96,6 +110,15 @@ if [[ "$PLATFORM" != "linux" && "$PLATFORM" != "windows" ]]; then
     exit 1
 fi
 
+if [[ "$EDITION" != "unified" && "$EDITION" != "lan" && "$EDITION" != "solo" ]]; then
+    echo "Error: --edition must be 'unified', 'lan', or 'solo'." >&2
+    exit 1
+fi
+
+if [[ "$LEGACY_SOURCE_SET" -eq 0 && ( "$EDITION" == "lan" || "$EDITION" == "unified" ) ]]; then
+    LEGACY_SOURCE="vanilla"
+fi
+
 if [[ -n "$WIN_R5_EXE" && ( "$PLATFORM" != "windows" || ! -f "$WIN_R5_EXE" ) ]]; then
     echo "Error: --win-r5-exe requires an existing Windows R5 executable." >&2
     exit 1
@@ -122,10 +145,24 @@ if [[ "$SYNC_ONLY" -eq 0 && ! -d "$SOURCE_ANOMALY" ]]; then
 fi
 
 # Validate required binaries before touching target
-LINUX_BIN_DIR="$REPO/build/linux-x64-release/bin"
+if [[ -z "$LINUX_BIN_DIR" ]]; then
+    if [[ "$EDITION" == "lan" || "$EDITION" == "unified" ]]; then
+        LINUX_BIN_DIR="$REPO/build/linux-x64-xrrazom-release/bin"
+    else
+        LINUX_BIN_DIR="$REPO/build/linux-x64-release/bin"
+    fi
+fi
 LINUX_DXC_FALLBACK="$REPO/sdk/binaries/libdxcompiler.so"
+WINDOWS_HOST=0
+case "$OSTYPE" in
+    msys*|cygwin*) WINDOWS_HOST=1 ;;
+esac
 if [[ -z "$WIN_BIN_DIR" ]]; then
-    if [[ "$LEGACY_SOURCE" == "monolith" ]]; then
+    if [[ "$WINDOWS_HOST" == 1 && "$EDITION" != "solo" ]]; then
+        WIN_BIN_DIR="$REPO/build/windows-x64-xrrazom-release/bin"
+    elif [[ "$EDITION" == "lan" || "$EDITION" == "unified" ]]; then
+        WIN_BIN_DIR="$REPO/build/windows-x64-cross-xrrazom-release/bin"
+    elif [[ "$LEGACY_SOURCE" == "monolith" ]]; then
         WIN_BIN_DIR="$REPO/build/windows-x64-cross-legacy-release/bin"
     else
         WIN_BIN_DIR="$REPO/build/windows-x64-cross-release/bin"
@@ -138,12 +175,9 @@ fi
 WIN_DLLS=(
     "SDL3.dll"
     "discord_game_sdk.dll"
-    "icuuc78.dll"
-    "icudata78.dll"
     "libgcc_s_seh-1.dll"
     "libstdc++-6.dll"
     "libwinpthread-1.dll"
-    "libjpeg-62.dll"
     "libogg-0.dll"
     "libvorbis-0.dll"
     "libvorbisfile-3.dll"
@@ -204,6 +238,23 @@ else
     if [[ ! -f "$WIN_BIN_DIR/xrEngine.exe" ]]; then
         echo "Error: missing Windows binary: $WIN_BIN_DIR/xrEngine.exe" >&2
         exit 1
+    fi
+    # Native MSYS2 and the Linux cross toolchain use different import names.
+    # Preserve the actual names, including both variants for mixed builds.
+    if [[ -f "$WIN_BIN_DIR/libicuuc78.dll" ]]; then
+        WIN_DLLS+=(libicuuc78.dll libicudt78.dll)
+    fi
+    if [[ -f "$WIN_BIN_DIR/icuuc78.dll" || ! -f "$WIN_BIN_DIR/libicuuc78.dll" ]]; then
+        WIN_DLLS+=(icuuc78.dll icudata78.dll)
+    fi
+    if [[ -f "$WIN_BIN_DIR/libjpeg-8.dll" ]]; then
+        WIN_DLLS+=(libjpeg-8.dll)
+    fi
+    if [[ -f "$WIN_BIN_DIR/libjpeg-62.dll" || ! -f "$WIN_BIN_DIR/libjpeg-8.dll" ]]; then
+        WIN_DLLS+=(libjpeg-62.dll)
+    fi
+    if [[ -f "$WIN_BIN_DIR/libiconv-2.dll" ]]; then
+        WIN_DLLS+=(libiconv-2.dll)
     fi
     for dll in "${WIN_DLLS[@]}"; do
         if [[ ! -f "$WIN_BIN_DIR/$dll" ]]; then
@@ -288,8 +339,39 @@ else
     cp -a "$REPO/gamedata/." "$TARGET/gamedata/"
 fi
 rm -rf "$TARGET/gamedata/scripts/.vscode"
+rm -f "$TARGET/gamedata/scripts/modxml_zz_xrr_"*
+if [[ "$EDITION" == "solo" ]]; then
+    rm -f "$TARGET/gamedata/scripts/modxml_xrr_"* \
+          "$TARGET/gamedata/scripts/xrr_"*.script \
+          "$TARGET/gamedata/configs/ui/ui_mm_xrr_"* \
+          "$TARGET/gamedata/configs/ui/ui_xrr_"* \
+          "$TARGET/gamedata/configs/text/"*"/ui_mm_xrr_"* \
+          "$TARGET/gamedata/configs/text/"*"/ui_xrr_"* \
+          "$TARGET/gamedata/configs/mod_system_xrr_proxy.ltx"
+fi
 
+if [[ "$WINDOWS_HOST" == 1 && "$PLATFORM" == "windows" ]]; then
+    export XRAY_STAGE_BIN_DIR="$(cygpath -am "$WIN_BIN_DIR")"
+fi
 python3 "$REPO/tools/integrate_ua_localization.py" --refresh-overrides --anomaly-dir "$TARGET"
+
+if [[ -f "$REPO/License.txt" ]]; then
+    cp -a "$REPO/License.txt" "$TARGET/License.txt"
+fi
+if [[ "$EDITION" == "lan" || "$EDITION" == "unified" ]]; then
+    if [[ -f "$REPO/NOTICE.txt" ]]; then
+        cp -a "$REPO/NOTICE.txt" "$TARGET/NOTICE.txt"
+    fi
+    mkdir -p "$TARGET/third_party_licenses"
+    if [[ -f "$REPO/build/xrr-deps/sources/GameNetworkingSockets-1.5.1/LICENSE" ]]; then
+        cp -a "$REPO/build/xrr-deps/sources/GameNetworkingSockets-1.5.1/LICENSE" \
+              "$TARGET/third_party_licenses/GameNetworkingSockets.txt"
+    fi
+    if [[ -f "$REPO/build/xrr-deps/sources/protobuf-3.21.12/LICENSE" ]]; then
+        cp -a "$REPO/build/xrr-deps/sources/protobuf-3.21.12/LICENSE" \
+              "$TARGET/third_party_licenses/protobuf.txt"
+    fi
+fi
 
 # Strictly populate bin/ with whitelist for selected platform
 rm -rf "$TARGET/bin"
@@ -303,6 +385,24 @@ if [[ "$PLATFORM" == "linux" ]]; then
     cp -a "$LINUX_BIN_DIR/xrEngine" "$TARGET/bin/xrEngine"
     chmod +x "$TARGET/bin/xrEngine"
     cp -aL "$LINUX_DXC_SRC" "$TARGET/bin/libdxcompiler.so"
+
+    if [[ "$EDITION" == "lan" || "$EDITION" == "unified" ]]; then
+        STEAM_SO_SRC="$REPO/../sdk/redistributable_bin/linux64/libsteam_api.so"
+        if [[ -f "$STEAM_SO_SRC" ]]; then
+            cp -a "$STEAM_SO_SRC" "$TARGET/bin/libsteam_api.so"
+            printf '41700\n' > "$TARGET/bin/steam_appid.txt"
+        fi
+    fi
+
+    GIT_REV="$(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+    {
+        echo "# Anomaly Monolith-VK staging manifest"
+        echo "platform=linux"
+        echo "edition=$EDITION"
+        echo "revision=$GIT_REV"
+        echo "dxcompiler_src=$LINUX_DXC_SRC"
+        echo "xrEngine sha256=$(sha256sum "$TARGET/bin/xrEngine" | awk '{print $1}') src=$LINUX_BIN_DIR/xrEngine"
+    } > "$TARGET/bin/staging_manifest.txt"
 else
     rm -f "$TARGET/run_anomaly_vk.bat"
     cp -a "$WIN_BIN_DIR/AnomalyLauncher.exe" "$TARGET/AnomalyLauncher.exe"
@@ -324,10 +424,20 @@ else
     done
     cp -aL "$WIN_DXC_SRC" "$TARGET/bin/dxcompiler.dll"
 
+    if [[ "$EDITION" == "lan" || "$EDITION" == "unified" ]]; then
+        STEAM_DLL_SRC="$REPO/../sdk/redistributable_bin/win64/steam_api64.dll"
+        if [[ -f "$STEAM_DLL_SRC" ]]; then
+            cp -a "$STEAM_DLL_SRC" "$TARGET/bin/steam_api64.dll"
+            printf '41700\r\n' > "$TARGET/bin/steam_appid.txt"
+        fi
+    fi
+
     GIT_REV="$(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo unknown)"
     MANIFEST="$TARGET/bin/staging_manifest.txt"
     {
         echo "# Anomaly Monolith-VK staging manifest"
+        echo "platform=windows"
+        echo "edition=$EDITION"
         echo "revision=$GIT_REV"
         echo "legacy_source=$LEGACY_SOURCE"
         echo "dxcompiler_src=$WIN_DXC_SRC"
@@ -340,8 +450,9 @@ else
         local cpu_profile="$4"
         local dst_path="$TARGET/bin/$dst_name"
         local src_hash dst_hash
-        src_hash="$(sha256sum "$src_path" | awk '{print $1}')"
-        dst_hash="$(sha256sum "$dst_path" | awk '{print $1}')"
+        # GNU sha256sum prefixes escaped Windows filenames with a backslash.
+        src_hash="$(sha256sum < "$src_path" | awk '{print $1}')"
+        dst_hash="$(sha256sum < "$dst_path" | awk '{print $1}')"
         if [[ "$src_hash" != "$dst_hash" ]]; then
             echo "Error: post-copy SHA-256 mismatch for $dst_name ($dst_hash != $src_hash)" >&2
             exit 1
@@ -376,4 +487,4 @@ else
     fi
 fi
 
-echo "Staged $PLATFORM Anomaly Monolith-VK at: $TARGET"
+echo "Staged $PLATFORM ($EDITION) Anomaly Monolith-VK at: $TARGET"

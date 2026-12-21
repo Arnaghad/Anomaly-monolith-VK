@@ -154,6 +154,11 @@ CActor::CActor() : CEntityAlive(), current_ik_cam_shift(0)
 	fCurAVelocity = 0.0f;
 	fFPCamYawMagnitude = 0.0f; //--#SM+#--
 	fFPCamPitchMagnitude = 0.0f; //--#SM+#--
+	m_fp_cam_prev_initialized = false;
+	m_freelook_last_frame = false;
+	m_first_person_death_died = false;
+	m_fp_cam_yaw_prev = 0.0f;
+	m_fp_cam_pitch_prev = 0.0f;
 	// ýôôåêòîðû
 	pCamBobbing = 0;
 
@@ -1184,7 +1189,8 @@ void CActor::UpdateCL()
 	CWeapon* pWeapon = smart_cast<CWeapon*>(inventory().ActiveItem());
 
 	cam_Update(float(Device.dwTimeDelta) / 1000.0f, currentFOV());
-    m_legs_controller.update(this);
+	if (IsFocused())
+		m_legs_controller.update(this);
 
 #ifdef STATIONARYMGUN_NEW
 	CWeaponStatMgun *stm = smart_cast<CWeaponStatMgun *>(Holder());
@@ -1400,9 +1406,12 @@ void CActor::UpdateCL()
 	}
 
 	//for LV shaders
-	g_pGamePersistent->actor_data.health = GetfHealth();
-	g_pGamePersistent->actor_data.stamina = conditions().GetPower();
-	g_pGamePersistent->actor_data.bleeding = conditions().BleedingSpeed();
+	if (IsFocused())
+	{
+		g_pGamePersistent->actor_data.health = GetfHealth();
+		g_pGamePersistent->actor_data.stamina = conditions().GetPower();
+		g_pGamePersistent->actor_data.bleeding = conditions().BleedingSpeed();
+	}
 	//g_pGamePersistent->actor_data.helmet = !GetOutfit()->bIsHelmetAvaliable || inventory().ItemFromSlot(HELMET_SLOT) ? 1 : 0;
 
 	// Update environment radiation value if hud is not shown
@@ -1415,8 +1424,11 @@ void CActor::set_safemode(bool status)
 	if (is_safemode() != status)
 	{
 		m_bSafemode = status;
-		g_player_hud->OnMovementChanged(mcAnyMove);
-		g_player_hud->updateMovementLayerState();
+		if (IsFocused())
+		{
+			g_player_hud->OnMovementChanged(mcAnyMove);
+			g_player_hud->updateMovementLayerState();
+		}
 
 		CWeapon* wep = smart_cast<CWeapon*>(inventory().ActiveItem());
 		status ? callback(GameObject::eOnWeaponLowered)(wep ? wep->lua_game_object(): nullptr) : callback(GameObject::eOnWeaponRaised)(wep ? wep->lua_game_object() : nullptr);
@@ -2700,16 +2712,11 @@ void CActor::UpdateArtefactsOnBeltAndOutfit()
 
 	float f_update_time = 0;
 
+	update_time += conditions().fdelta_time();
 	if (update_time < ARTEFACTS_UPDATE_TIME)
-	{
-		update_time += conditions().fdelta_time();
 		return;
-	}
-	else
-	{
-		f_update_time = update_time;
-		update_time = 0.0f;
-	}
+	f_update_time = update_time;
+	update_time = 0.0f;
 
 	for (TIItemContainer::iterator it = inventory().m_belt.begin();
 	     inventory().m_belt.end() != it; ++it)

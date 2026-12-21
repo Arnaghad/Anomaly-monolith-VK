@@ -4,6 +4,7 @@
 #include "scene/vk_hud_daylight.h"
 #include "scene/vk_ogf_loader.h"
 #include "scene/vk_scene_renderer.h"
+#include "shadows/vk_sun_shadow_grid.h"
 #include "ui/vk_texture_manager.h"
 #include "vulkan/vulkan_backend.h"
 #include "vulkan/vulkan_diagnostics.h"
@@ -329,10 +330,56 @@ void read_rgb(vulkan::vulkan_backend::captured_frame const& frame, u32 x, u32 y,
     r = frame.bgra[idx + 2];
 }
 
+void check_sun_shadow_grid()
+{
+    // At medium quality the optimized far tile is half resolution. Check
+    // both scales far from the origin, where rotating the grid is most visible.
+    for (float texel : {40.0f / 2048.0f, 126.0f / 1024.0f})
+    {
+        vulkan::sun_shadow_grid grid;
+        float camera[3] = {345.2f, 2.4f, -275.9f};
+        float const receiver[3] = {camera[0], camera[1] - 1.5f, camera[2] + 3.0f};
+        double previous[2] = {};
+        for (int frame = 0; frame < 100; ++frame)
+        {
+            // Cross the old up-vector switch at abs(sun.y) == 0.98.
+            float const angle = 0.201f + std::min(frame, 50) * 0.00002f;
+            float const horizontal = std::sin(angle);
+            if (frame > 50)
+                camera[0] += 0.037f;
+            grid.update(0.6f * horizontal, -std::cos(angle), 0.8f * horizontal, camera);
+            float const focus[3] = {camera[0], camera[1], camera[2] + 12.0f};
+            float view[16], center[3];
+            grid.build_view(focus, texel, 320.0f, view, center);
+            for (int row = 0; row < 3; ++row)
+            {
+                auto project = [&](float const point[3])
+                {
+                    auto const* axis = view + 4 * row;
+                    return double(axis[0]) * point[0] + double(axis[1]) * point[1] + double(axis[2]) * point[2] + axis[3];
+                };
+                double const mid = row == 2 ? 160.0 : 0.0;
+                check(std::abs(project(center) - mid) < 0.0002, "sun culling center matches light view");
+                check(std::abs(project(focus) - mid) < (row == 2 ? 1.0 : texel) + 0.0002,
+                    "sun grid tracks camera within one snap interval");
+                if (row == 2)
+                    continue;
+                double const current = project(receiver) / texel;
+                if (frame > 0)
+                    check(std::abs(std::remainder(current - previous[row], 1.0)) < 0.01,
+                        "nearby receiver keeps sub-texel phase during sun and camera motion");
+                previous[row] = current;
+            }
+        }
+    }
+}
+
 } // namespace
 
 int main()
 {
+    check_sun_shadow_grid();
+
     // 1. Parse Anomaly-format level + level.geom + level.hom + OGF v4
     auto const level_bytes = build_synthetic_level_bytes();
     auto const geom_bytes = build_synthetic_level_geom_bytes();
@@ -409,7 +456,7 @@ int main()
     check(scene.initialize(backend, textures, compiler, load_sequence), "vk_scene_renderer::initialize");
 
     // Optional real Anomaly Bar lightmap DDS validation
-    std::filesystem::path const bar_lmap = "/home/hturuta/Stalker/Anomaly/gamedata/levels/l05_bar/lmap#10_2.dds";
+    std::filesystem::path const bar_lmap = XRAY_ANOMALY_DATA_ROOT "/gamedata/levels/l05_bar/lmap#10_2.dds";
     if (std::filesystem::exists(bar_lmap))
     {
         auto real_lm = textures.load_dds_file(bar_lmap, "bar/lmap10_2");
@@ -480,6 +527,38 @@ int main()
     // Right mid: lit dynamic OGF instance
     read_rgb(frame, 196, 128, r, g, b);
     check(r > 180 && g < 110 && b < 40, "dynamic OGF visual rendered lit red");
+
+    // Only the tangent-space normal faces the side light. Moving closer shrinks
+    // both position and UV derivatives without changing the surface orientation.
+    {
+        u8 const bump_px[4] = {0, 128, 128, 255}; // X-Ray ABG normal along +U
+        textures.create_rgba8_2d("side_lit_bump", 1, 1, bump_px, false);
+        auto model = ogf;
+        model.meshes.front().texture = "side_lit";
+        auto gpu_model = scene.upload_ogf(model, tex_red.handle);
+        vulkan::ogf_instance object;
+        object.model = &gpu_model;
+        vulkan::vk_scene_renderer::set_translation(object.world, 0.0f, 0.0f, 0.0f);
+        auto side = light;
+        side.exposure = 1.0f;
+        side.sun_direction[0] = -1.0f;
+        side.sun_direction[2] = 0.0f;
+        std::fill_n(side.ambient_color, 3, 0.0f);
+        auto render_bump = [&](float distance)
+        {
+            auto eye = cam;
+            eye.position[2] = -distance;
+            check(backend.begin_frame(), "OGF bump begin_frame");
+            scene.render_direct(eye, side, {}, {}, nullptr, {object});
+            check(backend.end_frame() && backend.present(), "present OGF bump");
+            read_rgb(backend.capture_frame(), 128, 128, r, g, b);
+            return int(r);
+        };
+        int const distant = render_bump(5.0f);
+        check(distant > 150, "OGF bump receives side light at a distance");
+        check(std::abs(render_bump(0.5f) - distant) <= 2, "OGF bump retains side light at close range");
+        scene.destroy_ogf(gpu_model);
+    }
 
     // Hanging lamps contain a shaft with explicit reverse faces and a separate
     // self-lit bulb. Exercise both additive materials on the same instance.

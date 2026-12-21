@@ -4,6 +4,9 @@
 
 #include "StdAfx.h"
 #include "Entity.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_creatures.h"
+#endif
 #include "Actor.h"
 #include "xrServer_Objects_ALife_Monsters.h"
 #include "Entity.h"
@@ -262,6 +265,10 @@ void CEntity::net_Destroy()
 
 void CEntity::KillEntity(u16 whoID, BOOL bypass_actor_check /*AVO: added for actor_before_death callback*/)
 {
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (xrr::is_creature_mirror(ID()))
+		return;
+#endif
 	//AVO: allow scripts to process actor condition and prevent actor's death or kill him if desired.
 	//IMPORTANT: if you wish to kill actor you need to call db.actor:kill(level:object_by_id(whoID), true) in actor_before_death callback, to ensure all objects are properly destroyed
 	// this will bypass below if block and go to normal KillEntity routine.

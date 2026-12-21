@@ -713,7 +713,7 @@ void Startup()
 
 	Device.Run();
 #ifdef XRAY_ENABLE_XRRAZOM
-	xrr::close_lan();
+	xrr::shutdown_lan();
 #endif
 
 #ifdef _WIN32

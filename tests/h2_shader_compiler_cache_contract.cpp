@@ -1,4 +1,5 @@
 #include "pal/os.h"
+#include "rhi/content_hash.h"
 #include "rhi/shader_compiler.h"
 #include "vulkan/material_contract.h"
 #include "vulkan/vulkan_backend.h"
@@ -55,20 +56,33 @@ int main()
     auto const unique_stamp = std::to_string(xray::pal::current_process_id()) + "_"
         + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
     std::filesystem::path const work_dir = std::filesystem::temp_directory_path() / ("monolith_h2_shader_test_" + unique_stamp);
-    std::filesystem::path const cache_dir = work_dir / "spirv_cache";
+    std::filesystem::path cache_dir = work_dir / "spirv_cache";
+#if defined(_WIN32)
+    // Exercise both temporary and final cache filenames beyond MAX_PATH.
+    if (cache_dir.native().size() < 190)
+        cache_dir /= std::wstring(189 - cache_dir.native().size(), L'x');
+#endif
     std::filesystem::path const inc_dir = work_dir / "includes";
 
     struct cleanup_guard
     {
         std::filesystem::path dir;
+        std::filesystem::path cache;
         ~cleanup_guard()
         {
             std::error_code ec;
+#if defined(_WIN32)
+            // MinGW remove_all can loop on entries its CRT cannot stat.
+            for (auto const& entry : std::filesystem::directory_iterator(cache, ec))
+                if (!DeleteFileW(xray::render::rhi::cache_util::windows_cache_path(entry.path()).c_str()))
+                    return;
+            if (ec)
+                return;
+#endif
             std::filesystem::remove_all(dir, ec);
         }
-    } guard{work_dir};
+    } guard{work_dir, cache_dir};
 
-    std::filesystem::create_directories(cache_dir);
     std::filesystem::create_directories(inc_dir);
 
     set_process_env("XRAY_SHADER_CACHE_DIR", cache_dir.string());

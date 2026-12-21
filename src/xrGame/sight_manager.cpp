@@ -31,6 +31,12 @@ CSightManager::CSightManager(CAI_Stalker* object) :
 	m_turning_in_place(false),
 	m_aiming_type(aiming_none)
 {
+	m_current.m_spine.m_rotation = Fidentity;
+	m_current.m_shoulder.m_rotation = Fidentity;
+	m_current.m_head.m_rotation = Fidentity;
+	m_target.m_spine.m_rotation = Fidentity;
+	m_target.m_shoulder.m_rotation = Fidentity;
+	m_target.m_head.m_rotation = Fidentity;
 }
 
 void CSightManager::Load(LPCSTR section)
@@ -47,6 +53,13 @@ void CSightManager::reinit()
 	m_current.m_head.m_factor = s_free_factors.x;
 	m_current.m_shoulder.m_factor = s_free_factors.y;
 	m_current.m_spine.m_factor = s_free_factors.z;
+
+	m_current.m_spine.m_rotation = Fidentity;
+	m_current.m_shoulder.m_rotation = Fidentity;
+	m_current.m_head.m_rotation = Fidentity;
+	m_target.m_spine.m_rotation = Fidentity;
+	m_target.m_shoulder.m_rotation = Fidentity;
+	m_target.m_head.m_rotation = Fidentity;
 }
 
 void CSightManager::reload(LPCSTR section)

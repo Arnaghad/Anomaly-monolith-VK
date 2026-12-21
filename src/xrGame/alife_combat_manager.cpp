@@ -8,6 +8,9 @@
 
 #include "StdAfx.h"
 #include "alife_combat_manager.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_creatures.h"
+#endif
 #include "xrServer_Objects_ALife_Monsters.h"
 #include "alife_graph_registry.h"
 #include "alife_schedule_registry.h"
@@ -459,6 +462,10 @@ ALife::ERelationType	CALifeCombatManager::relation_type	(CSE_ALifeMonsterAbstrac
 void CALifeCombatManager::kill_entity(CSE_ALifeMonsterAbstract* l_tpALifeMonsterAbstract,
                                       const GameGraph::_GRAPH_ID& l_tGraphID, CSE_ALifeSchedulable* schedulable)
 {
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (xrr::is_creature_mirror(l_tpALifeMonsterAbstract->ID))
+		return;
+#endif
 	VERIFY(l_tpALifeMonsterAbstract->g_Alive());
 	append_item_vector(l_tpALifeMonsterAbstract->children, m_temp_item_vector);
 	GameGraph::_GRAPH_ID l_tGraphID1 = l_tpALifeMonsterAbstract->m_tGraphID;

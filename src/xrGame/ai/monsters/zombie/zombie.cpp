@@ -157,6 +157,11 @@ BOOL CZombie::net_Spawn(CSE_Abstract* DC)
 //void CZombie::Hit(float P,Fvector &dir,CObject*who,s16 element,Fvector p_in_object_space,float impulse, ALife::EHitType hit_type)
 void CZombie::Hit(SHit* pHDS)
 {
+	if (passive_creature_mirror())
+	{
+		inherited::Hit(pHDS);
+		return;
+	}
 	//	inherited::Hit(P,dir,who,element,p_in_object_space,impulse,hit_type);
 	inherited::Hit(pHDS);
 

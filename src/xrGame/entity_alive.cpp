@@ -1,5 +1,8 @@
 #include "pch_script.h"
 #include "entity_alive.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_creatures.h"
+#endif
 #include "InventoryOwner.h"
 #include "Inventory.h"
 #include "../xrPhysics/PhysicsShell.h"
@@ -320,19 +323,27 @@ void CEntityAlive::OnEvent(NET_Packet& P, u16 type)
 
 void CEntityAlive::Die(CObject* who)
 {
-	if (IsGameTypeSingle())
+#ifdef XRAY_ENABLE_XRRAZOM
+	const bool passive_mirror = xrr::is_creature_mirror(ID());
+#else
+	constexpr bool passive_mirror = false;
+#endif
+	if (IsGameTypeSingle() && !passive_mirror)
 		RELATION_REGISTRY().Action(smart_cast<CEntityAlive*>(who), this, RELATION_REGISTRY::KILL);
 	inherited::Die(who);
 
-	const CGameObject* who_object = smart_cast<const CGameObject*>(who);
-	callback(GameObject::eDeath)(lua_game_object(), who_object ? who_object->lua_game_object() : 0);
-
-	if (!getDestroy() && (GameID() == eGameIDSingle))
+	if (!passive_mirror)
 	{
-		NET_Packet P;
-		u_EventGen(P, GE_ASSIGN_KILLER, ID());
-		P.w_u16(u16(who->ID()));
-		u_EventSend(P);
+		const CGameObject* who_object = smart_cast<const CGameObject*>(who);
+		callback(GameObject::eDeath)(lua_game_object(), who_object ? who_object->lua_game_object() : 0);
+
+		if (!getDestroy() && (GameID() == eGameIDSingle))
+		{
+			NET_Packet P;
+			u_EventGen(P, GE_ASSIGN_KILLER, ID());
+			P.w_u16(u16(who->ID()));
+			u_EventSend(P);
+		}
 	}
 
 	// disable react to sound

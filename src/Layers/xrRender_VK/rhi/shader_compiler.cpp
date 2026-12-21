@@ -761,6 +761,9 @@ compilation_result compile_internal(
         if (!cache_dir.empty())
         {
             disk_cache_path = cache_dir / ("spv_v1_" + cache_key + ".bin");
+#if XRAY_PLATFORM_WINDOWS
+            disk_cache_path = cache_util::windows_cache_path(disk_cache_path);
+#endif
             std::vector<include_probe> disk_includes;
             if (try_load_spirv_disk_cache(disk_cache_path, disk_includes, result))
             {

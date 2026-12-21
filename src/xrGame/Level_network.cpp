@@ -139,7 +139,8 @@ void CLevel::net_Stop()
 {
 #ifdef XRAY_ENABLE_XRRAZOM
 	xrr::on_level_unload();
-	xrr::close_lan();
+	if (!xrr::is_preserving_session_across_unload())
+		xrr::close_lan();
 #endif
 	Msg("- Disconnect");
 

@@ -247,6 +247,104 @@ void test_player_equipped_and_died()
     died_extra.push_back(0);
     check(!xrr::decode_player_died(died_extra).has_value(), "PLAYER_DIED rejects trailing byte");
 }
+
+void test_weapon_state_edge()
+{
+    const xrr::WeaponStateEdge edge{0x060504030201ULL, xrr::WeaponEdgeState::reload, 2, 1, 7, 0xff};
+    const xrr::WireBytes expected{static_cast<std::uint8_t>(xrr::MessageType::WPN_STATE_EDGE),
+        1, 2, 3, 4, 5, 6, 0, 0, 7, 2, 1, 7, 0xff};
+    const auto wire = xrr::encode_weapon_state_edge(edge);
+    check(wire && *wire == expected, "WPN_STATE_EDGE donor payload layout");
+    const auto decoded = xrr::decode_weapon_state_edge(expected);
+    check(decoded && *decoded == edge, "WPN_STATE_EDGE roundtrip");
+
+    auto invalid = expected;
+    invalid.pop_back();
+    check(!xrr::decode_weapon_state_edge(invalid), "WPN_STATE_EDGE rejects truncation");
+    invalid = expected;
+    invalid.push_back(0);
+    check(!xrr::decode_weapon_state_edge(invalid), "WPN_STATE_EDGE rejects trailing byte");
+    invalid = expected;
+    invalid[9] = 5;
+    check(!xrr::decode_weapon_state_edge(invalid), "WPN_STATE_EDGE rejects fire in reload-only transport");
+    invalid = expected;
+    invalid[10] = 4;
+    check(!xrr::decode_weapon_state_edge(invalid), "WPN_STATE_EDGE rejects invalid reload substate");
+    check(!xrr::encode_weapon_state_edge({}), "WPN_STATE_EDGE requires a player id");
+}
+
+void test_player_chat()
+{
+    const xrr::PlayerChat chat{
+        .player_id = 0x1122334455ULL,
+        .sender = "Вовк",
+        .text = "Привіт, брате! Йдемо на Звалище?",
+    };
+    const auto wire = xrr::encode_player_chat(chat);
+    check(wire.has_value(), "encode_player_chat Cyrillic UTF-8 succeeds");
+    const auto decoded = xrr::decode_player_chat(*wire);
+    check(decoded.has_value() && *decoded == chat, "PLAYER_CHAT roundtrip");
+
+    auto truncated = *wire;
+    truncated.pop_back();
+    check(!xrr::decode_player_chat(truncated), "PLAYER_CHAT rejects truncation");
+    auto trailing = *wire;
+    trailing.push_back(0x20);
+    check(!xrr::decode_player_chat(trailing), "PLAYER_CHAT rejects trailing byte");
+    auto wrong_type = *wire;
+    wrong_type[0] = static_cast<std::uint8_t>(xrr::MessageType::PLAYER_DIED);
+    check(!xrr::decode_player_chat(wrong_type), "PLAYER_CHAT rejects wrong type");
+
+    check(!xrr::encode_player_chat({0, "Host", "hi"}), "PLAYER_CHAT rejects zero player_id");
+    check(!xrr::encode_player_chat({1, "", "hi"}), "PLAYER_CHAT rejects empty sender");
+    check(!xrr::encode_player_chat({1, "Host", ""}), "PLAYER_CHAT rejects empty text");
+    check(!xrr::encode_player_chat({1, "Host", "line1\nline2"}), "PLAYER_CHAT rejects newline");
+    check(!xrr::encode_player_chat({1, "Host", std::string(xrr::max_chat_text_bytes + 1, 'a')}),
+          "PLAYER_CHAT rejects oversized text");
+    check(!xrr::encode_player_chat({1, "Host", "\xff\xfe"}), "PLAYER_CHAT rejects invalid UTF-8");
+    check(!xrr::encode_player_chat({1, "\xc3\x28", "hi"}), "PLAYER_CHAT rejects invalid UTF-8 sender");
+}
+
+void test_player_roster()
+{
+    const xrr::PlayerRoster roster{{
+        {1u, "Хост", "stalker", true},
+        {2u, "Вовк", "dolg", false},
+        {3u, "Стрілець", "csky", false},
+    }};
+    const auto wire = xrr::encode_player_roster(roster);
+    check(wire.has_value(), "encode_player_roster succeeds");
+    const auto decoded = xrr::decode_player_roster(*wire);
+    check(decoded.has_value() && *decoded == roster, "PLAYER_ROSTER roundtrip");
+
+    const xrr::PlayerRoster empty{};
+    const auto empty_wire = xrr::encode_player_roster(empty);
+    check(empty_wire && xrr::decode_player_roster(*empty_wire) == empty, "PLAYER_ROSTER empty roundtrip");
+
+    auto truncated = *wire;
+    truncated.pop_back();
+    check(!xrr::decode_player_roster(truncated), "PLAYER_ROSTER rejects truncation");
+    auto trailing = *wire;
+    trailing.push_back(0);
+    check(!xrr::decode_player_roster(trailing), "PLAYER_ROSTER rejects trailing byte");
+    auto wrong_type = *wire;
+    wrong_type[0] = static_cast<std::uint8_t>(xrr::MessageType::PLAYER_CHAT);
+    check(!xrr::decode_player_roster(wrong_type), "PLAYER_ROSTER rejects wrong type");
+    auto bad_flag = *wire;
+    bad_flag.back() = 2;
+    check(!xrr::decode_player_roster(bad_flag), "PLAYER_ROSTER rejects invalid is_host flag");
+
+    xrr::PlayerRoster dup{{{1u, "Хост", "stalker", true}, {1u, "Вовк", "dolg", false}}};
+    check(!xrr::encode_player_roster(dup), "PLAYER_ROSTER rejects duplicate player_id");
+    xrr::PlayerRoster zero_id{{{0u, "Хост", "stalker", true}}};
+    check(!xrr::encode_player_roster(zero_id), "PLAYER_ROSTER rejects zero player_id");
+    xrr::PlayerRoster bad_utf8{{{1u, "\xff\xfe", "stalker", true}}};
+    check(!xrr::encode_player_roster(bad_utf8), "PLAYER_ROSTER rejects invalid UTF-8");
+    xrr::PlayerRoster too_many;
+    for (std::uint64_t i = 1; i <= xrr::max_roster_entries + 1; ++i)
+        too_many.entries.push_back({i, "P", "stalker", i == 1});
+    check(!xrr::encode_player_roster(too_many), "PLAYER_ROSTER rejects >max_roster_entries");
+}
 } // namespace
 
 int main()
@@ -255,5 +353,8 @@ int main()
     test_edge_messages();
     test_player_state_masks();
     test_player_equipped_and_died();
+    test_weapon_state_edge();
+    test_player_chat();
+    test_player_roster();
     return 0;
 }

@@ -795,11 +795,10 @@ void CActor::cam_Update(float dt, float fFOV)
 		collide_camera(*cameras[eacFirstEye], _viewport_near, this);
 	}
 
-    static bool firstPersonDeathDied = false;
 	if (cam_active == eacFirstEye) {
         bool firstPersonDeathDiedNow = firstPersonDeath && !g_Alive() && m_FPCam;
 		if (firstPersonDeathDiedNow) {
-            if (firstPersonDeathDied != firstPersonDeathDiedNow)
+            if (m_first_person_death_died != firstPersonDeathDiedNow)
             {
                 if (m_pPhysicsShell)
                 {
@@ -851,7 +850,7 @@ void CActor::cam_Update(float dt, float fFOV)
 			_viewport_near = VIEWPORT_NEAR - 0.08 + viewportNearOffset;
 			//Cameras().ApplyDevice(_viewport_near);
 		}
-        firstPersonDeathDied = firstPersonDeathDiedNow;
+        m_first_person_death_died = firstPersonDeathDiedNow;
 	}
 
 	//Alundaio -psp always
@@ -871,16 +870,19 @@ void CActor::cam_Update(float dt, float fFOV)
 	float& cam_yaw_cur = cameras[eacFirstEye]->yaw;
 	float& cam_pitch_cur = cameras[eacFirstEye]->pitch;
 
-	static bool freelook_last_frame;
-	static float cam_yaw_prev = cam_yaw_cur;
-	static float cam_pitch_prev = cam_pitch_cur;
+	if (!m_fp_cam_prev_initialized)
+	{
+		m_fp_cam_yaw_prev = cam_yaw_cur;
+		m_fp_cam_pitch_prev = cam_pitch_cur;
+		m_fp_cam_prev_initialized = true;
+	}
 
-	fFPCamYawMagnitude = freelook_last_frame ? 0.f : (1.f - freelook_cam_control) * (angle_difference_signed(cam_yaw_prev, cam_yaw_cur) / Device.fTimeDelta); // L+ / R-
-	fFPCamPitchMagnitude = freelook_last_frame ? 0.f : (1.f - freelook_cam_control) * (angle_difference_signed(cam_pitch_prev, cam_pitch_cur) / Device.fTimeDelta); //U+ / D-
+	fFPCamYawMagnitude = m_freelook_last_frame ? 0.f : (1.f - freelook_cam_control) * (angle_difference_signed(m_fp_cam_yaw_prev, cam_yaw_cur) / Device.fTimeDelta); // L+ / R-
+	fFPCamPitchMagnitude = m_freelook_last_frame ? 0.f : (1.f - freelook_cam_control) * (angle_difference_signed(m_fp_cam_pitch_prev, cam_pitch_cur) / Device.fTimeDelta); //U+ / D-
 
-	freelook_last_frame = cam_freelook == eflDisabling;
-	cam_yaw_prev = cam_yaw_cur;
-	cam_pitch_prev = cam_pitch_cur;
+	m_freelook_last_frame = cam_freelook == eflDisabling;
+	m_fp_cam_yaw_prev = cam_yaw_cur;
+	m_fp_cam_pitch_prev = cam_pitch_cur;
 	//--#SM+ End#--
 
 #ifdef DEBUG

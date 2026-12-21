@@ -1,0 +1,458 @@
+if not xrrazom_lan then
+    return
+end
+
+local SPOT_TYPE = "ui_pda2_companion_location"
+local MAX_CHAT_LINES = 6
+local MAX_PARTY_SLOTS = 4
+local MAX_NAMETAGS = 8
+local CHAT_TTL_MS = 12000
+local HP_BAR_FULL_W = 142
+
+local hud_wnd = nil
+local chat_dialog = nil
+local spots_by_id = {}
+local chat_history = {}
+local last_nametag_visible = false
+local last_nametag_x = 0
+local last_nametag_y = 0
+local last_party_count = 0
+local last_remote_nicks = {}
+
+local function tr(id)
+    if game and game.translate_string then
+        return game.translate_string(id)
+    end
+    return id
+end
+
+local function to_ui(s)
+    if not s or s == "" then
+        return ""
+    end
+    if xrrazom_lan.utf8_to_ui then
+        return xrrazom_lan.utf8_to_ui(s)
+    end
+    return s
+end
+
+local function main_menu_open()
+    return device():is_paused()
+end
+
+local function append_chat(sender, text)
+    if not text or text == "" then
+        return
+    end
+    chat_history[#chat_history + 1] = {
+        sender = sender or "",
+        text = text,
+        expires_at = time_global() + CHAT_TTL_MS,
+    }
+    while #chat_history > MAX_CHAT_LINES do
+        table.remove(chat_history, 1)
+    end
+end
+
+local function get_remotes()
+    if xrrazom_lan.remote_players then
+        return xrrazom_lan.remote_players() or {}
+    end
+    local av = xrrazom_lan.avatar_status and xrrazom_lan.avatar_status() or nil
+    if av then
+        return { av }
+    end
+    return {}
+end
+
+local function remove_spot_by_id(id)
+    if id and level.map_has_object_spot and level.map_has_object_spot(id, SPOT_TYPE) ~= 0 then
+        level.map_remove_object_spot(id, SPOT_TYPE)
+    end
+    if id then
+        spots_by_id[id] = nil
+    end
+end
+
+local function remove_all_spots()
+    for id in pairs(spots_by_id) do
+        if level.map_has_object_spot and level.map_has_object_spot(id, SPOT_TYPE) ~= 0 then
+            level.map_remove_object_spot(id, SPOT_TYPE)
+        end
+    end
+    spots_by_id = {}
+end
+
+local function sync_spots(remotes)
+    local active = {}
+    for _, av in ipairs(remotes) do
+        if av and av.online and av.id and av.id < 65535 then
+            local hint = (av.nickname and av.nickname ~= "") and to_ui(av.nickname) or tr("ui_xrr_hud_guest")
+            active[av.id] = hint
+            if not spots_by_id[av.id] then
+                if level.map_add_object_spot then
+                    level.map_add_object_spot(av.id, SPOT_TYPE, hint)
+                    spots_by_id[av.id] = hint
+                end
+            elseif spots_by_id[av.id] ~= hint and level.map_change_spot_hint then
+                level.map_change_spot_hint(av.id, SPOT_TYPE, hint)
+                spots_by_id[av.id] = hint
+            end
+        end
+    end
+    local to_remove = {}
+    for id in pairs(spots_by_id) do
+        if not active[id] then
+            to_remove[#to_remove + 1] = id
+        end
+    end
+    for _, id in ipairs(to_remove) do
+        remove_spot_by_id(id)
+    end
+end
+
+local function count_spots()
+    local n = 0
+    for _ in pairs(spots_by_id) do
+        n = n + 1
+    end
+    return n
+end
+
+local function first_spot_id()
+    for id in pairs(spots_by_id) do
+        return id
+    end
+    return nil
+end
+
+class "XrrLanHud" (CUIScriptWnd)
+
+function XrrLanHud:__init() super()
+    self:SetWndRect(Frect():set(0, 0, 1024, 768))
+    self:Enable(false)
+
+    local xml = CScriptXmlInit()
+    xml:ParseFile("ui_xrr_lan_hud.xml")
+
+    self.party_slots = {}
+    for i = 1, MAX_PARTY_SLOTS do
+        local prefix = "party_slot_" .. i
+        local panel = xml:InitStatic(prefix, self)
+        self.party_slots[i] = {
+            panel = panel,
+            role_name = xml:InitTextWnd(prefix .. ":role_name", panel),
+            hp_bg = xml:InitStatic(prefix .. ":hp_bg", panel),
+            hp_fill = xml:InitStatic(prefix .. ":hp_fill", panel),
+            hp_text = xml:InitTextWnd(prefix .. ":hp_text", panel),
+            dist_text = xml:InitTextWnd(prefix .. ":dist_text", panel),
+        }
+        panel:Show(i == 1)
+    end
+
+    self.nametags = {}
+    for i = 1, MAX_NAMETAGS do
+        local tag = xml:InitTextWnd("nametag_" .. i, self)
+        tag:Show(false)
+        self.nametags[i] = tag
+    end
+
+    self.chat_feed = xml:InitStatic("chat_feed", self)
+    self.chat_lines = {}
+    for i = 1, MAX_CHAT_LINES do
+        self.chat_lines[i] = xml:InitTextWnd("chat_feed:chat_line_" .. i, self.chat_feed)
+        self.chat_lines[i]:SetText("")
+    end
+end
+
+function XrrLanHud:UpdateParty(state, is_host, remotes)
+    last_party_count = #remotes
+    last_remote_nicks = {}
+    for i, av in ipairs(remotes) do
+        last_remote_nicks[i] = av.nickname or ""
+    end
+
+    if state ~= "connected" or #remotes == 0 then
+        local slot = self.party_slots[1]
+        slot.panel:Show(true)
+        slot.role_name:SetText(tr("ui_xrr_hud_waiting"))
+        slot.hp_fill:SetWndSize(vector2():set(0, 8))
+        slot.hp_text:SetText("")
+        slot.dist_text:SetText("")
+        for i = 2, MAX_PARTY_SLOTS do
+            self.party_slots[i].panel:Show(false)
+        end
+        return
+    end
+
+    for i = 1, MAX_PARTY_SLOTS do
+        local slot = self.party_slots[i]
+        local av = remotes[i]
+        if not av or (xrrazom_lan.show_party_hud and not xrrazom_lan.show_party_hud()) then
+            slot.panel:Show(false)
+        else
+            slot.panel:Show(true)
+            local role_label = (av.is_host == true) and tr("ui_xrr_hud_host") or tr("ui_xrr_hud_guest")
+            local nick = (av.nickname and av.nickname ~= "") and to_ui(av.nickname) or role_label
+            slot.role_name:SetText(string.format("%s: %s", role_label, nick))
+
+            if not av.online then
+                slot.hp_fill:SetWndSize(vector2():set(0, 8))
+                slot.hp_text:SetText("")
+                slot.dist_text:SetText(tr("ui_xrr_hud_loading"))
+            else
+                local hp = av.alive and math.max(0, math.min(1, tonumber(av.health) or 1)) or 0
+                slot.hp_fill:SetWndSize(vector2():set(math.floor(HP_BAR_FULL_W * hp + 0.5), 8))
+                if hp > 0.6 then
+                    slot.hp_fill:SetTextureColor(GetARGB(235, 85, 210, 95))
+                elseif hp > 0.3 then
+                    slot.hp_fill:SetTextureColor(GetARGB(235, 235, 195, 60))
+                else
+                    slot.hp_fill:SetTextureColor(GetARGB(235, 225, 70, 65))
+                end
+                slot.hp_text:SetText(string.format("%d%%", math.floor(hp * 100 + 0.5)))
+
+                if not av.alive then
+                    slot.dist_text:SetText(tr("ui_xrr_hud_dead"))
+                elseif db.actor then
+                    local d = db.actor:position():distance_to(vector():set(av.x or 0, av.y or 0, av.z or 0))
+                    slot.dist_text:SetText(string.format(tr("ui_xrr_hud_dist_fmt"), math.floor(d + 0.5)))
+                end
+            end
+        end
+    end
+end
+
+function XrrLanHud:UpdateNametags(remotes)
+    last_nametag_visible = false
+    local hide_all = main_menu_open() or not game.world2ui_with_depth or
+        (xrrazom_lan.show_names and not xrrazom_lan.show_names())
+    local idx = 1
+    if not hide_all then
+        for _, av in ipairs(remotes) do
+            if idx > MAX_NAMETAGS then
+                break
+            end
+            if av and av.online and av.alive then
+                local head_pos = vector():set(av.x or 0, (av.y or 0) + 1.95, av.z or 0)
+                local p = game.world2ui_with_depth(head_pos, false, false)
+                if p and p.x > -9000 and p.z > 0.5 and p.z < 120 then
+                    local label = (av.nickname and av.nickname ~= "") and to_ui(av.nickname) or tr("ui_xrr_hud_guest")
+                    local tag = self.nametags[idx]
+                    tag:SetText(label)
+                    tag:SetWndPos(vector2():set(p.x - 110, p.y - 12))
+                    tag:Show(true)
+                    if not last_nametag_visible then
+                        last_nametag_visible = true
+                        last_nametag_x = p.x
+                        last_nametag_y = p.y
+                    end
+                    idx = idx + 1
+                end
+            end
+        end
+    end
+    for i = idx, MAX_NAMETAGS do
+        self.nametags[i]:Show(false)
+    end
+end
+
+function XrrLanHud:UpdateChat()
+    local now = time_global()
+    local visible = {}
+    for _, entry in ipairs(chat_history) do
+        if chat_dialog or now < entry.expires_at then
+            visible[#visible + 1] = entry
+        end
+    end
+    local start_idx = math.max(1, #visible - MAX_CHAT_LINES + 1)
+    local line = 1
+    for i = start_idx, #visible do
+        local e = visible[i]
+        self.chat_lines[line]:SetText(string.format("%s: %s", to_ui(e.sender), to_ui(e.text)))
+        line = line + 1
+    end
+    while line <= MAX_CHAT_LINES do
+        self.chat_lines[line]:SetText("")
+        line = line + 1
+    end
+end
+
+class "XrrChatInputDialog" (CUIScriptWnd)
+
+function XrrChatInputDialog:__init() super()
+    self:SetWndRect(Frect():set(0, 0, 1024, 768))
+    self:Enable(true)
+
+    local xml = CScriptXmlInit()
+    xml:ParseFile("ui_xrr_lan_hud.xml")
+    local panel = xml:InitStatic("chat_input_panel", self)
+
+    self.edit_chat = xml:InitEditBox("chat_input_panel:edit_chat", panel)
+    self.btn_send = xml:Init3tButton("chat_input_panel:btn_send", panel)
+    self:Register(self.btn_send, "btn_send")
+    self:AddCallback("btn_send", ui_events.BUTTON_CLICKED, self.OnSend, self)
+    self.edit_chat:CaptureFocus(true)
+end
+
+function XrrChatInputDialog:OnSend()
+    local text = (self.edit_chat:GetText() or ""):match("^%s*(.-)%s*$")
+    if text ~= "" then
+        send_chat(text)
+    end
+    self:Close()
+end
+
+function XrrChatInputDialog:Close()
+    if chat_dialog == self then
+        chat_dialog = nil
+    end
+    self:HideDialog()
+end
+
+function XrrChatInputDialog:OnKeyboard(dik, action)
+    if action == ui_events.WINDOW_KEY_PRESSED then
+        if dik == DIK_keys.DIK_RETURN or dik == DIK_keys.DIK_NUMPADENTER then
+            self:OnSend()
+            return true
+        elseif dik == DIK_keys.DIK_ESCAPE then
+            self:Close()
+            return true
+        end
+    end
+    return CUIScriptWnd.OnKeyboard(self, dik, action)
+end
+
+local function detach_hud()
+    if hud_wnd then
+        local hud = get_hud()
+        if hud and hud.RemoveDialogToRender then
+            hud:RemoveDialogToRender(hud_wnd)
+        end
+        hud_wnd = nil
+    end
+    if chat_dialog then
+        chat_dialog:Close()
+    end
+    remove_all_spots()
+    last_nametag_visible = false
+    last_party_count = 0
+    last_remote_nicks = {}
+end
+
+local function ensure_hud()
+    if not hud_wnd then
+        local hud = get_hud()
+        if hud and hud.AddDialogToRender then
+            hud_wnd = XrrLanHud()
+            hud:AddDialogToRender(hud_wnd)
+        end
+    end
+end
+
+function send_chat(text)
+    local ok, sender, clean = xrrazom_lan.send_chat(text)
+    if ok then
+        append_chat(sender, clean)
+        return true
+    end
+    return false
+end
+
+function status()
+    local sid = first_spot_id()
+    return {
+        hud_active = hud_wnd ~= nil,
+        spot_id = sid,
+        has_spot = sid ~= nil and level.map_has_object_spot ~= nil and level.map_has_object_spot(sid, SPOT_TYPE) ~= 0,
+        spot_count = count_spots(),
+        party_count = last_party_count,
+        remote_nicks = last_remote_nicks,
+        nametag_visible = last_nametag_visible,
+        nametag_x = last_nametag_x,
+        nametag_y = last_nametag_y,
+        chat_count = #chat_history,
+        last_chat = chat_history[#chat_history],
+    }
+end
+
+local function on_actor_update()
+    if device().precache_frame ~= 0 or not db.actor then
+        return
+    end
+    if xrrazom_lan.online_enabled and not xrrazom_lan.online_enabled() then
+        if hud_wnd or next(spots_by_id) ~= nil then
+            detach_hud()
+        end
+        return
+    end
+    local state, is_host = xrrazom_lan.status()
+    if state == "idle" then
+        if hud_wnd or next(spots_by_id) ~= nil then
+            detach_hud()
+        end
+        return
+    end
+
+    ensure_hud()
+
+    local incoming = xrrazom_lan.take_chat and xrrazom_lan.take_chat() or {}
+    for _, msg in ipairs(incoming) do
+        append_chat(msg.sender, msg.text)
+    end
+
+    local remotes = get_remotes()
+    sync_spots(remotes)
+
+    if hud_wnd then
+        hud_wnd:UpdateParty(state, is_host, remotes)
+        hud_wnd:UpdateNametags(remotes)
+        hud_wnd:UpdateChat()
+    end
+end
+
+local function on_key_press(key)
+    if key ~= DIK_keys.DIK_Y then
+        return
+    end
+    if chat_dialog or main_menu_open() then
+        return
+    end
+    if xrrazom_lan.status() ~= "connected" then
+        return
+    end
+    if actor_menu and actor_menu.is_shown and actor_menu.is_shown() then
+        return
+    end
+    local am = ActorMenu and ActorMenu.get_actor_menu and ActorMenu.get_actor_menu()
+    if am and am.IsShown and am:IsShown() then
+        return
+    end
+    local pda = ActorMenu and ActorMenu.get_pda_menu and ActorMenu.get_pda_menu()
+    if pda and pda.IsShown and pda:IsShown() then
+        return
+    end
+    chat_dialog = XrrChatInputDialog()
+    chat_dialog:ShowDialog(true)
+end
+
+local function on_object_net_spawn(obj)
+    if not obj or xrrazom_lan.status() ~= "connected" then
+        return
+    end
+    sync_spots(get_remotes())
+end
+
+local function on_object_net_destroy(obj)
+    if obj and spots_by_id[obj:id()] then
+        remove_spot_by_id(obj:id())
+    end
+end
+
+function on_game_start()
+    RegisterScriptCallback("actor_on_update", on_actor_update)
+    RegisterScriptCallback("actor_on_net_destroy", detach_hud)
+    RegisterScriptCallback("on_key_press", on_key_press)
+    RegisterScriptCallback("game_object_on_net_spawn", on_object_net_spawn)
+    RegisterScriptCallback("game_object_on_net_destroy", on_object_net_destroy)
+end

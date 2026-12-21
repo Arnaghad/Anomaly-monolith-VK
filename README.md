@@ -24,6 +24,11 @@
 - **Full Renderer Matrix (`XRAY_BUILD_LEGACY_R1_R3=ON`):** Builds `xrEngine.exe` (Vulkan R5 + DX11 R4) alongside standalone `xrEngine_R1.exe` (DX8), `xrEngine_R2.exe` (DX9), and `xrEngine_R3.exe` (DX10).
 - **Custom Win32 Launcher (`AnomalyLauncher.exe`):** Supports Vulkan (R5), DirectX 8–11, AVX selection, and Render Thread configuration.
 
+### Co-op Multiplayer (xrRazom)
+- **Single Unified Executable with Runtime Toggles (`src/xrGame/xrRazom/`):** Co-op architecture, wire protocol, and gameplay synchronization ported from **[Riabkov/xray-monolith-xrRazom](https://github.com/Riabkov/xray-monolith-xrRazom)** (`da09260697f879a6cd72e34c168e12fcc55a18cd`). Configure via in-game **Options → Co-op** or console (`xrr_online`, `xrr_steam`, `xrr_host_steam`, `xrr_max_players` 2–8, `xrr_lan_port`, HUD toggles); zero sockets are opened when online mode is off.
+- **Dual Transport (LAN UDP + Dynamic Steamworks):** Direct LAN UDP powered by Valve **GameNetworkingSockets v1.5.1** (protobuf v3.21.12), plus optional dynamic loading of the **Steamworks SDK (`AppID 41700`, Call of Pripyat)** at runtime with no hard dependency on `libsteam_api.so` / `steam_api64.dll`.
+- **Universal Player Identity & Cross-Platform Play:** Peer persistence (`<save>.xrr_peers` v20) matches by `player_id` first (`SteamID64` or persistent `lan_id`) with safe nickname fallback and cross-Steam-account hijack protection. Tested bidirectionally between Linux and Windows (`xrr_gns_transport_smoke`, `xrr_lan_session_smoke --session`, and content fingerprint parity).
+
 ### Engine, Physics, Scripting & Localization
 - **Bullet3 Physics (`src/3rd party/bullet3/`, `src/xrPhysics/bullet/`):** Integrated Bullet3 world, collision/BVH contracts, and island solver.
 - **LuaJIT 2.1 GC64:** Upgraded LuaJIT runtime with automatic `.scop` save migration (`src/3rd party/lua-extensions/scop_save_migrator.*`).
@@ -43,6 +48,7 @@
 | `src/Layers/xrRenderPC_R4/` | Direct3D 11 renderer for `-r4` |
 | `src/Layers/xrRenderPC_R1..R3/` | Legacy DX8/DX9/DX10 renderers ported to CMake/MinGW |
 | `src/xrPhysics/bullet/` | Bullet3 physics world, material matrix, and BVH integration |
+| `src/xrGame/xrRazom/` | Co-op multiplayer module ported from `Riabkov/xray-monolith-xrRazom` (GNS LAN, dynamic Steamworks, sync, avatars) |
 | `src/launcher/` | Native Windows (`AnomalyLauncher.exe`) and Linux (`AnomalyVK`) launchers |
 | `gamedata/` | Engine overlay scripts, configs (`eng`/`ukr`), and shaders required by the modded engine |
 | `tests/` | Contract and smoke tests (H0–H5 PAL, Vulkan RHI, skinning, shadows, physics, LuaJIT GC64, launcher) |
@@ -68,6 +74,19 @@
 | `windows-x64-cross-legacy-release` | Windows x64 | Full R1–R5 `x86-64-v3` + Vulkan + `AnomalyLauncher.exe` |
 | `windows-x64-cross-legacy-baseline` | Windows x64 | Baseline x64 R1–R4 (no AVX2/V3, no Vulkan) |
 | `windows-x64-release` / `windows-x64-debug` | Windows x64 | Native Windows MinGW-w64 GCC + Ninja builds |
+| `windows-x64-xrrazom-release` | Windows x64 | Native R4/R5 build with xrRazom and loopback transport tests |
+
+### Native Windows with MSYS2
+
+Use the MINGW64 environment with GCC, CMake, Ninja, Python 3, SDL3, Vulkan, ICU, libjpeg, libogg and libvorbis. The packaging test also uses MSYS2 Bash and coreutils. The xrRazom preset looks for installed GameNetworkingSockets and Protobuf packages under `build/xrr-deps/gns-win` and `build/xrr-deps/protobuf-win`. Use `-DXRAY_ANOMALY_DIR=C:/path/to/Anomaly` at configure time to override the test data directory.
+
+```bash
+cmake --preset windows-x64-xrrazom-release
+cmake --build --preset windows-x64-xrrazom-release
+ctest --preset windows-x64-xrrazom-release --output-on-failure
+```
+
+Keep the build's `bin/` and `tools/` directories together when staging on Windows. The localization script uses `tools/xray_stage_lzo.dll` to read compressed archives. Only the game runtime DLLs are copied to the distribution. Use a separate target directory because staging replaces its `bin/` contents.
 
 ### Example Build Commands
 
@@ -104,8 +123,12 @@ Use `tools/stage_anomaly_dir.sh` to assemble or update a playable directory:
 # Stage native Linux build
 ./tools/stage_anomaly_dir.sh --platform linux --target /path/to/Anomaly-Monolith-VK-Linux --source-anomaly /path/to/Anomaly
 
-# Stage Windows build (includes Monolith R1–R5 EXEs, DLLs, and AnomalyLauncher.exe)
+# Stage Windows R4/R5 with the original DX8–10 binaries and AnomalyLauncher.exe
 ./tools/stage_anomaly_dir.sh --platform windows --target /path/to/Anomaly-Monolith-VK-Windows --source-anomaly /path/to/Anomaly
+
+# Native MSYS2 example using an explicit build directory
+bash tools/stage_anomaly_dir.sh --platform windows --win-bin-dir build/windows-x64-xrrazom-release/bin \
+    --source-anomaly C:/Games/Anomaly --target C:/Games/Anomaly-Windows-Test
 ```
 
 ### Launching
@@ -126,6 +149,7 @@ Use `tools/stage_anomaly_dir.sh` to assemble or update a playable directory:
 ## Documentation
 
 - [R5 Performance Architecture & Benchmark Log](docs/r5_performance_architecture_plan.md)
+- [xrRazom Co-op Integration Plan](docs/xrrazom_integration_plan.md)
 - [Vulkan R5 Fixes & Parity Notes](docs/vk_r5_fixes_plan.md)
 - [Vulkan R5 GTAO Plan](docs/vk_r5_gtao_plan.md)
 - [Bullet3 Physics Integration Plan (H5)](docs/h5_physics_bullet_plan.md)
@@ -137,5 +161,6 @@ Use `tools/stage_anomaly_dir.sh` to assemble or update a playable directory:
 ## Credits & License
 
 - Upstream engine patches and modded-exes base: **[themrdemonized/xray-monolith](https://github.com/themrdemonized/xray-monolith)**
+- Co-op multiplayer (`xrRazom`) architecture, protocol, and gameplay synchronization ported from **[Riabkov/xray-monolith-xrRazom](https://github.com/Riabkov/xray-monolith-xrRazom)** (revision `da09260697f879a6cd72e34c168e12fcc55a18cd`), using Valve **GameNetworkingSockets v1.5.1** and **Protocol Buffers v3.21.12** (see [NOTICE.txt](NOTICE.txt)).
 - Built upon the work of **S.T.A.L.K.E.R. Anomaly**, **OpenXRay**, **IX-Ray**, and **Call of Chernobyl** communities.
 - Based on the **X-Ray 1.6 Engine** originally developed by **GSC Game World**. Any use and modification of this engine is permitted for **non-commercial use only** (see [License.txt](License.txt)).

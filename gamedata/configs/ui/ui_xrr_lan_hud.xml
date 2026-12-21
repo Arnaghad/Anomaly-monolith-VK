@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="utf-8"?>
+<w>
+    <party_slot_1 x="16" y="185" width="224" height="58" stretch="1">
+        <texture r="20" g="24" b="20" a="155">ui_inGame2_edit_box_1</texture>
+        <role_name x="10" y="6" width="204" height="20">
+            <text r="245" g="225" b="160" font="letterica16" align="l" vert_align="c"/>
+        </role_name>
+        <hp_bg x="10" y="30" width="144" height="10" stretch="1">
+            <texture r="40" g="40" b="40" a="200">ui_inGame2_edit_box_1</texture>
+        </hp_bg>
+        <hp_fill x="11" y="31" width="142" height="8" stretch="1">
+            <texture r="85" g="210" b="95" a="235">ui_inGame2_edit_box_1</texture>
+        </hp_fill>
+        <hp_text x="160" y="25" width="54" height="20">
+            <text r="230" g="230" b="230" font="letterica16" align="r" vert_align="c"/>
+        </hp_text>
+        <dist_text x="10" y="40" width="204" height="16">
+            <text r="190" g="210" b="190" font="letterica16" align="l" vert_align="c"/>
+        </dist_text>
+    </party_slot_1>
+    <party_slot_2 x="16" y="249" width="224" height="58" stretch="1">
+        <texture r="20" g="24" b="20" a="155">ui_inGame2_edit_box_1</texture>
+        <role_name x="10" y="6" width="204" height="20">
+            <text r="245" g="225" b="160" font="letterica16" align="l" vert_align="c"/>
+        </role_name>
+        <hp_bg x="10" y="30" width="144" height="10" stretch="1">
+            <texture r="40" g="40" b="40" a="200">ui_inGame2_edit_box_1</texture>
+        </hp_bg>
+        <hp_fill x="11" y="31" width="142" height="8" stretch="1">
+            <texture r="85" g="210" b="95" a="235">ui_inGame2_edit_box_1</texture>
+        </hp_fill>
+        <hp_text x="160" y="25" width="54" height="20">
+            <text r="230" g="230" b="230" font="letterica16" align="r" vert_align="c"/>
+        </hp_text>
+        <dist_text x="10" y="40" width="204" height="16">
+            <text r="190" g="210" b="190" font="letterica16" align="l" vert_align="c"/>
+        </dist_text>
+    </party_slot_2>
+    <party_slot_3 x="16" y="313" width="224" height="58" stretch="1">
+        <texture r="20" g="24" b="20" a="155">ui_inGame2_edit_box_1</texture>
+        <role_name x="10" y="6" width="204" height="20">
+            <text r="245" g="225" b="160" font="letterica16" align="l" vert_align="c"/>
+        </role_name>
+        <hp_bg x="10" y="30" width="144" height="10" stretch="1">
+            <texture r="40" g="40" b="40" a="200">ui_inGame2_edit_box_1</texture>
+        </hp_bg>
+        <hp_fill x="11" y="31" width="142" height="8" stretch="1">
+            <texture r="85" g="210" b="95" a="235">ui_inGame2_edit_box_1</texture>
+        </hp_fill>
+        <hp_text x="160" y="25" width="54" height="20">
+            <text r="230" g="230" b="230" font="letterica16" align="r" vert_align="c"/>
+        </hp_text>
+        <dist_text x="10" y="40" width="204" height="16">
+            <text r="190" g="210" b="190" font="letterica16" align="l" vert_align="c"/>
+        </dist_text>
+    </party_slot_3>
+    <party_slot_4 x="16" y="377" width="224" height="58" stretch="1">
+        <texture r="20" g="24" b="20" a="155">ui_inGame2_edit_box_1</texture>
+        <role_name x="10" y="6" width="204" height="20">
+            <text r="245" g="225" b="160" font="letterica16" align="l" vert_align="c"/>
+        </role_name>
+        <hp_bg x="10" y="30" width="144" height="10" stretch="1">
+            <texture r="40" g="40" b="40" a="200">ui_inGame2_edit_box_1</texture>
+        </hp_bg>
+        <hp_fill x="11" y="31" width="142" height="8" stretch="1">
+            <texture r="85" g="210" b="95" a="235">ui_inGame2_edit_box_1</texture>
+        </hp_fill>
+        <hp_text x="160" y="25" width="54" height="20">
+            <text r="230" g="230" b="230" font="letterica16" align="r" vert_align="c"/>
+        </hp_text>
+        <dist_text x="10" y="40" width="204" height="16">
+            <text r="190" g="210" b="190" font="letterica16" align="l" vert_align="c"/>
+        </dist_text>
+    </party_slot_4>
+
+    <nametag_1 x="0" y="0" width="220" height="24">
+        <text r="130" g="255" b="145" font="letterica16" align="c" vert_align="c"/>
+    </nametag_1>
+    <nametag_2 x="0" y="0" width="220" height="24">
+        <text r="130" g="255" b="145" font="letterica16" align="c" vert_align="c"/>
+    </nametag_2>
+    <nametag_3 x="0" y="0" width="220" height="24">
+        <text r="130" g="255" b="145" font="letterica16" align="c" vert_align="c"/>
+    </nametag_3>
+    <nametag_4 x="0" y="0" width="220" height="24">
+        <text r="130" g="255" b="145" font="letterica16" align="c" vert_align="c"/>
+    </nametag_4>
+    <nametag_5 x="0" y="0" width="220" height="24">
+        <text r="130" g="255" b="145" font="letterica16" align="c" vert_align="c"/>
+    </nametag_5>
+    <nametag_6 x="0" y="0" width="220" height="24">
+        <text r="130" g="255" b="145" font="letterica16" align="c" vert_align="c"/>
+    </nametag_6>
+    <nametag_7 x="0" y="0" width="220" height="24">
+        <text r="130" g="255" b="145" font="letterica16" align="c" vert_align="c"/>
+    </nametag_7>
+    <nametag_8 x="0" y="0" width="220" height="24">
+        <text r="130" g="255" b="145" font="letterica16" align="c" vert_align="c"/>
+    </nametag_8>
+
+    <chat_feed x="16" y="520" width="440" height="136">
+        <chat_line_1 x="0" y="0" width="440" height="22">
+            <text r="240" g="240" b="220" font="letterica16" align="l" vert_align="c"/>
+        </chat_line_1>
+        <chat_line_2 x="0" y="22" width="440" height="22">
+            <text r="240" g="240" b="220" font="letterica16" align="l" vert_align="c"/>
+        </chat_line_2>
+        <chat_line_3 x="0" y="44" width="440" height="22">
+            <text r="240" g="240" b="220" font="letterica16" align="l" vert_align="c"/>
+        </chat_line_3>
+        <chat_line_4 x="0" y="66" width="440" height="22">
+            <text r="240" g="240" b="220" font="letterica16" align="l" vert_align="c"/>
+        </chat_line_4>
+        <chat_line_5 x="0" y="88" width="440" height="22">
+            <text r="240" g="240" b="220" font="letterica16" align="l" vert_align="c"/>
+        </chat_line_5>
+        <chat_line_6 x="0" y="110" width="440" height="22">
+            <text r="240" g="240" b="220" font="letterica16" align="l" vert_align="c"/>
+        </chat_line_6>
+    </chat_feed>
+
+    <chat_input_panel x="16" y="664" width="520" height="46" stretch="1">
+        <texture r="20" g="24" b="20" a="220">ui_inGame2_edit_box_1</texture>
+        <edit_chat x="10" y="9" width="380" height="28" max_symb_count="160">
+            <text x="6" font="letterica16" vert_align="c"/>
+            <texture>ui_inGame2_edit_box_1</texture>
+        </edit_chat>
+        <btn_send x="398" y="7" width="112" height="32">
+            <texture>ui_button_ordinary</texture>
+            <text font="letterica16" align="c">ui_xrr_chat_send</text>
+        </btn_send>
+    </chat_input_panel>
+</w>

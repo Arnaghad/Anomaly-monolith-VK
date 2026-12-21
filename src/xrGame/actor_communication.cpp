@@ -30,6 +30,9 @@
 #include "ai/monsters/basemonster/base_monster.h"
 #include "ai/trader/ai_trader.h"
 #include "Flashlight.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_env.h"
+#endif
 
 void CActor::AddGameNews(GAME_NEWS_DATA& news_data)
 {
@@ -48,6 +51,11 @@ bool CActor::OnReceiveInfo(shared_str info_id) const
 {
 	if (!CInventoryOwner::OnReceiveInfo(info_id))
 		return false;
+
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (this == g_actor && info_id.size())
+		xrr::on_local_info_portion_given(info_id.c_str());
+#endif
 
 	CInfoPortion info_portion;
 	info_portion.Load(info_id);
@@ -72,7 +80,14 @@ bool CActor::OnReceiveInfo(shared_str info_id) const
 
 void CActor::OnDisableInfo(shared_str info_id) const
 {
+#ifdef XRAY_ENABLE_XRRAZOM
+	const bool xrr_had_info = (this == g_actor && info_id.size() && HasInfo(info_id));
+#endif
 	CInventoryOwner::OnDisableInfo(info_id);
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (xrr_had_info)
+		xrr::on_local_info_portion_disabled(info_id.c_str());
+#endif
 
 	if (!CurrentGameUI())
 		return;

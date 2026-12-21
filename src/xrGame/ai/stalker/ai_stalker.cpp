@@ -609,6 +609,11 @@ void CAI_Stalker::reload(LPCSTR section)
 
 void CAI_Stalker::Die(CObject* who)
 {
+	if (passive_creature_mirror())
+	{
+		inherited::Die(who);
+		return;
+	}
 	movement().on_death();
 
 	notify_on_wounded_or_killed(who);
@@ -813,10 +818,24 @@ BOOL CAI_Stalker::net_Spawn(CSE_Abstract* DC)
 		movement().locations().Load(*SpecificCharacter().terrain_sect());
 	}
 
-	sight().update();
-	Exec_Look(.001f);
+	if (!passive_creature_mirror())
+	{
+		sight().update();
+		Exec_Look(.001f);
+	}
 
 	m_pPhysics_support->in_NetSpawn(e);
+	if (passive_creature_mirror())
+	{
+		sight().enable(false);
+		if (g_Alive())
+		{
+			m_pPhysics_support->movement()->DisableCharacter();
+			animation().update();
+			animation().remove_bone_callbacks();
+		}
+		return TRUE;
+	}
 
 	// LookAtActor feature
 	if (g_Alive())
@@ -1031,6 +1050,13 @@ void CAI_Stalker::destroy_anim_mov_ctrl()
 
 void CAI_Stalker::UpdateCL()
 {
+	if (passive_creature_mirror())
+	{
+		inherited::UpdateCL();
+		if (!g_Alive() && m_pPhysics_support)
+			m_pPhysics_support->in_UpdateCL();
+		return;
+	}
 	START_PROFILE("stalker")
 		START_PROFILE("stalker/client_update")
 			VERIFY2(PPhysicsShell()||getEnabled(), *cName());

@@ -7,6 +7,7 @@
 #include "Level.h"
 #include "Actor.h"
 #include "script_game_object.h"
+#include "xrServer_Objects_ALife_Items.h"
 
 CWeaponShotgun::CWeaponShotgun()
 {
@@ -16,6 +17,23 @@ CWeaponShotgun::CWeaponShotgun()
 
 CWeaponShotgun::~CWeaponShotgun()
 {
+}
+
+BOOL CWeaponShotgun::net_Spawn(CSE_Abstract* DC)
+{
+	if (!inherited::net_Spawn(DC))
+		return FALSE;
+
+	if (const auto* se = smart_cast<const CSE_ALifeItemWeaponShotGun*>(DC); se && !se->m_AmmoIDs.empty())
+	{
+		for (u32 i = 0; i < se->m_AmmoIDs.size() && i < m_magazine.size(); ++i)
+		{
+			const u8 t = se->m_AmmoIDs[i];
+			if (t < m_ammoTypes.size() && t != m_magazine[i].m_LocalAmmoType)
+				m_magazine[i].Load(m_ammoTypes[t].c_str(), t, m_APk);
+		}
+	}
+	return TRUE;
 }
 
 void CWeaponShotgun::net_Destroy()

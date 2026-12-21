@@ -40,6 +40,7 @@ public:
 	IC CALifeSwitchManager(xrServer* server, LPCSTR section);
 	virtual ~CALifeSwitchManager();
 	void switch_object(CSE_ALifeDynamicObject* object);
+	bool player_within_switch_distance(const Fvector& position, float distance) const;
 	IC float online_distance() const;
 	IC float offline_distance() const;
 	IC float switch_distance() const;

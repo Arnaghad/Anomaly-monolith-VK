@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <bitset>
+#include <optional>
 
 namespace xrr
 {
@@ -23,14 +24,20 @@ bool skip_stringz(std::span<const std::uint8_t>& bytes, std::size_t capacity, bo
     return true;
 }
 
-bool verify_spawn(std::span<const std::uint8_t> bytes, std::bitset<no_entity>& seen)
+struct SpawnIdentity
+{
+    std::uint16_t id;
+    std::uint16_t parent;
+};
+
+std::optional<SpawnIdentity> verify_spawn(std::span<const std::uint8_t> bytes)
 {
     WireReader type(bytes);
     if (bytes.size() > NET_PacketSizeLimit || type.u16() != M_SPAWN)
-        return false;
+        return std::nullopt;
     bytes = bytes.subspan(2);
     if (!skip_stringz(bytes, 64, false) || !skip_stringz(bytes, 256, true))
-        return false;
+        return std::nullopt;
 
     WireReader spawn(bytes);
     spawn.bytes(28); // Game ID, respawn point, position, angles and respawn time.
@@ -39,18 +46,22 @@ bool verify_spawn(std::span<const std::uint8_t> bytes, std::bitset<no_entity>& s
     spawn.u16(); // Phantom ID.
     const auto flags = spawn.u16();
     if ((flags & M_SPAWN_VERSION) == 0 || (flags & (M_SPAWN_OBJECT_ASPLAYER | M_SPAWN_OBJECT_PHANTOM)) != 0 ||
-        spawn.u16() != world_rows_spawn_version || id == 0 || id == no_entity || seen[id] ||
-        (parent != no_entity && !seen[parent]))
-        return false;
+        spawn.u16() != world_rows_spawn_version || id == 0 || id == no_entity)
+        return std::nullopt;
 
     spawn.bytes(4); // Game type and script version.
     spawn.bytes(spawn.u16()); // Saved client data.
     spawn.u16(); // Spawn point ID.
     const auto state_size = spawn.u16();
     if (!spawn.good() || state_size <= 2 || static_cast<std::size_t>(state_size - 2) != spawn.remaining())
-        return false;
-    seen.set(id);
-    return true;
+        return std::nullopt;
+    return SpawnIdentity{id, parent};
+}
+
+bool verify_update(std::span<const std::uint8_t> bytes)
+{
+    WireReader type(bytes);
+    return bytes.size() <= NET_PacketSizeLimit && type.u16() == M_UPDATE && type.good();
 }
 
 std::expected<std::uint32_t, const char*> verify_raw_rows(std::span<const std::uint8_t> raw)
@@ -65,16 +76,34 @@ std::expected<std::uint32_t, const char*> verify_raw_rows(std::span<const std::u
     {
         const auto spawn = reader.bytes(reader.u16());
         const auto update = reader.bytes(reader.u16());
-        WireReader update_type(update);
-        if (!reader.good() || !verify_spawn(spawn, seen) || update.size() > NET_PacketSizeLimit ||
-            update_type.u16() != M_UPDATE || !update_type.good())
+        const auto identity = verify_spawn(spawn);
+        if (!reader.good() || !identity || !verify_update(update) || seen[identity->id] ||
+            (identity->parent != no_entity && !seen[identity->parent]))
             return std::unexpected("Invalid xrRazom world row or parent order");
+        seen.set(identity->id);
     }
     // The donor's two extension tables are reserved for later replication work.
     if (reader.u32() != 0 || reader.u32() != 0 || !reader.finished())
         return std::unexpected("Unsupported xrRazom world row extensions or trailing data");
     return count;
 }
+}
+
+std::expected<RootSaveRow, const char*> verify_root_save_row(std::span<const std::uint8_t> row, std::uint16_t id)
+{
+    return verify_item_save_row(row, id, no_entity);
+}
+
+std::expected<RootSaveRow, const char*> verify_item_save_row(
+    std::span<const std::uint8_t> row, std::uint16_t id, std::uint16_t expected_parent)
+{
+    WireReader reader(row);
+    const auto spawn = reader.bytes(reader.u16());
+    const auto update = reader.bytes(reader.u16());
+    const auto identity = verify_spawn(spawn);
+    if (!reader.finished() || !identity || identity->id != id || identity->parent != expected_parent || !verify_update(update))
+        return std::unexpected("Invalid xrRazom item save row");
+    return RootSaveRow{spawn, update};
 }
 
 std::expected<PackedWorldRows, const char*> pack_world_rows(std::span<const std::uint8_t> raw)

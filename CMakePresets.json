@@ -61,6 +61,7 @@
         "XRAY_USE_SDL3": "ON",
         "XRAY_USE_MIMALLOC": "OFF",
         "XRAY_ENABLE_TESTS": "ON",
+        "XRAY_ENABLE_XRRAZOM": "ON",
         "XRAY_BUILD_LEGACY_R1_R3": "OFF",
         "XRAY_ANOMALY_DIR": "C:/Anomaly"
       }
@@ -154,6 +155,7 @@
         "XRAY_USE_SDL3": "ON",
         "XRAY_USE_MIMALLOC": "OFF",
         "XRAY_ENABLE_TESTS": "ON",
+        "XRAY_ENABLE_XRRAZOM": "ON",
         "XRAY_BUILD_LEGACY_R1_R3": "OFF",
         "XRAY_BUILD_LINUX_FULL_ENGINE": "ON",
         "XRAY_ANOMALY_DIR": "/home/hturuta/Stalker/Anomaly"
@@ -175,6 +177,17 @@
       "binaryDir": "${sourceDir}/build/windows-x64-cross-xrrazom-release",
       "cacheVariables": {
         "XRAY_ENABLE_XRRAZOM": "ON"
+      }
+    },
+    {
+      "name": "windows-x64-xrrazom-release",
+      "displayName": "Windows x64 Native Release with xrRazom LAN",
+      "inherits": "windows-x64-release",
+      "binaryDir": "${sourceDir}/build/windows-x64-xrrazom-release",
+      "cacheVariables": {
+        "XRAY_ENABLE_XRRAZOM": "ON",
+        "XRAY_BUILD_XRRAZOM_TRANSPORT_TESTS": "ON",
+        "XRAY_ANOMALY_DIR": "${sourceDir}/../Anomaly-Monolith-VK-Windows"
       }
     }
   ],
@@ -222,6 +235,10 @@
     {
       "name": "windows-x64-cross-xrrazom-release",
       "configurePreset": "windows-x64-cross-xrrazom-release"
+    },
+    {
+      "name": "windows-x64-xrrazom-release",
+      "configurePreset": "windows-x64-xrrazom-release"
     }
   ],
   "testPresets": [
@@ -263,6 +280,13 @@
     {
       "name": "linux-x64-xrrazom-release",
       "configurePreset": "linux-x64-xrrazom-release",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "windows-x64-xrrazom-release",
+      "configurePreset": "windows-x64-xrrazom-release",
       "output": {
         "outputOnFailure": true
       }

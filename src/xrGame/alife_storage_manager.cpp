@@ -22,6 +22,9 @@
 #include "string_table.h"
 #include "../xrEngine/IGame_Persistent.h"
 #include "autosave_manager.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_world.h"
+#endif
 //Alundaio
 #ifdef ENGINE_LUA_ALIFE_STORAGE_MANAGER_CALLBACKS
 #include "pch_script.h"
@@ -76,6 +79,9 @@ void CALifeStorageManager::save(LPCSTR save_name_no_check, bool update_name)
 	if (ai().script_engine().functor("alife_storage_manager.CALifeStorageManager_before_save", funct1))
 		funct1((LPCSTR)m_save_name);
 #endif
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr::on_alife_before_save();
+#endif
 	//-Alundaio
 
 	u32 source_count;
@@ -117,6 +123,9 @@ void CALifeStorageManager::save(LPCSTR save_name_no_check, bool update_name)
 	::luabind::functor<void> funct2;
 	if (ai().script_engine().functor("alife_storage_manager.CALifeStorageManager_save", funct2))
 		funct2((LPCSTR)m_save_name);
+#endif
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr::on_alife_after_save(temp);
 #endif
 	//-Alundaio
 
@@ -161,6 +170,10 @@ void CALifeStorageManager::load(void* buffer, const u32& buffer_size, LPCSTR fil
 	}
 
 	registry().load(source);
+
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr::on_alife_ids_restored(file_name, server());
+#endif
 
 	can_register_objects(true);
 

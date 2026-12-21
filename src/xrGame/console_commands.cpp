@@ -43,6 +43,9 @@
 #include "saved_game_wrapper.h"
 #include "level_graph.h"
 #include "game_graph.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_world.h"
+#endif
 //#include "../xrEngine/resourcemanager.h"
 //#include "../xrEngine/doug_lea_memory_allocator.h"
 #include "cameralook.h"
@@ -1071,6 +1074,13 @@ public:
 			Msg("cannot make saved game because actor is dead :(");
 			return;
 		}
+#ifdef XRAY_ENABLE_XRRAZOM
+		if (xrr::is_lan_guest())
+		{
+			xrr::request_guest_save(args);
+			return;
+		}
+#endif
 
 		Console->Execute("stat_memory");
 
@@ -1156,6 +1166,13 @@ public:
 			Log("! Specify file name!");
 			return;
 		}
+#ifdef XRAY_ENABLE_XRRAZOM
+		if (xrr::is_lan_guest())
+		{
+			xrr::request_guest_load_last_save(saved_game);
+			return;
+		}
+#endif
 
 		if (!CSavedGameWrapper::saved_game_exist(saved_game))
 		{
@@ -1232,6 +1249,13 @@ public:
 			xr_strcpy(g_last_saved_game, saved_game);
 			return;
 		}
+#ifdef XRAY_ENABLE_XRRAZOM
+		if (xrr::is_lan_guest())
+		{
+			xrr::request_guest_load_last_save(nullptr);
+			return;
+		}
+#endif
 
 		if (!*g_last_saved_game)
 		{

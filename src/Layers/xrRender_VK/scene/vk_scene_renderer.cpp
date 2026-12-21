@@ -40,6 +40,26 @@ constexpr u32 full_light_mask(u32 count) noexcept
 }
 
 char const* k_local_lighting_hlsl = R"(
+float3 perturb_normal(float3 N, float3 world_pos, float2 uv, float3 n_ts)
+{
+    float3 dp1 = ddx(world_pos);
+    float3 dp2 = ddy(world_pos);
+    float2 duv1 = ddx(uv);
+    float2 duv2 = ddy(uv);
+    float3 dp2perp = cross(dp2, N);
+    float3 dp1perp = cross(N, dp1);
+    float3 T = dp2perp * duv1.x + dp1perp * duv2.x;
+    float3 B = dp2perp * duv1.y + dp1perp * duv2.y;
+    float max_tb = max(dot(T, T), dot(B, B));
+    // Both derivatives shrink as the camera approaches. A fixed epsilon on
+    // the squared frame length would drop valid normal maps at close range.
+    if (max_tb <= 0.0f)
+        return N;
+    float invmax = rsqrt(max_tb);
+    float3x3 TBN = float3x3(T * invmax, B * invmax, N);
+    return normalize(mul(n_ts, TBN));
+}
+
 float pow075(float x)
 {
     float r = sqrt(max(x, 0.0f));
@@ -532,24 +552,6 @@ float3 apply_fog(float3 col, float3 world_pos, bool additive, bool linear_mode)
         return col * (1.0f - f);
     float3 fog_c = linear_mode ? srgb_to_linear(projection_params.rgb) : projection_params.rgb;
     return lerp(col, fog_c, f);
-}
-
-float3 perturb_normal(float3 N, float3 world_pos, float2 uv, float3 n_ts)
-{
-    float3 dp1 = ddx(world_pos);
-    float3 dp2 = ddy(world_pos);
-    float2 duv1 = ddx(uv);
-    float2 duv2 = ddy(uv);
-    float3 dp2perp = cross(dp2, N);
-    float3 dp1perp = cross(N, dp1);
-    float3 T = dp2perp * duv1.x + dp1perp * duv2.x;
-    float3 B = dp2perp * duv1.y + dp1perp * duv2.y;
-    float max_tb = max(dot(T, T), dot(B, B));
-    if (max_tb <= 0.0f)
-        return N;
-    float invmax = rsqrt(max_tb);
-    float3x3 TBN = float3x3(T * invmax, B * invmax, N);
-    return normalize(mul(n_ts, TBN));
 }
 
 #if USE_SHADOW_ATLAS
@@ -1110,24 +1112,6 @@ float3 apply_fog(float3 col, float3 world_pos, bool additive, bool linear_mode)
         return col * (1.0f - f);
     float3 fog_c = linear_mode ? srgb_to_linear(projection_params.rgb) : projection_params.rgb;
     return lerp(col, fog_c, f);
-}
-
-float3 perturb_normal(float3 N, float3 world_pos, float2 uv, float3 n_ts)
-{
-    float3 dp1 = ddx(world_pos);
-    float3 dp2 = ddy(world_pos);
-    float2 duv1 = ddx(uv);
-    float2 duv2 = ddy(uv);
-    float3 dp2perp = cross(dp2, N);
-    float3 dp1perp = cross(N, dp1);
-    float3 T = dp2perp * duv1.x + dp1perp * duv2.x;
-    float3 B = dp2perp * duv1.y + dp1perp * duv2.y;
-    float max_tb = max(dot(T, T), dot(B, B));
-    if (max_tb < 1e-10f)
-        return N;
-    float invmax = rsqrt(max_tb);
-    float3x3 TBN = float3x3(T * invmax, B * invmax, N);
-    return normalize(mul(n_ts, TBN));
 }
 
 #if USE_SHADOW_ATLAS

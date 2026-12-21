@@ -1,8 +1,12 @@
 #pragma once
 
+#include "pal/cp1251.h"
+
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <string>
 #include <vector>
 
 #include <SDL3/SDL_events.h>
@@ -16,6 +20,8 @@ namespace xray::pal
 std::uint8_t sdl_scancode_to_dik(SDL_Scancode scancode) noexcept;
 SDL_Scancode dik_to_sdl_scancode(std::uint8_t dik) noexcept;
 int sdl_mouse_button_to_xray(std::uint8_t sdl_button) noexcept;
+
+bool sdl_dik_to_cp1251(int dik, bool shift, bool caps, bool ctrl, bool alt, bool altgr, char* dest, int dest_sz) noexcept;
 
 struct SdlInputCallbacks
 {

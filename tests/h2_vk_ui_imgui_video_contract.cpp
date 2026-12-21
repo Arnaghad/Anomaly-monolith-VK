@@ -79,7 +79,7 @@ int main()
     ui.set_viewport_size(256, 256);
 
     // 1. Optional real Anomaly UI DDS texture check
-    std::filesystem::path const real_ui_dds = "/home/hturuta/Stalker/Anomaly/gamedata/textures/ui/cursor_cross.dds";
+    std::filesystem::path const real_ui_dds = XRAY_ANOMALY_DATA_ROOT "/gamedata/textures/ui/cursor_cross.dds";
     vulkan::managed_texture cursor_tex;
     if (std::filesystem::exists(real_ui_dds))
     {

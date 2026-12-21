@@ -1,6 +1,7 @@
 #include "../../StdAfx.h"
 #include "xrr_player_engine.h"
 #include "xrr_peer_avatar.h"
+#include "../../../xrCore/pal/cp1251.h"
 
 #include "../../Actor.h"
 #include "../../ActorCondition.h"
@@ -290,12 +291,15 @@ std::optional<PlayerState> sample_local_player_state(std::uint64_t player_id, st
     return state;
 }
 
-std::optional<PlayerEquipped> sample_local_player_equipped(std::uint64_t player_id)
+std::optional<PlayerEquipped> sample_local_player_equipped(std::uint64_t player_id, const CWeapon* expected_weapon)
 {
     if (!local_actor_ready() || !player_id)
         return std::nullopt;
 
     CActor* actor = Actor();
+    PIItem active = actor->inventory().ActiveItem();
+    if (expected_weapon && (!actor->g_Alive() || active != expected_weapon))
+        return std::nullopt;
     PlayerEquipped eq;
     eq.player_id = player_id;
     eq.visual = actor->cNameVisual().c_str() ? actor->cNameVisual().c_str() : "";
@@ -310,8 +314,7 @@ std::optional<PlayerEquipped> sample_local_player_equipped(std::uint64_t player_
     eq.helmet_item_id = slot_item_id(actor, HELMET_SLOT);
     eq.torch_item_id = slot_item_id(actor, TORCH_SLOT);
 
-    if (PIItem active = actor->inventory().ActiveItem();
-        active && !smart_cast<CPda*>(active) &&
+    if (active && !smart_cast<CPda*>(active) &&
         (smart_cast<CWeapon*>(active) || smart_cast<CMissile*>(active)))
     {
         eq.weapon = active->object().cNameSect().c_str() ? active->object().cNameSect().c_str() : "";
@@ -368,7 +371,13 @@ std::uint16_t spawn_peer_avatar(const Vec3& pos, std::uint32_t lvid, std::uint32
     if (!nickname.empty())
     {
         if (auto* trader = smart_cast<CSE_ALifeTraderAbstract*>(se))
-            trader->m_character_name = std::string(nickname).c_str();
+        {
+            std::string cp1251_nick;
+            if (xray::pal::try_convert_utf8_to_cp1251_lossless(nickname, cp1251_nick))
+                trader->m_character_name = cp1251_nick.c_str();
+            else
+                trader->m_character_name = std::string(nickname).c_str();
+        }
     }
 
     if (auto* dyn = smart_cast<CSE_ALifeDynamicObject*>(se))
@@ -477,16 +486,43 @@ bool apply_peer_avatar_equipped(std::uint16_t avatar_id, const PlayerEquipped& e
     return true;
 }
 
-bool apply_peer_avatar_death(std::uint16_t avatar_id)
+namespace
+{
+CXrrPeerAvatar* find_peer_avatar(std::uint16_t avatar_id)
 {
     if (!g_pGameLevel || avatar_id == invalid_entity_id)
-        return false;
-    CObject* obj = Level().Objects.net_Find(avatar_id);
-    auto* avatar = smart_cast<CXrrPeerAvatar*>(obj);
-    if (!avatar || avatar->getDestroy())
-        return false;
-    avatar->apply_death();
-    return true;
+        return nullptr;
+    auto* avatar = smart_cast<CXrrPeerAvatar*>(Level().Objects.net_Find(avatar_id));
+    return avatar && !avatar->getDestroy() ? avatar : nullptr;
+}
+}
+
+bool peer_avatar_online(std::uint16_t avatar_id)
+{
+    return find_peer_avatar(avatar_id) != nullptr;
+}
+
+std::optional<Vec3> sample_live_avatar_position(std::uint16_t avatar_id)
+{
+    const auto* avatar = find_peer_avatar(avatar_id);
+    if (!avatar || !avatar->g_Alive())
+        return std::nullopt;
+    const auto& pos = avatar->Position();
+    if (!std::isfinite(pos.x) || !std::isfinite(pos.y) || !std::isfinite(pos.z))
+        return std::nullopt;
+    return Vec3{pos.x, pos.y, pos.z};
+}
+
+void apply_peer_avatar_weapon_state(std::uint16_t avatar_id, const WeaponStateEdge& edge)
+{
+    if (auto* avatar = find_peer_avatar(avatar_id))
+        avatar->apply_weapon_state(edge);
+}
+
+void apply_peer_avatar_death(std::uint16_t avatar_id)
+{
+    if (auto* avatar = find_peer_avatar(avatar_id))
+        avatar->apply_death();
 }
 
 void despawn_peer_avatar(std::uint16_t avatar_id)
@@ -513,6 +549,8 @@ AvatarTelemetry query_peer_avatar_telemetry(std::uint16_t avatar_id)
     info.online = true;
     info.alive = avatar->g_Alive();
     info.third_person = avatar->xrr_is_third_person();
+    info.health = avatar->GetfHealth();
+    info.radiation = avatar->xrr_radiation();
     const Fvector& pos = avatar->Position();
     info.pos = {pos.x, pos.y, pos.z};
     info.body_yaw = avatar->xrr_model_yaw();
@@ -522,6 +560,11 @@ AvatarTelemetry query_peer_avatar_telemetry(std::uint16_t avatar_id)
     info.weapon = avatar->xrr_active_weapon_section();
     info.slot = avatar->xrr_active_slot();
     info.equipped_applied = avatar->xrr_equipped_count();
+    if (const auto* weapon = smart_cast<const CWeapon*>(avatar->inventory().ActiveItem()))
+    {
+        info.weapon_state = static_cast<std::uint8_t>(weapon->GetState());
+        info.weapon_reload_substate = static_cast<std::uint8_t>(weapon->GetReloadState());
+    }
     return info;
 }
 } // namespace xrr

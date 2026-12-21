@@ -392,6 +392,12 @@ protected:
 public: //--#SM+#--
 	float fFPCamYawMagnitude;
 	float fFPCamPitchMagnitude;
+private:
+	bool m_fp_cam_prev_initialized;
+	bool m_freelook_last_frame;
+	bool m_first_person_death_died;
+	float m_fp_cam_yaw_prev;
+	float m_fp_cam_pitch_prev;
 public:
 	virtual void feel_touch_new(CObject* O);
 	virtual void feel_touch_delete(CObject* O);

@@ -147,6 +147,8 @@ public:
 
 	virtual DLL_Pure* _construct();
 	virtual BOOL net_Spawn(CSE_Abstract* DC);
+	bool register_schedule() const override;
+	bool passive_creature_mirror() const { return m_passive_creature_mirror; }
 	virtual void Die(CObject* who);
 
 	virtual void HitSignal(float P, Fvector& vLocalDir, CObject* who);
@@ -156,6 +158,11 @@ public:
 	};
 	virtual void shedule_Update(u32 DT);
 	virtual void UpdateCL();
+
+private:
+	bool m_passive_creature_mirror = false;
+
+public:
 
 	// Network
 	virtual void net_Export(NET_Packet& P); // export to server

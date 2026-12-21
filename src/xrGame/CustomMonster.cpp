@@ -5,6 +5,9 @@
 #include "pch_script.h"
 #include "ai_debug.h"
 #include "CustomMonster.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_creatures.h"
+#endif
 #include "ai_space.h"
 #include "ai/monsters/basemonster/base_monster.h"
 #include "xrServer_Objects_ALife_Monsters.h"
@@ -440,6 +443,11 @@ void CCustomMonster::update_sound_player()
 
 void CCustomMonster::UpdateCL()
 {
+	if (passive_creature_mirror())
+	{
+		inherited::UpdateCL();
+		return;
+	}
 	START_PROFILE("CustomMonster/client_update")
 		m_client_update_delta = (u32)std::min(Device.dwTimeGlobal - m_last_client_update_time, u32(100));
 		m_last_client_update_time = Device.dwTimeGlobal;
@@ -747,6 +755,9 @@ void CCustomMonster::Die(CObject* who)
 
 BOOL CCustomMonster::net_Spawn(CSE_Abstract* DC)
 {
+#ifdef XRAY_ENABLE_XRRAZOM
+	m_passive_creature_mirror = DC->s_flags.test(xrr::creature_mirror_spawn_flag);
+#endif
 	memory().reload(*cNameSect());
 	memory().reinit();
 
@@ -838,6 +849,11 @@ BOOL CCustomMonster::net_Spawn(CSE_Abstract* DC)
 	m_moving_object = xr_new<moving_object>(this);
 
 	return TRUE;
+}
+
+bool CCustomMonster::register_schedule() const
+{
+	return !passive_creature_mirror() && inherited::register_schedule();
 }
 
 #ifdef DEBUG

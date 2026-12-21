@@ -13,6 +13,7 @@
 #include "UIXmlInit.h"
 #include "uilinestd.h"
 #include "../string_table.h"
+#include "../../xrCore/pal/cp1251.h"
 
 
 CUILines::CUILines()
@@ -92,9 +93,14 @@ void CUILines::SetText(const char* text)
 
 	if (text && text[0] != 0)
 	{
-		if (m_text == text)
+		std::string cp1251;
+		LPCSTR normalized = text;
+		if (!m_pFont->IsMultibyte() && xray::pal::try_convert_utf8_to_cp1251_lossless(text, cp1251))
+			normalized = cp1251.c_str();
+
+		if (m_text == normalized)
 			return;
-		m_text = text;
+		m_text = normalized;
 		uFlags.set(flNeedReparse, TRUE);
 	}
 	else

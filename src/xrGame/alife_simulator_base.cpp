@@ -23,6 +23,7 @@
 #include "inventory_upgrade_manager.h"
 #include "Level.h"
 #ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_creatures.h"
 #include "xrRazom/bridge/xrr_bridge_world.h"
 #endif
 
@@ -99,10 +100,18 @@ void CALifeSimulatorBase::reload(LPCSTR section)
 }
 
 CSE_Abstract* CALifeSimulatorBase::spawn_item(LPCSTR section, const Fvector& position, u32 level_vertex_id,
-                                              GameGraph::_GRAPH_ID game_vertex_id, u16 parent_id, bool registration)
+                                              GameGraph::_GRAPH_ID game_vertex_id, u16 parent_id, bool registration,
+                                              [[maybe_unused]] SpawnOrigin origin)
 {
 	CSE_Abstract* abstract = F_entity_Create(section);
 	R_ASSERT3(abstract, "Cannot find item with section", section);
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (origin == SpawnOrigin::script && xrr::blocks_local_creature(*abstract))
+	{
+		F_entity_Destroy(abstract);
+		return nullptr;
+	}
+#endif
 
 	abstract->s_name = section;
 	//.	abstract->s_gameid			= u8(GAME_SINGLE);

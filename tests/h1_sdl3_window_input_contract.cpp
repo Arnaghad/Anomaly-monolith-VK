@@ -2,8 +2,12 @@
 #include "pal_window_sdl3.h"
 #include "xr_input_keys.h"
 
+#include <SDL3/SDL_keycode.h>
+
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <string>
 #include <vector>
 
 #define TEST_CHECK(cond)                                                              \
@@ -275,6 +279,95 @@ void test_sdl_window_lifecycle()
     TEST_CHECK(!window.valid());
 }
 
+void test_cp1251_and_dik_to_text()
+{
+    using namespace xray::pal;
+
+    char ch = 0;
+    // ASCII + rejected controls / SDL scancode keys / unmappable glyphs
+    TEST_CHECK(unicode_to_cp1251('a', ch) && ch == 'a');
+    TEST_CHECK(unicode_to_cp1251('_', ch) && ch == '_');
+    TEST_CHECK(unicode_to_cp1251(' ', ch) && ch == ' ');
+    TEST_CHECK(!unicode_to_cp1251(0x1Fu, ch));
+    TEST_CHECK(!unicode_to_cp1251(0x7Fu, ch));
+    TEST_CHECK(!unicode_to_cp1251(SDLK_SCANCODE_MASK | SDL_SCANCODE_A, ch));
+    TEST_CHECK(!unicode_to_cp1251(0x20B4u, ch)); // Ukrainian hryvnia sign not in CP1251
+
+    // Cyrillic + Ukrainian extended letters + Numero sign
+    TEST_CHECK(unicode_to_cp1251(0x0410u, ch) && static_cast<unsigned char>(ch) == 0xC0u); // А
+    TEST_CHECK(unicode_to_cp1251(0x042Fu, ch) && static_cast<unsigned char>(ch) == 0xDFu); // Я
+    TEST_CHECK(unicode_to_cp1251(0x0430u, ch) && static_cast<unsigned char>(ch) == 0xE0u); // а
+    TEST_CHECK(unicode_to_cp1251(0x044Fu, ch) && static_cast<unsigned char>(ch) == 0xFFu); // я
+    TEST_CHECK(unicode_to_cp1251(0x0401u, ch) && static_cast<unsigned char>(ch) == 0xA8u); // Ё
+    TEST_CHECK(unicode_to_cp1251(0x0451u, ch) && static_cast<unsigned char>(ch) == 0xB8u); // ё
+    TEST_CHECK(unicode_to_cp1251(0x0490u, ch) && static_cast<unsigned char>(ch) == 0xA5u); // Ґ
+    TEST_CHECK(unicode_to_cp1251(0x0491u, ch) && static_cast<unsigned char>(ch) == 0xB4u); // ґ
+    TEST_CHECK(unicode_to_cp1251(0x0404u, ch) && static_cast<unsigned char>(ch) == 0xAAu); // Є
+    TEST_CHECK(unicode_to_cp1251(0x0454u, ch) && static_cast<unsigned char>(ch) == 0xBAu); // є
+    TEST_CHECK(unicode_to_cp1251(0x0406u, ch) && static_cast<unsigned char>(ch) == 0xB2u); // І
+    TEST_CHECK(unicode_to_cp1251(0x0456u, ch) && static_cast<unsigned char>(ch) == 0xB3u); // і
+    TEST_CHECK(unicode_to_cp1251(0x0407u, ch) && static_cast<unsigned char>(ch) == 0xAFu); // Ї
+    TEST_CHECK(unicode_to_cp1251(0x0457u, ch) && static_cast<unsigned char>(ch) == 0xBFu); // ї
+    TEST_CHECK(unicode_to_cp1251(0x2116u, ch) && static_cast<unsigned char>(ch) == 0xB9u); // №
+
+    // Case toggle for CapsLock handling
+    TEST_CHECK(toggle_unicode_letter_case('a') == 'A');
+    TEST_CHECK(toggle_unicode_letter_case('A') == 'a');
+    TEST_CHECK(toggle_unicode_letter_case('1') == '1');
+    TEST_CHECK(toggle_unicode_letter_case('-') == '-');
+    TEST_CHECK(toggle_unicode_letter_case(0x0430u) == 0x0410u); // а <-> А
+    TEST_CHECK(toggle_unicode_letter_case(0x0410u) == 0x0430u);
+    TEST_CHECK(toggle_unicode_letter_case(0x0457u) == 0x0407u); // ї <-> Ї
+    TEST_CHECK(toggle_unicode_letter_case(0x0407u) == 0x0457u);
+    TEST_CHECK(toggle_unicode_letter_case(0x0454u) == 0x0404u); // є <-> Є
+    TEST_CHECK(toggle_unicode_letter_case(0x0404u) == 0x0454u);
+    TEST_CHECK(toggle_unicode_letter_case(0x0456u) == 0x0406u); // і <-> І
+    TEST_CHECK(toggle_unicode_letter_case(0x0406u) == 0x0456u);
+    TEST_CHECK(toggle_unicode_letter_case(0x0491u) == 0x0490u); // ґ <-> Ґ
+    TEST_CHECK(toggle_unicode_letter_case(0x0490u) == 0x0491u);
+    TEST_CHECK(toggle_unicode_letter_case(0x0451u) == 0x0401u); // ё <-> Ё
+    TEST_CHECK(toggle_unicode_letter_case(0x0401u) == 0x0451u);
+
+    // UTF-8 <-> CP1251 round-trip
+    char cp_buf[64] = {};
+    const char* ascii_cmd = "xrr_join 127.0.0.1";
+    TEST_CHECK(utf8_to_cp1251(ascii_cmd, cp_buf, sizeof(cp_buf)));
+    TEST_CHECK(std::strcmp(cp_buf, ascii_cmd) == 0);
+    TEST_CHECK(cp1251_to_utf8(cp_buf) == ascii_cmd);
+
+    const char* ua_utf8 = "Сталкер Їжак Ґанок Єнот Іван";
+    TEST_CHECK(utf8_to_cp1251(ua_utf8, cp_buf, sizeof(cp_buf)));
+    TEST_CHECK(cp1251_to_utf8(cp_buf) == ua_utf8);
+
+    // Small-buffer truncation safety (never writes past dst_sz, always null-terminates)
+    char small_buf[4] = {};
+    TEST_CHECK(utf8_to_cp1251(ascii_cmd, small_buf, sizeof(small_buf)));
+    TEST_CHECK(std::strcmp(small_buf, "xrr") == 0);
+    TEST_CHECK(!utf8_to_cp1251(ascii_cmd, small_buf, 0));
+
+    // sdl_dik_to_cp1251 with SDL video initialized
+    SdlWindow window;
+    TEST_CHECK(window.initialize_video());
+
+    char out[16] = {};
+    TEST_CHECK(sdl_dik_to_cp1251(DIK_X, false, false, false, false, false, out, sizeof(out)) && std::strcmp(out, "x") == 0);
+    TEST_CHECK(sdl_dik_to_cp1251(DIK_X, true, false, false, false, false, out, sizeof(out)) && std::strcmp(out, "X") == 0);
+    TEST_CHECK(sdl_dik_to_cp1251(DIK_X, false, true, false, false, false, out, sizeof(out)) && std::strcmp(out, "X") == 0);
+    TEST_CHECK(sdl_dik_to_cp1251(DIK_X, true, true, false, false, false, out, sizeof(out)) && std::strcmp(out, "x") == 0);
+
+    TEST_CHECK(sdl_dik_to_cp1251(DIK_MINUS, false, false, false, false, false, out, sizeof(out)) && std::strcmp(out, "-") == 0);
+    TEST_CHECK(sdl_dik_to_cp1251(DIK_MINUS, true, false, false, false, false, out, sizeof(out)) && std::strcmp(out, "_") == 0);
+    TEST_CHECK(sdl_dik_to_cp1251(DIK_MINUS, false, true, false, false, false, out, sizeof(out)) && std::strcmp(out, "-") == 0);
+    TEST_CHECK(sdl_dik_to_cp1251(DIK_MINUS, true, true, false, false, false, out, sizeof(out)) && std::strcmp(out, "_") == 0);
+
+    TEST_CHECK(sdl_dik_to_cp1251(DIK_1, false, false, false, false, false, out, sizeof(out)) && std::strcmp(out, "1") == 0);
+    TEST_CHECK(sdl_dik_to_cp1251(DIK_1, true, false, false, false, false, out, sizeof(out)) && std::strcmp(out, "!") == 0);
+    TEST_CHECK(sdl_dik_to_cp1251(DIK_1, false, true, false, false, false, out, sizeof(out)) && std::strcmp(out, "1") == 0);
+
+    TEST_CHECK(!sdl_dik_to_cp1251(DIK_X, false, false, true, false, false, out, sizeof(out)));
+    TEST_CHECK(!sdl_dik_to_cp1251(DIK_X, false, false, false, true, false, out, sizeof(out)));
+}
+
 } // namespace
 
 int main()
@@ -283,6 +376,7 @@ int main()
     test_input_backend_pipeline();
     test_sdl_window_lifecycle();
     test_display_startup();
+    test_cp1251_and_dik_to_text();
     std::puts("[PASS] h1_sdl3_window_input_contract");
     return 0;
 }

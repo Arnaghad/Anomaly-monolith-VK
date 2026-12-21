@@ -3,6 +3,9 @@
 #include "ParticlesObject.h"
 #include "GamePersistent.h"
 #include "../xrEngine/LightAnimLibrary.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_world_sync.h"
+#endif
 
 /*
 CZoneCampfire* g_zone = NULL;
@@ -91,6 +94,10 @@ void CZoneCampfire::turn_on_script()
 		m_turn_time = Device.dwTimeGlobal + OVL_TIME;
 		m_turned_on = true;
 		GoEnabledState();
+#ifdef XRAY_ENABLE_XRRAZOM
+		if (!m_spawning)
+			xrr::on_local_campfire_toggled(ID(), true);
+#endif
 	}
 }
 
@@ -110,6 +117,9 @@ void CZoneCampfire::turn_off_script()
 		m_turn_time = Device.dwTimeGlobal + OVL_TIME;
 		m_turned_on = false;
 		GoDisabledState();
+#ifdef XRAY_ENABLE_XRRAZOM
+		xrr::on_local_campfire_toggled(ID(), false);
+#endif
 	}
 }
 

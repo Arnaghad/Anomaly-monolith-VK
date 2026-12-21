@@ -34,6 +34,10 @@ extern u32 g_screenmode;
 #include "pal_input_sdl3.h"
 #include "pal_window_sdl3.h"
 #include "XR_IOConsole.h"
+#if !XRAY_PLATFORM_WINDOWS
+#include "../xrCore/pal/os.h"
+#include <SDL3/SDL_clipboard.h>
+#endif
 #endif
 
 static void on_error_dialog(bool before)
@@ -78,6 +82,25 @@ CInput::CInput(BOOL bExclusive, int /*deviceForInit*/)
 	iCapture(&dummyController);
 	acquire(!!bExclusive);
 
+#if !XRAY_PLATFORM_WINDOWS
+	xray::pal::clipboard_handler clip{};
+	clip.copy_text = [](const char* text)
+	{
+		const std::string utf8 = xray::pal::cp1251_to_utf8(text);
+		SDL_SetClipboardText(utf8.c_str());
+	};
+	clip.paste_text = [](char* buffer, std::uint32_t buffer_size) -> bool
+	{
+		char* text = SDL_GetClipboardText();
+		if (!text)
+			return false;
+		const bool ok = xray::pal::utf8_to_cp1251(text, buffer, buffer_size);
+		SDL_free(text);
+		return ok && buffer_size > 0 && buffer[0] != '\0';
+	};
+	xray::pal::set_clipboard_handler(clip);
+#endif
+
 	Debug.set_on_dialog(&on_error_dialog);
 
 #ifdef ENGINE_BUILD
@@ -93,6 +116,9 @@ CInput::~CInput(void)
 	Device.seqFrame.Remove(this);
 	Device.seqAppDeactivate.Remove(this);
 	Device.seqAppActivate.Remove(this);
+#endif
+#if !XRAY_PLATFORM_WINDOWS
+	xray::pal::set_clipboard_handler({});
 #endif
 	unacquire();
 }
@@ -248,23 +274,7 @@ bool CInput::dik_to_text(int dik, bool shift, bool caps, bool ctrl, bool alt, bo
 	dest[mb] = 0;
 	return true;
 #else
-	const SDL_Scancode sc = xray::pal::dik_to_sdl_scancode(static_cast<std::uint8_t>(dik));
-	if (sc == SDL_SCANCODE_UNKNOWN)
-		return false;
-
-	SDL_Keymod mod = SDL_KMOD_NONE;
-	if (shift) mod |= SDL_KMOD_SHIFT;
-	if (caps)  mod |= SDL_KMOD_CAPS;
-	if (ctrl)  mod |= SDL_KMOD_CTRL;
-	if (alt)   mod |= SDL_KMOD_ALT;
-
-	const SDL_Keycode keycode = SDL_GetKeyFromScancode(sc, mod, false);
-	if (keycode < 0x20 || keycode > 0x7E)
-		return false;
-
-	dest[0] = static_cast<char>(keycode);
-	dest[1] = '\0';
-	return true;
+	return xray::pal::sdl_dik_to_cp1251(dik, shift, caps, ctrl, alt, altgr, dest, dest_sz);
 #endif
 }
 

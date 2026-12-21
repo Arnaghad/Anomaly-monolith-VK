@@ -7,6 +7,7 @@
 #include <expected>
 #include <span>
 #include <string>
+#include <variant>
 
 namespace xrr
 {
@@ -155,6 +156,68 @@ struct PlayerEquipped
 std::expected<WireBytes, const char*> encode_player_equipped(const PlayerEquipped& equipped);
 std::expected<PlayerEquipped, const char*> decode_player_equipped(std::span<const std::uint8_t> packet);
 
+// Subset of the donor's weapon states for reload and its return to idle.
+enum class WeaponEdgeState : std::uint8_t { idle = 0, reload = 7 };
+
+struct WeaponStateEdge
+{
+    std::uint64_t player_id = 0;
+    WeaponEdgeState state = WeaponEdgeState::idle;
+    std::uint8_t reload_substate = 0;
+    std::uint8_t ammo_type = 0;
+    std::uint8_t ammo_elapsed = 0;
+    std::uint8_t next_ammo_type = 0xff;
+
+    bool operator==(const WeaponStateEdge&) const = default;
+};
+
+std::expected<WireBytes, const char*> encode_weapon_state_edge(const WeaponStateEdge& edge);
+std::expected<WeaponStateEdge, const char*> decode_weapon_state_edge(std::span<const std::uint8_t> packet);
+
+struct PlayerDied
+{
+    std::uint64_t player_id = 0;
+
+    bool operator==(const PlayerDied&) const = default;
+};
+using PlayerAction = std::variant<PlayerEquipped, WeaponStateEdge, PlayerDied>;
+
 std::expected<WireBytes, const char*> encode_player_died(std::uint64_t player_id);
 std::expected<std::uint64_t, const char*> decode_player_died(std::span<const std::uint8_t> packet);
+
+inline constexpr std::size_t max_chat_sender_bytes = 64;
+inline constexpr std::size_t max_chat_text_bytes = 512;
+inline constexpr std::size_t max_roster_entries = 16;
+
+struct RosterEntry
+{
+    std::uint64_t player_id = 0;
+    std::string nickname;
+    std::string faction;
+    bool is_host = false;
+
+    bool operator==(const RosterEntry&) const = default;
+};
+
+struct PlayerRoster
+{
+    std::vector<RosterEntry> entries;
+
+    bool operator==(const PlayerRoster&) const = default;
+};
+
+std::expected<WireBytes, const char*> encode_player_roster(const PlayerRoster& roster);
+std::expected<PlayerRoster, const char*> decode_player_roster(std::span<const std::uint8_t> packet);
+
+struct PlayerChat
+{
+    std::uint64_t player_id = 0;
+    std::string sender;
+    std::string text;
+
+    bool operator==(const PlayerChat&) const = default;
+};
+
+std::expected<WireBytes, const char*> encode_player_chat(const PlayerChat& chat);
+std::expected<PlayerChat, const char*> decode_player_chat(std::span<const std::uint8_t> packet);
 }

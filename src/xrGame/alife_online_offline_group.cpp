@@ -18,6 +18,9 @@
 #include "level_graph.h"
 #include "alife_monster_movement_manager.h"
 #include "alife_monster_detail_path_manager.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_creatures.h"
+#endif
 
 #pragma warning(push)
 #pragma warning(disable:4995)
@@ -236,6 +239,16 @@ void CSE_ALifeOnlineOfflineGroup::try_switch_online()
 		VERIFY3((*I).second->can_switch_offline(),
 		        "Incorrect situation : some of the OnlineOffline group members cannot be switched online due to their personal properties",
 		        (*I).second->name_replace());
+#ifdef XRAY_ENABLE_XRRAZOM
+		if (xrr::guest_within_switch_distance((*I).second->o_Position, alife().online_distance()))
+		{
+			// The group anchor can still be outside the guest's radius.
+			if (!alife().scheduled().object(ID, true))
+				alife().scheduled().add(this);
+			alife().switch_online(this);
+			return;
+		}
+#endif
 		if (alife().graph().actor()->o_Position.distance_to((*I).second->o_Position) > alife().online_distance())
 		{
 			continue;
@@ -273,7 +286,7 @@ void CSE_ALifeOnlineOfflineGroup::try_switch_offline()
 		        "Incorrect situation : some of the OnlineOffline group members cannot be switched online due to their personal properties",
 		        (*I).second->name_replace());
 
-		if (alife().graph().actor()->o_Position.distance_to((*I).second->o_Position) <= alife().offline_distance())
+		if (alife().player_within_switch_distance((*I).second->o_Position, alife().offline_distance()))
 			return;
 	}
 

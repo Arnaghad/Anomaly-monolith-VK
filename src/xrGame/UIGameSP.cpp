@@ -22,6 +22,9 @@
 #include "ui/UIMessageBox.h"
 
 #include "Inventory.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_world.h"
+#endif
 
 
 CUIGameSP::CUIGameSP()
@@ -321,6 +324,13 @@ void CChangeLevelWnd::SendMessage(CUIWindow* pWnd, s16 msg, void* pData)
 void CChangeLevelWnd::OnOk()
 {
 	HideDialog();
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (xrr::is_lan_guest())
+	{
+		xrr::request_guest_level_change(m_game_vertex_id, m_level_vertex_id, m_position, m_angles);
+		return;
+	}
+#endif
 	NET_Packet p;
 	p.w_begin(M_CHANGE_LEVEL);
 	p.w(&m_game_vertex_id, sizeof(m_game_vertex_id));

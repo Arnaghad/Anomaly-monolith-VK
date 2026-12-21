@@ -2,12 +2,14 @@
 #include "xr_input_keys.h"
 
 #include <SDL3/SDL_keyboard.h>
+#include <SDL3/SDL_keycode.h>
 #include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_video.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <iterator>
 
 namespace xray::pal
 {
@@ -447,6 +449,42 @@ bool SdlInputBackend::get_dik_name(int dik, char* dest, int dest_sz) const
 
     std::strncpy(dest, name, static_cast<std::size_t>(dest_sz - 1));
     dest[dest_sz - 1] = '\0';
+    return true;
+}
+
+bool sdl_dik_to_cp1251(int dik, bool shift, bool caps, bool ctrl, bool alt, bool altgr, char* dest, int dest_sz) noexcept
+{
+    if (!dest || dest_sz <= 1 || dik < 0 || dik >= static_cast<int>(SdlInputBackend::COUNT_KB_BUTTONS))
+        return false;
+
+    dest[0] = '\0';
+
+    if ((ctrl && !altgr) || (alt && !altgr))
+        return false;
+
+    const SDL_Scancode sc = dik_to_sdl_scancode(static_cast<std::uint8_t>(dik));
+    if (sc == SDL_SCANCODE_UNKNOWN)
+        return false;
+
+    SDL_Keymod mod = SDL_KMOD_NONE;
+    if (shift)
+        mod |= SDL_KMOD_SHIFT;
+    if (altgr)
+        mod |= SDL_KMOD_MODE;
+
+    SDL_Keycode keycode = SDL_GetKeyFromScancode(sc, mod, false);
+    if (keycode == SDLK_UNKNOWN || (keycode & SDLK_SCANCODE_MASK) != 0)
+        return false;
+
+    if (caps)
+        keycode = toggle_unicode_letter_case(static_cast<std::uint32_t>(keycode));
+
+    char ch = 0;
+    if (!unicode_to_cp1251(static_cast<std::uint32_t>(keycode), ch))
+        return false;
+
+    dest[0] = ch;
+    dest[1] = '\0';
     return true;
 }
 

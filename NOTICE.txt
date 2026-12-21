@@ -1,0 +1,27 @@
+Anomaly Monolith-VK — Third-Party Notices and Attribution
+========================================================
+
+This distribution includes code and assets from the following projects:
+
+1. S.T.A.L.K.E.R. Anomaly / X-Ray Engine (Monolith)
+   - Original engine code: GSC Game World (proprietary, see License.txt).
+   - Distributed under the terms of License.txt. Non-commercial use only.
+
+2. OpenXRay / Anomaly Modded Exes contributors
+   - Distributed under the engine's License.txt.
+
+3. xrRazom LAN Co-op Integration
+   - Ported from Riabkov/xray-monolith-xrRazom
+     (revision da09260697f879a6cd72e34c168e12fcc55a18cd).
+   - Copyright (c) 2026 the xrRazom authors.
+   - Distributed under the engine's License.txt.
+
+4. Valve GameNetworkingSockets v1.5.1 (LAN builds only)
+   - Copyright (c) 2018, Valve Corporation.
+   - Licensed under the BSD 3-Clause License.
+   - See third_party_licenses/GameNetworkingSockets.txt (included in LAN packages).
+
+5. Google Protocol Buffers (protobuf) v3.21.12 (LAN builds only)
+   - Copyright 2008 Google Inc.
+   - Licensed under the BSD 3-Clause License.
+   - See third_party_licenses/protobuf.txt (included in LAN packages).

@@ -169,6 +169,15 @@ bool HostIdLeaseBook::consume(std::uint64_t peer_id, std::uint16_t id)
     return true;
 }
 
+bool HostIdLeaseBook::adopt(IdAllocator& allocator, std::uint64_t peer_id, std::uint16_t id)
+{
+    if (peer_id == 0 || !is_leasable_id(id) || owner_by_id_.contains(id) || !allocator.reserve(id))
+        return false;
+    leases_[peer_id].push_back(id);
+    owner_by_id_.emplace(id, peer_id);
+    return true;
+}
+
 std::size_t HostIdLeaseBook::free_lease(IdAllocator& allocator, std::uint64_t peer_id)
 {
     const auto lease = leases_.find(peer_id);

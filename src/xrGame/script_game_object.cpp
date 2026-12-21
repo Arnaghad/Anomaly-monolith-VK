@@ -33,6 +33,14 @@
 #include "detail_path_manager.h"
 #include "level_graph.h"
 #include "Actor.h"
+#include "Level.h"
+#include "xrServer.h"
+#include "alife_simulator.h"
+#include "alife_object_registry.h"
+#include "xrServer_Objects_ALife_Items.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_items.h"
+#endif
 #include "actor_memory.h"
 #include "visual_memory_manager.h"
 #include "smart_cover_object.h"
@@ -1038,6 +1046,15 @@ void CScriptGameObject::SetCondition(float val)
 	}
 	val -= inventory_item->GetCondition();
 	inventory_item->ChangeCondition(val);
+	const float new_cond = inventory_item->GetCondition();
+	CSE_Abstract* se = (g_pGameLevel && Level().Server) ? Level().Server->ID_to_entity(object().ID()) : nullptr;
+	if (!se && ai().get_alife())
+		se = ai().get_alife()->objects().object(object().ID(), true);
+	if (auto* se_item = smart_cast<CSE_ALifeInventoryItem*>(se))
+		se_item->m_fCondition = new_cond;
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr::on_item_condition_set(object().ID(), new_cond);
+#endif
 }
 
 float CScriptGameObject::GetPowerCritical() const

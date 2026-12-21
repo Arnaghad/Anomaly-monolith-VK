@@ -233,6 +233,8 @@ void CAI_Dog::reinit()
 void CAI_Dog::UpdateCL()
 {
 	inherited::UpdateCL();
+	if (passive_creature_mirror())
+		return;
 
 	if (!detail::object_exists_in_alife_registry(ID()))
 	{

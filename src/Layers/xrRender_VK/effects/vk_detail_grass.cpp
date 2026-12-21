@@ -184,7 +184,7 @@ void main(uint3 dtid : SV_DispatchThreadID, uint3 gtid3 : SV_GroupThreadID)
     GroupMemoryBarrierWithGroupSync();
 
     if (visible && draw_idx != gs_first_draw)
-        gs_multi_draw = 1u;
+        InterlockedOr(gs_multi_draw, 1u);
     gs_scan[gtid] = visible ? 1u : 0u;
     GroupMemoryBarrierWithGroupSync();
 

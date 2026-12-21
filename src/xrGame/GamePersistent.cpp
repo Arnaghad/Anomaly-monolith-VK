@@ -23,6 +23,9 @@
 
 #include "../xrEngine/xrSASH.h"
 #include "ai_space.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_world.h"
+#endif
 #include "../xrServerEntities/script_engine.h"
 
 #include "holder_custom.h"
@@ -939,6 +942,9 @@ void CGamePersistent::OnEvent(EVENT E, u64 P1, u64 P2)
 
 		LPSTR saved_name = (LPSTR)(P1);
 
+#ifdef XRAY_ENABLE_XRRAZOM
+		xrr::on_host_quick_load_begin();
+#endif
 		Level().remove_objects();
 		game_sv_Single* game = smart_cast<game_sv_Single*>(Level().Server->game);
 		R_ASSERT(game);

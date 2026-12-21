@@ -3,6 +3,9 @@
 #include "xrServer_Objects.h"
 #include "xrServer_Objects_ALife_Monsters.h"
 #include "xrServer_svclient_validation.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_items.h"
+#endif
 
 void ReplaceOwnershipHeader(NET_Packet& P)
 {
@@ -56,6 +59,10 @@ void xrServer::Process_event_ownership(NET_Packet& P, ClientID sender, u32 time,
 	}
 
 	if (0xffff != e_entity->ID_Parent) return;
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (id_parent == 0 && xrr::intercept_guest_item_take(*e_entity))
+		return;
+#endif
 
 	xrClientData* c_parent = e_parent->owner;
 	xrClientData* c_entity = e_entity->owner;
@@ -85,6 +92,9 @@ void xrServer::Process_event_ownership(NET_Packet& P, ClientID sender, u32 time,
 		// Rebuild parentness
 		e_entity->ID_Parent = id_parent;
 		e_parent->children.push_back(id_entity);
+#ifdef XRAY_ENABLE_XRRAZOM
+		xrr::on_item_ownership_changed(*e_entity, id_parent);
+#endif
 
 		if (bForced)
 		{

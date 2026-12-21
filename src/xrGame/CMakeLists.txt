@@ -1248,8 +1248,18 @@ add_library(xrGame STATIC
 if(XRAY_ENABLE_XRRAZOM)
     target_sources(xrGame PRIVATE
         xrRazom/xrr_engine_session.cpp
+        xrRazom/core/xrr_settings.cpp
+        xrRazom/ai/xrr_creature_authority.cpp
+        xrRazom/ai/xrr_sched_views.cpp
+        xrRazom/mirror/xrr_creature_mirrors.cpp
+        xrRazom/sync/xrr_creation_rows_engine.cpp
+        xrRazom/sync/xrr_env_sync.cpp
+        xrRazom/sync/xrr_item_sync.cpp
+        xrRazom/sync/xrr_world_sync.cpp
+        xrRazom/sync/xrr_mirror_map.cpp
         xrRazom/sync/xrr_world_rows_capture.cpp
         xrRazom/player/xrr_peer_avatar.cpp
+        xrRazom/player/xrr_peer_db_engine.cpp
         xrRazom/player/xrr_player_engine.cpp
     )
     target_link_libraries(xrGame PRIVATE xrr_lan_session xrr_content)

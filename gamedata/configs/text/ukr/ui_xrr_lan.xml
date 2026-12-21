@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<string_table>
+    <string id="ui_xrr_lan_menu_btn"><text>Кооператив</text></string>
+    <string id="ui_xrr_lan_title"><text>Спільна гра (xrRazom)</text></string>
+    <string id="ui_xrr_lan_status_idle"><text>Статус: не підключено</text></string>
+    <string id="ui_xrr_lan_status_listening"><text>Статус: очікування напарника (LAN порт %s)</text></string>
+    <string id="ui_xrr_lan_status_listening_steam"><text>Статус: очікування друзів у Steam (ID %s)</text></string>
+    <string id="ui_xrr_lan_status_connecting"><text>Статус: підключення...</text></string>
+    <string id="ui_xrr_lan_status_checking"><text>Статус: перевірка сумісності...</text></string>
+    <string id="ui_xrr_lan_status_connected_host"><text>Статус: хост — підключено %s</text></string>
+    <string id="ui_xrr_lan_status_connected_guest"><text>Статус: підключено до хоста (%s)</text></string>
+    <string id="ui_xrr_lan_nick_label"><text>Ім'я гравця:</text></string>
+    <string id="ui_xrr_lan_btn_nick"><text>Зберегти ім'я</text></string>
+    <string id="ui_xrr_lan_port_label"><text>Порт хоста (UDP):</text></string>
+    <string id="ui_xrr_lan_btn_host"><text>Створити сесію</text></string>
+    <string id="ui_xrr_lan_addr_label"><text>IP:порт або SteamID64:</text></string>
+    <string id="ui_xrr_lan_btn_join"><text>Приєднатися</text></string>
+    <string id="ui_xrr_lan_btn_leave"><text>Завершити сесію</text></string>
+    <string id="ui_xrr_lan_btn_back"><text>Назад</text></string>
+    <string id="ui_xrr_lan_hint"><text>Чат у грі: Y  |  Режим онлайн та Steam налаштовуються у Налаштування -> Кооператив.</text></string>
+    <string id="ui_xrr_transport_offline"><text>Режим: Офлайн (увімкніть у Налаштування -> Кооператив)</text></string>
+    <string id="ui_xrr_transport_lan"><text>Транспорт: LAN (пряме IPv4 підключення)</text></string>
+    <string id="ui_xrr_transport_steam_ready"><text>Транспорт: Steam (AppID 41700) | ID: %s</text></string>
+    <string id="ui_xrr_transport_steam_fallback"><text>Транспорт: LAN (Steam недоступний — запустіть Steam або перевірте Call of Pripyat)</text></string>
+    <string id="ui_xrr_lan_nick_saved"><text>Ім'я збережено.</text></string>
+    <string id="ui_xrr_lan_nick_invalid"><text>Некоректне ім'я гравця.</text></string>
+
+    <string id="ui_xrr_hud_host"><text>ХОСТ</text></string>
+    <string id="ui_xrr_hud_guest"><text>НАПАРНИК</text></string>
+    <string id="ui_xrr_hud_waiting"><text>Очікування підключення...</text></string>
+    <string id="ui_xrr_hud_loading"><text>Завантаження напарника...</text></string>
+    <string id="ui_xrr_hud_dead"><text>ЗАГИНУВ</text></string>
+    <string id="ui_xrr_hud_dist_fmt"><text>%d м</text></string>
+    <string id="ui_xrr_chat_title"><text>Чат</text></string>
+    <string id="ui_xrr_chat_send"><text>Надіслати</text></string>
+    <string id="ui_xrr_chat_hint"><text>Enter — надіслати, Esc — скасувати</text></string>
+
+    <string id="ui_xrr_err_protocol_mismatch"><text>Несумісна версія протоколу xrRazom.</text></string>
+    <string id="ui_xrr_err_build_mismatch"><text>Несумісна збірка гри. Перевірте версію обох гравців.</text></string>
+    <string id="ui_xrr_err_message_table_mismatch"><text>Несумісна таблиця мережевих повідомлень.</text></string>
+    <string id="ui_xrr_err_config_mismatch"><text>Конфіги ігрового процесу відрізняються від хоста.</text></string>
+    <string id="ui_xrr_err_task_mismatch"><text>Конфіги завдань відрізняються від хоста.</text></string>
+    <string id="ui_xrr_err_world_mismatch"><text>Світ або дані спавну відрізняються від хоста.</text></string>
+    <string id="ui_xrr_err_invalid_player"><text>Некоректні дані гравця або ім'я.</text></string>
+    <string id="ui_xrr_err_duplicate_player_id"><text>ID гравця збігається з ID хоста.</text></string>
+    <string id="ui_xrr_err_duplicate_nickname"><text>Це ім'я вже використовується в сесії.</text></string>
+    <string id="ui_xrr_err_handshake"><text>Помилка узгодження з'єднання з хостом.</text></string>
+    <string id="ui_xrr_err_session_full"><text>Сесія заповнена.</text></string>
+    <string id="ui_xrr_err_world_rows"><text>Не вдалося передати знімок світу.</text></string>
+    <string id="ui_xrr_err_sync_failed"><text>Збій синхронізації стану світу.</text></string>
+    <string id="ui_xrr_err_connection_closed"><text>З'єднання закрито.</text></string>
+    <string id="ui_xrr_err_connection_lost"><text>З'єднання LAN втрачено.</text></string>
+    <string id="ui_xrr_err_timeout"><text>Час очікування відповіді хоста вийшов.</text></string>
+    <string id="ui_xrr_err_bad_address"><text>Введіть коректну адресу IPv4:порт або SteamID64.</text></string>
+    <string id="ui_xrr_err_need_game"><text>Спершу запустіть або завантажте збереження, щоб створити сесію.</text></string>
+    <string id="ui_xrr_err_online_disabled"><text>Онлайн-режим вимкнено в налаштуваннях (Налаштування -> Кооператив).</text></string>
+    <string id="ui_xrr_err_steam_unavailable"><text>Транспорт Steam недоступний. Запустіть клієнт Steam (Call of Pripyat) або використайте LAN.</text></string>
+
+    <string id="ui_mm_menu_xrrazom"><text>Кооператив</text></string>
+    <string id="ui_mm_menu_xrr_general"><text>Мережа та HUD</text></string>
+    <string id="ui_mm_title_xrr_coop"><text>Налаштування кооперативу xrRazom</text></string>
+    <string id="ui_mm_xrrazom_xrr_general_xrr_online"><text>Увімкнути онлайн-режим</text></string>
+    <string id="ui_mm_xrrazom_xrr_general_xrr_online_desc"><text>Дозволяє створення та підключення до кооперативних сесій LAN або Steam. При вимкненні гра працює суворо в одиночному режимі без відкриття портів.</text></string>
+    <string id="ui_mm_xrrazom_xrr_general_xrr_steam"><text>Використовувати Steam (AppID 41700)</text></string>
+    <string id="ui_mm_xrrazom_xrr_general_xrr_steam_desc"><text>Динамічно підключає Steamworks SDK через Call of Pripyat для P2P/SDR і запрошень друзів. Якщо Steam не запущено, використовується LAN.</text></string>
+    <string id="ui_mm_xrrazom_xrr_general_xrr_host_steam"><text>Створювати сесію через Steam</text></string>
+    <string id="ui_mm_xrrazom_xrr_general_xrr_host_steam_desc"><text>Якщо Steam активний, кнопка «Створити сесію» відкриває P2P-кімнату Steam замість прямого UDP-порту.</text></string>
+    <string id="ui_mm_xrrazom_xrr_general_xrr_max_players"><text>Максимум гравців</text></string>
+    <string id="ui_mm_xrrazom_xrr_general_xrr_max_players_desc"><text>Загальна кількість гравців у сесії включно з хостом (2–8).</text></string>
+    <string id="ui_mm_xrrazom_xrr_general_xrr_lan_port"><text>UDP-порт для LAN</text></string>
+    <string id="ui_mm_xrrazom_xrr_general_xrr_lan_port_desc"><text>Порт за замовчуванням для прямого LAN-хостингу (1024–65535).</text></string>
+    <string id="ui_mm_xrrazom_xrr_general_xrr_show_names"><text>Показувати імена над гравцями</text></string>
+    <string id="ui_mm_xrrazom_xrr_general_xrr_show_names_desc"><text>Відображає 3D-імена напарників у грі.</text></string>
+    <string id="ui_mm_xrrazom_xrr_general_xrr_show_party_hud"><text>Показувати панель групи</text></string>
+    <string id="ui_mm_xrrazom_xrr_general_xrr_show_party_hud_desc"><text>Відображає індикатори здоров'я та відстані до напарників.</text></string>
+</string_table>

@@ -1,6 +1,9 @@
 #include "StdAfx.h"
 #include "xrServer.h"
 #include "xrServer_Objects.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_creatures.h"
+#endif
 
 #ifdef DEBUG
 #	include "xrServer_Objects_ALife_Items.h"
@@ -21,6 +24,14 @@ CSE_Abstract* xrServer::Process_spawn(NET_Packet& P, ClientID sender, BOOL bSpaw
 		E = entity_Create(s_name);
 		R_ASSERT3(E, "Can't create entity.", s_name);
 		E->Spawn_Read(P);
+#ifdef XRAY_ENABLE_XRRAZOM
+		E->s_flags.set(xrr::creature_mirror_spawn_flag, FALSE);
+		if (xrr::blocks_local_creature(*E))
+		{
+			F_entity_Destroy(E);
+			return nullptr;
+		}
+#endif
 		if (
 				//.				!( (game->Type()==E->s_gameid) || (GAME_ANY==E->s_gameid) ) ||
 

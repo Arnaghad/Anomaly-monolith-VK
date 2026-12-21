@@ -97,7 +97,8 @@ void CStalkerAnimationManager::reload()
 	m_script_bone_part_mask = CStalkerAnimationPair::all_bone_parts ^ (1 << bone_part);
 #endif
 
-	assign_bone_callbacks();
+	if (!object().passive_creature_mirror())
+		assign_bone_callbacks();
 
 #ifdef DEBUG
 	global().set_dbg_info		(*object().cName(),"Global");

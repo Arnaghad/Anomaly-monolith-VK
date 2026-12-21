@@ -276,17 +276,56 @@ inline std::filesystem::path resolve_shader_cache_dir()
     return {};
 }
 
+#if defined(_WIN32)
+// The atomic writer adds ".<pid>.<tid>.tmp" to the full SPIR-V filename.
+// Use the same extended path for the read and the rename, including UNC shares.
+inline std::filesystem::path windows_cache_path(std::filesystem::path const& path)
+{
+    constexpr size_t max_suffix = sizeof(".4294967295.4294967295.tmp") - 1;
+    std::error_code ec;
+    auto absolute = path.is_absolute() ? path : std::filesystem::absolute(path, ec);
+    if (ec || absolute.native().size() + max_suffix < MAX_PATH)
+        return path;
+    auto const native = absolute.lexically_normal().make_preferred().native();
+    if (native.starts_with(L"\\\\?\\") || native.starts_with(L"\\\\.\\"))
+        return path;
+    if (native.starts_with(L"\\\\"))
+        return L"\\\\?\\UNC\\" + native.substr(2);
+    return L"\\\\?\\" + native;
+}
+
+// MinGW's create_directories relies on CRT stat, which cannot inspect extended paths.
+inline bool ensure_cache_directory(std::filesystem::path const& dir)
+{
+    auto const attrs = GetFileAttributesW(dir.c_str());
+    if (attrs != INVALID_FILE_ATTRIBUTES)
+        return (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    if (CreateDirectoryW(dir.c_str(), nullptr))
+        return true;
+    auto const error = GetLastError();
+    if (error == ERROR_ALREADY_EXISTS)
+        return true;
+    if (error != ERROR_PATH_NOT_FOUND || !dir.has_relative_path())
+        return false;
+    auto const parent = dir.parent_path();
+    return !parent.empty() && parent != dir && ensure_cache_directory(parent) &&
+        (CreateDirectoryW(dir.c_str(), nullptr) || GetLastError() == ERROR_ALREADY_EXISTS);
+}
+#endif
+
 inline bool atomic_write_file(std::filesystem::path const& target, void const* data, std::size_t size)
 {
     if (target.empty() || (!data && size > 0))
         return false;
-    std::error_code ec;
-    if (target.has_parent_path())
-        std::filesystem::create_directories(target.parent_path(), ec);
 #if defined(_WIN32)
+    if (target.has_parent_path() && !ensure_cache_directory(target.parent_path()))
+        return false;
     auto const tmp = std::filesystem::path(
         target.wstring() + L"." + std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(GetCurrentThreadId()) + L".tmp");
 #else
+    std::error_code ec;
+    if (target.has_parent_path())
+        std::filesystem::create_directories(target.parent_path(), ec);
     std::ostringstream tid_ss;
     tid_ss << std::this_thread::get_id();
     auto const tmp = std::filesystem::path(
@@ -302,10 +341,21 @@ inline bool atomic_write_file(std::filesystem::path const& target, void const* d
         if (out.fail())
         {
             out.close();
+#if defined(_WIN32)
+            DeleteFileW(tmp.c_str());
+#else
             std::filesystem::remove(tmp, ec);
+#endif
             return false;
         }
     }
+#if defined(_WIN32)
+    if (!MoveFileExW(tmp.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING))
+    {
+        DeleteFileW(tmp.c_str());
+        return false;
+    }
+#else
     std::filesystem::rename(tmp, target, ec);
     if (ec)
     {
@@ -314,6 +364,7 @@ inline bool atomic_write_file(std::filesystem::path const& target, void const* d
         std::filesystem::remove(tmp, ec2);
         return already_present;
     }
+#endif
     return true;
 }
 

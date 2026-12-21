@@ -155,6 +155,7 @@ public:
 #endif
 
 	CInfoPortionWrapper* m_known_info_registry;
+	const CInfoPortionWrapper* xrr_known_info_registry() const { return m_known_info_registry; }
 
 	//////////////////////////////////////////////////////////////////////////
 	// инвентарь 

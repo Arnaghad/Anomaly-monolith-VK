@@ -10,3 +10,6 @@
 **/*.gs linguist-language=HLSL
 **/*.vs linguist-language=HLSL
 **/*.cs linguist-language=HLSL
+
+# Bash on Windows also requires LF for scripts checked out with autocrlf.
+*.sh text eol=lf

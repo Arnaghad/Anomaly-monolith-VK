@@ -9,7 +9,7 @@ template <typename IdVector, typename ParentOf>
 IdVector xr_order_entity_spawns(IdVector ids, ParentOf parent_of)
 {
     constexpr auto no_entity = std::numeric_limits<std::uint16_t>::max();
-    std::ranges::sort(ids);
+    std::sort(ids.begin(), ids.end());
     std::bitset<no_entity> visited;
     IdVector ordered;
     ordered.reserve(ids.size());

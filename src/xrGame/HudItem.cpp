@@ -998,7 +998,8 @@ bool CHudItem::ParentIsActor()
 	if (!EA)
 		return false;
 
-	return !!EA->cast_actor();
+	CActor* A = EA->cast_actor();
+	return A && A == g_actor;
 }
 
 void CHudItem::ApplyAimModifiers(Fmatrix& matrix)

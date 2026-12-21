@@ -79,8 +79,14 @@ bool compatibility()
     const auto host = fixture();
     auto peer = host;
     peer.player_id = 7;
+    peer.nickname = "Guest";
     if (check_hello(host, peer))
         return false;
+
+    peer.nickname = "\xD0\xBB"; // Lowercase Cyrillic 'л' matches host's 'Л' (0xD0 0x9B).
+    if (check_hello(host, peer) != HelloError::duplicate_nickname)
+        return false;
+    peer.nickname = "Guest";
 
     ++peer.message_table_crc;
     if (check_hello(host, peer) != HelloError::message_table_mismatch)

@@ -291,18 +291,18 @@ int main()
 
     // A blade crosses a thin roof at y=0. Only its underground pixels
     // inside the footprint should disappear, even with a camera outside.
-    auto render_roots = [&]()
+    auto render_grass = [&]()
     {
-        check(backend.begin_frame(), "begin grass roof test");
+        check(backend.begin_frame(), "begin grass frame");
         backend.end_render_pass();
         grass.dispatch_cull_and_wind(cam.position, 50.0f, 0.5f, 0.0f);
         backend.begin_presentation_pass(false);
         grass.render(cam, light);
-        check(backend.end_frame() && backend.present(), "present grass roof test");
+        check(backend.end_frame() && backend.present(), "present grass frame");
         return backend.capture_frame();
     };
     light.grass_exclusion = {{-1.6f, -0.505f, 0.f}, {0.4f, 0.5f, 1.f}};
-    auto const roof = render_roots();
+    auto const roof = render_grass();
     read_rgb(roof, 55, 140, r, g, b);
     check(g < 40, "submerged roots clipped under roof");
     read_rgb(roof, 55, 116, r, g, b);
@@ -310,9 +310,28 @@ int main()
     read_rgb(roof, 84, 140, r, g, b);
     check(g > 180, "blade outside roof stays visible");
     light.grass_exclusion = {};
-    auto const outside = render_roots();
+    auto const outside = render_grass();
     read_rgb(outside, 55, 140, r, g, b);
     check(g > 180, "zero extents restore unmodified grass");
+
+    // Both models share one compute workgroup but occupy separate indirect draws.
+    grass.set_models({model, model}, {atlas.handle, atlas.handle});
+    auto blue_blade = visible_blade;
+    blue_blade.model_id = 1;
+    blue_blade.pos_scale[0] = 1.6f;
+    blue_blade.color_hemi[1] = 0.0f;
+    blue_blade.color_hemi[2] = 1.0f;
+    auto other_blue_blade = blue_blade;
+    other_blue_blade.pos_scale[0] = 2.3f;
+    grass.upload_instances({visible_blade, culled_blade, blue_blade, other_blue_blade});
+    for (int i = 0; i < 3; ++i)
+    {
+        auto const mixed = render_grass();
+        read_rgb(mixed, 55, 128, r, g, b);
+        check(g > 180 && b < 40, "mixed grass workgroup keeps the first model visible");
+        read_rgb(mixed, 200, 128, r, g, b);
+        check(b > 180 && g < 40, "mixed grass workgroup keeps the second model visible");
+    }
 
     // Verify MUL_2X textured wallmark (e.g. DXT3 blood drop with rgb=123/255, alpha=0 outside drop)
     // leaves outer transparent corners at neutral background (no dark square halo) while tinting center.

@@ -343,12 +343,26 @@ BOOL CBaseMonster::net_Spawn(CSE_Abstract* DC)
 	settings_overrides();
 
 
-	if (GetScriptControl())
+	if (!passive_creature_mirror() && GetScriptControl())
 	{
 		m_control_manager->animation().reset_data();
 		ProcessScripts();
 	}
 	m_pPhysics_support->in_NetSpawn(e);
+	if (passive_creature_mirror())
+	{
+		if (g_Alive())
+		{
+			m_pPhysics_support->movement()->DisableCharacter();
+			if (auto* skeleton = smart_cast<IKinematicsAnimated*>(Visual()))
+			{
+				const auto idle = skeleton->ID_Cycle_Safe("stand_idle_0");
+				if (idle.valid())
+					skeleton->PlayCycle(idle, FALSE);
+			}
+		}
+		return TRUE;
+	}
 
 	control().update_frame();
 	control().update_schedule();

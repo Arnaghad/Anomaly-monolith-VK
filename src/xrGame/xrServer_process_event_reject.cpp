@@ -1,6 +1,9 @@
 #include "StdAfx.h"
 #include "xrServer.h"
 #include "xrServer_Objects.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_items.h"
+#endif
 
 bool xrServer::Process_event_reject(NET_Packet& P, const ClientID sender, const u32 time, const u16 id_parent,
                                     const u16 id_entity, bool send_message)
@@ -70,10 +73,17 @@ bool xrServer::Process_event_reject(NET_Packet& P, const ClientID sender, const 
 	}
 
 	game->OnDetach(id_parent, id_entity);
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (xrr::intercept_guest_item_reject(*e_parent, *e_entity))
+		return false;
+#endif
 
 	//R_ASSERT3(C.end()!=c,e_entity->name_replace(),e_parent->name_replace());
 	e_entity->ID_Parent = 0xffff;
 	C.erase(c);
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr::on_item_ownership_changed(*e_entity, 0xffff);
+#endif
 
 	// Signal to everyone (including sender)
 	if (send_message)

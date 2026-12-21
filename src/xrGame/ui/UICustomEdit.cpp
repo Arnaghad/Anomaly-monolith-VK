@@ -3,6 +3,7 @@
 #include "UICustomEdit.h"
 #include "UILines.h"
 
+#include "../../xrCore/pal/cp1251.h"
 #include "../../xrEngine/line_edit_control.h"
 #include "../../xrEngine/xr_input.h"
 
@@ -274,6 +275,15 @@ void CUICustomEdit::ClearText()
 
 void CUICustomEdit::SetText(LPCSTR str)
 {
+	if (str && *str && (!TextItemControl()->m_pFont || !TextItemControl()->m_pFont->IsMultibyte()))
+	{
+		std::string converted;
+		if (xray::pal::try_convert_utf8_to_cp1251_lossless(str, converted))
+		{
+			ec().set_edit(converted.c_str());
+			return;
+		}
+	}
 	ec().set_edit(str);
 }
 

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the xrRazom authors. Distributed under the engine's License.txt.
 
 #include "xrr_handshake.h"
+#include "../player/xrr_peer_db.h"
 
 #include <algorithm>
 
@@ -48,10 +49,7 @@ bool read_manifest(WireReader& reader, std::vector<ConfigFile>& files)
 
 bool valid_nickname(std::string_view name)
 {
-    constexpr std::string_view whitespace = " \t\r\n";
-    return !name.empty() && name.size() <= 63 &&
-        name.find_first_of("%\"") == name.npos && name.find('\0') == name.npos &&
-        !whitespace.contains(name.front()) && !whitespace.contains(name.back());
+    return valid_peer_nickname(name);
 }
 
 std::expected<WireReader, HelloError> read_message(std::span<const std::uint8_t> packet, MessageType type)
@@ -83,6 +81,7 @@ std::string_view hello_error_text(HelloError error)
     case HelloError::world_mismatch: return "xrRazom world mismatch";
     case HelloError::invalid_player: return "Invalid xrRazom player identity";
     case HelloError::duplicate_player_id: return "xrRazom player ID matches the host";
+    case HelloError::duplicate_nickname: return "xrRazom player nickname is already in use";
     }
     return "xrRazom handshake rejected";
 }
@@ -148,6 +147,8 @@ std::optional<HelloError> check_hello(const Hello& host, const Hello& peer)
         return HelloError::invalid_player;
     if (peer.player_id == host.player_id)
         return HelloError::duplicate_player_id;
+    if (normalize_peer_key(peer.nickname) == normalize_peer_key(host.nickname))
+        return HelloError::duplicate_nickname;
     return std::nullopt;
 }
 

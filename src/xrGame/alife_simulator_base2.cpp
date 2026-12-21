@@ -17,6 +17,11 @@
 #include "alife_schedule_registry.h"
 #include "alife_smart_terrain_registry.h"
 #include "alife_group_registry.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_creatures.h"
+#include "xrRazom/bridge/xrr_bridge_fixtures.h"
+#include "xrRazom/bridge/xrr_bridge_items.h"
+#endif
 
 using namespace ALife;
 
@@ -51,13 +56,28 @@ void CALifeSimulatorBase::register_object(CSE_ALifeDynamicObject* object, bool a
 		II->attach(item, true, false);
 	}
 
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (add_object)
+	{
+		xrr::on_fixture_registered(*object);
+		xrr::on_item_registered(*object);
+	}
+#endif
 	if (can_register_objects())
 		object->on_register();
 }
 
 void CALifeSimulatorBase::unregister_object(CSE_ALifeDynamicObject* object, bool alife_query)
 {
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr::on_creature_released(*object);
+	xrr::on_fixture_unregistered(*object);
+	xrr::on_item_unregistered(*object);
+#endif
 	object->on_unregister();
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr::forget_creature_mirror(*object);
+#endif
 
 	CSE_ALifeInventoryItem* item = smart_cast<CSE_ALifeInventoryItem*>(object);
 	if (item && item->attached())
@@ -88,6 +108,10 @@ void CALifeSimulatorBase::on_death(CSE_Abstract* killed, CSE_Abstract* killer)
 	CSE_ALifeCreatureAbstract* creature = smart_cast<CSE_ALifeCreatureAbstract*>(killed);
 	if (creature)
 		creature->on_death(killer);
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (killed)
+		xrr::on_creature_died(*killed, killer ? killer->ID : u16(0xffff));
+#endif
 
 	GROUP_MEMBER* member = smart_cast<GROUP_MEMBER*>(killed);
 	if (!member)

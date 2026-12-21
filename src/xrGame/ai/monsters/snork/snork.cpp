@@ -127,6 +127,8 @@ void CSnork::reinit()
 void CSnork::UpdateCL()
 {
 	inherited::UpdateCL();
+	if (passive_creature_mirror())
+		return;
 
 	//////////////////////////////////////////////////////////////////////////
 	//CObject *obj = Level().CurrentEntity();

@@ -1,0 +1,178 @@
+-- World-scoped m_data manifest synchronization for xrRazom.
+-- Host captures shared world keys for WORLD_CREATE and rotates live WORLD_MDATA updates.
+
+local WORLD_KEYS = {
+    "item_removal_done",
+    "duty_medic_fix",
+    "darkscape_phys_fix",
+    "freedom_medic_fix",
+    "dyn_anomalies",
+    "world_itm_on",
+    "world_itm_num",
+    "player_created_stashes",
+    "workshop_stashes",
+    "anomalous_hidden_stash",
+    "multifetch_data",
+}
+
+local function snapshot_script_state()
+    local snap = { se_object = {}, game_object = {} }
+    if SendScriptCallback then
+        local ok, err = pcall(SendScriptCallback, "save_state", snap)
+        if not ok then
+            log("![xrRazom] xrr_world_mdata save_state snapshot failed: " .. tostring(err))
+        end
+    end
+    return snap
+end
+
+function manifest_keys()
+    return WORLD_KEYS
+end
+
+function capture_world_create_mdata()
+    if not (marshal and marshal.encode and alife_storage_manager and alife_storage_manager.get_state) then
+        return ""
+    end
+
+    local snap = snapshot_script_state()
+    local st = alife_storage_manager.get_state() or {}
+    local out = {}
+    local count = 0
+    for _, key in ipairs(WORLD_KEYS) do
+        local val = snap[key]
+        if val == nil then
+            val = st[key]
+        end
+        if val ~= nil then
+            out[key] = val
+            count = count + 1
+        end
+    end
+    if count == 0 then
+        return ""
+    end
+
+    local ok, encoded = pcall(marshal.encode, out)
+    if not ok or type(encoded) ~= "string" then
+        log("![xrRazom] Failed to marshal WORLD_CREATE m_data: " .. tostring(encoded))
+        return ""
+    end
+    return encoded
+end
+
+function encode_world_key(key)
+    if not (marshal and marshal.encode and alife_storage_manager and alife_storage_manager.get_state) then
+        return ""
+    end
+
+    local st = alife_storage_manager.get_state() or {}
+    local val
+    if key == "dyn_anomalies" then
+        if bind_anomaly_field and bind_anomaly_field.dyn_anomalies ~= nil then
+            val = bind_anomaly_field.dyn_anomalies
+        else
+            val = st[key]
+        end
+    elseif key == "world_itm_on" or key == "world_itm_num" then
+        local snap = snapshot_script_state()
+        val = snap[key]
+        if val == nil then
+            val = st[key]
+        end
+    else
+        val = st[key]
+    end
+
+    if val == nil then
+        return ""
+    end
+
+    local ok, encoded = pcall(marshal.encode, val)
+    if not ok or type(encoded) ~= "string" then
+        log(string.format("![xrRazom] Failed to marshal WORLD_MDATA key '%s': %s", tostring(key), tostring(encoded)))
+        return ""
+    end
+    return encoded
+end
+
+function apply_world_create_mdata(blob)
+    if not blob or #blob == 0 then
+        return 0
+    end
+    if not (marshal and marshal.decode and alife_storage_manager and alife_storage_manager.get_state) then
+        return -1
+    end
+
+    local ok, decoded = pcall(marshal.decode, blob)
+    if not ok or type(decoded) ~= "table" then
+        log("![xrRazom] Failed to decode WORLD_CREATE m_data: " .. tostring(decoded))
+        return -1
+    end
+
+    local st = alife_storage_manager.get_state()
+    if not st then
+        return -1
+    end
+
+    local count = 0
+    for key, val in pairs(decoded) do
+        st[key] = val
+        count = count + 1
+    end
+
+    if SendScriptCallback then
+        local cb_ok, cb_err = pcall(SendScriptCallback, "load_state", st)
+        if not cb_ok then
+            log("![xrRazom] load_state after WORLD_CREATE m_data failed: " .. tostring(cb_err))
+        end
+    end
+
+    log(string.format("[xrRazom] WORLD_CREATE m_data applied: %d keys (%d bytes)", count, #blob))
+    return count
+end
+
+function apply_world_key(key, blob)
+    local st = alife_storage_manager and alife_storage_manager.get_state and alife_storage_manager.get_state()
+    if not st then
+        return false
+    end
+
+    if not blob or #blob == 0 then
+        st[key] = nil
+    else
+        if not (marshal and marshal.decode) then
+            return false
+        end
+        local ok, val = pcall(marshal.decode, blob)
+        if not ok then
+            log(string.format("![xrRazom] Failed to decode WORLD_MDATA key '%s': %s", tostring(key), tostring(val)))
+            return false
+        end
+        st[key] = val
+    end
+
+    -- Targeted live refresh without re-invoking global load_state at runtime.
+    if key == "dyn_anomalies" and bind_anomaly_field then
+        bind_anomaly_field.dyn_anomalies = st.dyn_anomalies or {}
+        if db and db.actor and bind_anomaly_field.dyn_anomalies_update then
+            bind_anomaly_field.dyn_anomalies_update()
+        end
+    end
+    return true
+end
+
+function get_world_uid()
+    local st = alife_storage_manager and alife_storage_manager.get_state and alife_storage_manager.get_state()
+    if st and type(st.xrr_world_uid) == "string" then
+        return st.xrr_world_uid
+    end
+    return ""
+end
+
+function set_world_uid(hex)
+    local st = alife_storage_manager and alife_storage_manager.get_state and alife_storage_manager.get_state()
+    if st and type(hex) == "string" and #hex > 0 then
+        st.xrr_world_uid = hex
+    end
+end

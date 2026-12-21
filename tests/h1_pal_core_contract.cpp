@@ -5,6 +5,7 @@
 #include "pal/file_mapping.h"
 #include "pal/diagnostics.h"
 #include "pal/os.h"
+#include "pal/cp1251.h"
 
 #include "_types.h"
 
@@ -180,6 +181,61 @@ void test_diagnostics_and_os()
     std::filesystem::remove(crash_path, ec);
 }
 
+void test_utf8_cp1251_xml_normalization()
+{
+    using namespace xray::pal;
+
+    // 1. UTF-8 Ukrainian XML matching ui_mm_xrr_lan_character.xml
+    const std::string ua_xml =
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+        "<string_table>\n"
+        "  <string id=\"ui_xrr_lan_character_choosing\"><text>Вибери угруповання</text></string>\n"
+        "  <string id=\"ui_xrr_lan_faction_stalker\"><text>Одинаки «%s» Ґ Є І Ї ʼ</text></string>\n"
+        "</string_table>\n";
+    std::string out;
+    TEST_CHECK(normalize_xml_utf8_to_cp1251(ua_xml, out));
+    TEST_CHECK(out.find("encoding=\"windows-1251\"") != std::string::npos);
+    TEST_CHECK(out.find("encoding=\"utf-8\"") == std::string::npos);
+    const std::string roundtrip = cp1251_to_utf8(out);
+    TEST_CHECK(roundtrip.find("Вибери угруповання") != std::string::npos);
+    TEST_CHECK(roundtrip.find("Одинаки «%s» Ґ Є І Ї '") != std::string::npos);
+
+    // 2. UTF-8 BOM with no encoding attribute
+    const std::string bom_xml = "\xEF\xBB\xBF<string><text>Сталкер</text></string>";
+    TEST_CHECK(normalize_xml_utf8_to_cp1251(bom_xml, out));
+    TEST_CHECK(out.rfind("<string>", 0) == 0);
+    TEST_CHECK(cp1251_to_utf8(out) == "<string><text>Сталкер</text></string>");
+
+    // 3. Legacy windows-1251 XML must be untouched
+    const std::string cp1251_xml =
+        "<?xml version=\"1.0\" encoding=\"windows-1251\"?>\n"
+        "<string><text>\xD1\xF2\xE0\xEB\xEA\xE5\xF0</text></string>";
+    TEST_CHECK(!normalize_xml_utf8_to_cp1251(cp1251_xml, out));
+
+    // 4. Pure ASCII XML (no BOM) must be untouched
+    const std::string ascii_xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?><t>Hello</t>";
+    TEST_CHECK(!normalize_xml_utf8_to_cp1251(ascii_xml, out));
+
+    // 5. CJK UTF-8 XML must be untouched (preserve fsMultibyte)
+    const std::string cjk_xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?><t>中文</t>";
+    TEST_CHECK(!normalize_xml_utf8_to_cp1251(cjk_xml, out));
+
+    // 6. try_convert_utf8_to_cp1251_lossless
+    TEST_CHECK(try_convert_utf8_to_cp1251_lossless("Одинаки", out));
+    TEST_CHECK(cp1251_to_utf8(out) == "Одинаки");
+    TEST_CHECK(!try_convert_utf8_to_cp1251_lossless("\xCE\xE4\xE8\xED\xE0\xEA\xE8", out)); // already CP1251
+    TEST_CHECK(!try_convert_utf8_to_cp1251_lossless("Loners", out)); // pure ASCII
+    TEST_CHECK(!try_convert_utf8_to_cp1251_lossless("中文", out)); // non-CP1251 UTF-8
+    TEST_CHECK(is_valid_utf8("Вовк"));
+    TEST_CHECK(!is_valid_utf8("\xC2\xEE\xE2\xEA")); // CP1251 "Вовк"
+
+    // 7. Console UTF-8 chat/nickname log line conversion
+    const std::string console_utf8 = "[xrRazom][Chat] Вовк: Привіт, брате! Їжак є ґанок.";
+    TEST_CHECK(try_convert_utf8_to_cp1251_lossless(console_utf8, out));
+    TEST_CHECK(cp1251_to_utf8(out) == console_utf8);
+    TEST_CHECK(!try_convert_utf8_to_cp1251_lossless(out, out)); // already CP1251
+}
+
 } // namespace
 
 int main()
@@ -189,6 +245,7 @@ int main()
     test_sync();
     test_file_mapping();
     test_diagnostics_and_os();
+    test_utf8_cp1251_xml_normalization();
     std::puts("[PASS] h1_pal_core_contract");
     return 0;
 }

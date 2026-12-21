@@ -16,6 +16,9 @@
 #include "xrServer.h"
 #include "ai_space.h"
 #include "level_graph.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_creatures.h"
+#endif
 
 #ifdef DEBUG
 #	include "Level.h"
@@ -44,6 +47,17 @@ CALifeSwitchManager::~CALifeSwitchManager()
 {
 }
 
+bool CALifeSwitchManager::player_within_switch_distance(const Fvector& position, float distance) const
+{
+	if (graph().actor()->o_Position.distance_to(position) <= distance)
+		return true;
+#ifdef XRAY_ENABLE_XRRAZOM
+	return xrr::guest_within_switch_distance(position, distance);
+#else
+	return false;
+#endif
+}
+
 void CALifeSwitchManager::add_online(CSE_ALifeDynamicObject* object, bool update_registries)
 {
 	START_PROFILE("ALife/switch/add_online")
@@ -68,6 +82,9 @@ void CALifeSwitchManager::add_online(CSE_ALifeDynamicObject* object, bool update
 		//R_ASSERT2(!object->used_ai_locations() || ai().level_graph().valid_vertex_id(object->m_tNodeID), make_string("Invalid vertex for object %s", object->name_replace()));
 
 		object->add_online(update_registries);
+#ifdef XRAY_ENABLE_XRRAZOM
+		xrr::on_creature_online(*object);
+#endif
 	STOP_PROFILE
 }
 
@@ -75,6 +92,9 @@ void CALifeSwitchManager::remove_online(CSE_ALifeDynamicObject* object, bool upd
 {
 	START_PROFILE("ALife/switch/remove_online")
 		object->m_bOnline = false;
+#ifdef XRAY_ENABLE_XRRAZOM
+		xrr::on_creature_offline(*object);
+#endif
 
 		// Drop client-only children (m_bALifeControl=false, e.g. an online npc's
 		// bolt): they aren't in objects(), so add_offline_impl can't handle them.
@@ -228,6 +248,10 @@ void CALifeSwitchManager::try_switch_offline(CSE_ALifeDynamicObject* I)
 
 void CALifeSwitchManager::switch_object(CSE_ALifeDynamicObject* I)
 {
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (xrr::is_creature_mirror(I->ID))
+		return;
+#endif
 	if (I->redundant())
 	{
 		release(I);
