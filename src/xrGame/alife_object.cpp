@@ -13,7 +13,11 @@
 
 void CSE_ALifeObject::spawn_supplies()
 {
-	spawn_supplies(*m_ini_string);
+	// reuse the spawn ini if it is parsed already (CSE_ALifeTraderAbstract::spawn_supplies does it)
+	if (m_ini_file)
+		spawn_supplies(*m_ini_file);
+	else
+		spawn_supplies(*m_ini_string);
 }
 
 void CSE_ALifeObject::spawn_supplies(LPCSTR ini_string)
@@ -24,17 +28,13 @@ void CSE_ALifeObject::spawn_supplies(LPCSTR ini_string)
 	if (!xr_strlen(ini_string))
 		return;
 
-#pragma warning(push)
-#pragma warning(disable:4238)
-	CInifile ini(
-		&IReader(
-			(void*)(ini_string),
-			xr_strlen(ini_string)
-		),
-		FS.get_path("$game_config$")->m_Path
-	);
-#pragma warning(pop)
+	IReader reader((void*)(ini_string), xr_strlen(ini_string));
+	CInifile ini(&reader, FS.get_path("$game_config$")->m_Path);
+	spawn_supplies(ini);
+}
 
+void CSE_ALifeObject::spawn_supplies(CInifile& ini)
+{
 	// Alundaio: This will spawn a single random section listed in [spawn_loadout]
 	// No need to spawn ammo, this will automatically spawn 1 box for weapon and if ammo_type is specficied it will spawn that type
 	// count is used only for ammo boxes (ie wpn_pm = 3) will spawn 3 boxes, not 3 wpn_pm

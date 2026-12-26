@@ -423,6 +423,44 @@ void CPHShellSplitterHolder::SplitProcess(PHSHELL_PAIR_VECTOR& out_shels)
 	m_has_breaks = false;
 }
 
+bool CPHShellSplitterHolder::ForceBreak(u16 bone)
+{
+	bool found = false;
+	for (auto& spl : m_splitters)
+	{
+		switch (spl.m_type)
+		{
+		case CPHShellSplitter::splJoint:
+			if (spl.m_joint < m_pShell->joints.size())
+			{
+				CPHJoint* j = m_pShell->joints[spl.m_joint];
+				if (j && j->BoneID() == bone)
+				{
+					spl.m_breaked = true;
+					m_has_breaks = true;
+					found = true;
+				}
+			}
+			break;
+		case CPHShellSplitter::splElement:
+			if (spl.m_element < m_pShell->elements.size())
+			{
+				CPHElement* el = m_pShell->elements[spl.m_element];
+				if (el && el->FracturesHolder() && el->FracturesHolder()->ForceBreak(bone))
+				{
+					spl.m_breaked = true;
+					m_has_breaks = true;
+					found = true;
+				}
+			}
+			break;
+		default:
+			break;
+		}
+	}
+	return found;
+}
+
 void CPHShellSplitterHolder::InitNewShell(CPHShell* shell)
 {
 	shell->PresetActive();

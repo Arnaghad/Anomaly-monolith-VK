@@ -74,6 +74,9 @@ public:
 	void BoostTelepaticProtection(const float value);
 	void BoostChemicalBurnProtection(const float value);
 	BOOSTER_MAP GetCurBoosterInfluences() { return m_booster_influences; };
+#ifdef XRAY_ENABLE_XRRAZOM
+	void RestorePeerBoosters(const BOOSTER_MAP& saved);
+#endif
 
 	// хромание при потере сил и здоровья
 	virtual bool IsLimping() const;

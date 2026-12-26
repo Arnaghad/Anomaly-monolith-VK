@@ -28,6 +28,9 @@
 #include "HudItem.h"
 #include "ui/UITalkWnd.h"
 #include "Inventory.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_creatures.h"
+#endif
 #include "InfoPortion.h"
 #include "ai/monsters/basemonster/base_monster.h"
 #include "WeaponMagazined.h"
@@ -172,6 +175,9 @@ void CScriptGameObject::EnableTalk()
 	CInventoryOwner* pInventoryOwner = smart_cast<CInventoryOwner*>(&object());
 	if (!pInventoryOwner) return;
 	pInventoryOwner->EnableTalk();
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr::on_host_npc_flags(pInventoryOwner->object_id(), pInventoryOwner->IsTalkEnabled(), pInventoryOwner->IsTradeEnabled());
+#endif
 }
 
 void CScriptGameObject::DisableTalk()
@@ -179,6 +185,9 @@ void CScriptGameObject::DisableTalk()
 	CInventoryOwner* pInventoryOwner = smart_cast<CInventoryOwner*>(&object());
 	if (!pInventoryOwner) return;
 	pInventoryOwner->DisableTalk();
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr::on_host_npc_flags(pInventoryOwner->object_id(), pInventoryOwner->IsTalkEnabled(), pInventoryOwner->IsTradeEnabled());
+#endif
 }
 
 bool CScriptGameObject::IsTalkEnabled()
@@ -193,6 +202,9 @@ void CScriptGameObject::EnableTrade()
 	CInventoryOwner* pInventoryOwner = smart_cast<CInventoryOwner*>(&object());
 	if (!pInventoryOwner) return;
 	pInventoryOwner->EnableTrade();
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr::on_host_npc_flags(pInventoryOwner->object_id(), pInventoryOwner->IsTalkEnabled(), pInventoryOwner->IsTradeEnabled());
+#endif
 }
 
 void CScriptGameObject::DisableTrade()
@@ -200,6 +212,9 @@ void CScriptGameObject::DisableTrade()
 	CInventoryOwner* pInventoryOwner = smart_cast<CInventoryOwner*>(&object());
 	if (!pInventoryOwner) return;
 	pInventoryOwner->DisableTrade();
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr::on_host_npc_flags(pInventoryOwner->object_id(), pInventoryOwner->IsTalkEnabled(), pInventoryOwner->IsTradeEnabled());
+#endif
 }
 
 bool CScriptGameObject::IsTradeEnabled()

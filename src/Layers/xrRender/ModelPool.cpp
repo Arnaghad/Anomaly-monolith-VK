@@ -3,6 +3,11 @@
 
 #include "ModelPool.h"
 
+// The spawn prefetch thread creates and releases models while the main thread does the same. These two
+// flags describe the call in progress, so each thread needs its own.
+static thread_local BOOL t_force_discard = FALSE;
+static thread_local BOOL t_allow_children_duplicate = TRUE;
+
 #ifndef _EDITOR
 #include "../../xrEngine/IGame_Persistent.h"
 #include "../../xrEngine/Fmesh.h"
@@ -199,8 +204,6 @@ void CModelPool::Destroy()
 CModelPool::CModelPool()
 {
 	bLogging = TRUE;
-	bForceDiscard = FALSE;
-	bAllowChildrenDuplicate = TRUE;
 	g_pMotionsContainer = xr_new<motions_container>();
 }
 
@@ -256,15 +259,15 @@ iRender_Visual* CModelPool::Create(const char* name, IReader* data, bool assert)
 		if (0 == Base)
 		{
 			// 2. If not found
-			bAllowChildrenDuplicate = FALSE;
+			t_allow_children_duplicate = FALSE;
 			if (data) Base = Instance_Load(low_name, data, TRUE);
 			else Base = Instance_Load(low_name, TRUE, assert);
+			t_allow_children_duplicate = TRUE;
 			if (!Base)
 			{
 				// If not found and assert is false, return nullptr
 				return nullptr;
 			}
-			bAllowChildrenDuplicate = TRUE;
 #ifdef _EDITOR
 			if (!Base)		return 0;
 #endif
@@ -294,7 +297,7 @@ iRender_Visual* CModelPool::CreateChild(LPCSTR name, IReader* data)
 		else Base = Instance_Load(low_name,FALSE);
 	}
 
-	iRender_Visual* Model = bAllowChildrenDuplicate ? Instance_Duplicate(Base) : Base;
+	iRender_Visual* Model = t_allow_children_duplicate ? Instance_Duplicate(Base) : Base;
 	return Model;
 }
 
@@ -306,7 +309,7 @@ void CModelPool::DeleteInternal(iRender_Visual* & V, BOOL bDiscard)
 	VERIFY(!g_bRendering);
 	if (!V) return;
 	V->Depart();
-	if (bDiscard || bForceDiscard)
+	if (bDiscard || t_force_discard)
 	{
 		Discard(V, TRUE);
 	}
@@ -318,6 +321,7 @@ void CModelPool::DeleteInternal(iRender_Visual* & V, BOOL bDiscard)
 		{
 			// Registry entry found - move it to pool and reset changed shader/texture if necessary
 			xr_vector<IRenderVisual*>* children = V->get_children();
+			V->SetHudShaders(V->hud_def);
 			if (children)
 				for (auto* child : *children)
                 {
@@ -385,11 +389,11 @@ void CModelPool::Discard(iRender_Visual* & V, BOOL b_complete)
 					I->refs--;
 					if (0 == I->refs)
 					{
-						bForceDiscard = TRUE;
+						t_force_discard = TRUE;
 						I->model->Release();
 						xr_delete(I->model);
 						Models.erase(I);
-						bForceDiscard = FALSE;
+						t_force_discard = FALSE;
 					}
 					break;
 				}

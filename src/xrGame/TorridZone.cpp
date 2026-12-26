@@ -76,3 +76,19 @@ BOOL CTorridZone::AlwaysTheCrow()
 {
 	return true;
 }
+
+float CTorridZone::xrr_anim_time()
+{
+	return m_animator ? m_animator->anim_param().t_current : 0.f;
+}
+
+void CTorridZone::xrr_seek_anim_time(float anim_time)
+{
+	if (!m_animator || anim_time < 0.f)
+		return;
+	m_animator->Play(true);
+	if (anim_time > 0.f)
+		m_animator->Update(anim_time);
+	XFORM().set(m_animator->XFORM());
+	OnMove();
+}

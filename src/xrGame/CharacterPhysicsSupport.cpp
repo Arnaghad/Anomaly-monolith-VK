@@ -987,6 +987,26 @@ void CCharacterPhysicsSupport::RemoveActiveWeaponCollision()
 	bone_fix_clear();
 }
 
+void CCharacterPhysicsSupport::ForgetActiveWeaponCollision(const CObject* O)
+{
+	if (!m_active_item_obj || static_cast<const CObject*>(m_active_item_obj) != O)
+		return;
+
+	xr_vector<CODEGeom*>::iterator ii = m_weapon_geoms.begin(), ee = m_weapon_geoms.end();
+	for (; ii != ee; ++ii)
+	{
+		CODEGeom* g = (*ii);
+		if (m_weapon_attach_bone)
+			m_weapon_attach_bone->remove_geom(g);
+		g->destroy();
+		xr_delete(g);
+	}
+	m_weapon_geoms.clear();
+	m_weapon_attach_bone = 0;
+	m_active_item_obj = 0;
+	bone_fix_clear();
+}
+
 void CCharacterPhysicsSupport::bone_fix_clear()
 {
 	xr_vector<anim_bone_fix*>::iterator i = m_weapon_bone_fixes.begin(), e = m_weapon_bone_fixes.end();

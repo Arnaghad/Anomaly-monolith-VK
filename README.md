@@ -88,6 +88,12 @@ ctest --preset windows-x64-xrrazom-release --output-on-failure
 
 Keep the build's `bin/` and `tools/` directories together when staging on Windows. The localization script uses `tools/xray_stage_lzo.dll` to read compressed archives. Only the game runtime DLLs are copied to the distribution. Use a separate target directory because staging replaces its `bin/` contents.
 
+### Portable release builds
+
+The staging script checks project executables for embedded checkout paths and checks the source `fsgame.ltx` for absolute game directories. Keep game directories relative to `$fs_root$`. CMake remaps source names in GCC and Clang diagnostics. When building GameNetworkingSockets and Protobuf separately, pass `-ffile-prefix-map=<absolute-source-directory>/=` in both `CMAKE_C_FLAGS` and `CMAKE_CXX_FLAGS` for each library. Rebuild stale static archives before linking the engine. Stripping debug symbols alone leaves assertion strings intact.
+
+The Linux cross preset searches the host MinGW installation for `toolchain-mingw64.cmake`. Set `XRAY_MINGW_TOOLCHAIN` to choose another file.
+
 ### Example Build Commands
 
 ```bash

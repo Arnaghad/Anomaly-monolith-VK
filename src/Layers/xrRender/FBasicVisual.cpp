@@ -84,6 +84,8 @@ void iRender_Visual::Load(const char* N, IReader* data, u32)
 		ResetShaderTexture();
 	}
 
+	hud_def = hud;
+
 	// desc
 #ifdef _EDITOR
     if (data->find_chunk(OGF_S_DESC)) 
@@ -162,7 +164,10 @@ void iRender_Visual::SetShaderTexture(LPCSTR s_shader, LPCSTR s_texture)
     bool prev_hud = ::Render->hud_loading;
     ::Render->hud_loading = hud;
     if (HW.pDevice)
+    {
+        if (shader) DEV->PinShader(shader);
         shader.create(*dbg_shader, *dbg_texture);
+    }
     ::Render->hud_loading = prev_hud;
 #endif
 
@@ -172,6 +177,22 @@ void iRender_Visual::ResetShaderTexture()
 {
 	if (!dbg_shader.equal(dbg_shader_def) || !dbg_texture.equal(dbg_texture_def))
 		SetShaderTexture(*dbg_shader_def, *dbg_texture_def);
+}
+
+void iRender_Visual::SetHudShaders(bool hud_state)
+{
+	if (hud == hud_state)
+		return;
+
+	hud = hud_state;
+#ifndef XRAY_NATIVE_R5
+	if (dbg_shader.size())
+	{
+		const int prev_skinning = ::Render->m_skinning;
+		SetShaderTexture(nullptr, nullptr);
+		::Render->m_skinning = prev_skinning;
+	}
+#endif
 }
 
 #define PCOPY(a)	a = pFrom->a
@@ -195,4 +216,5 @@ void iRender_Visual::Copy(iRender_Visual* pFrom)
 	PCOPY(dbg_texture_def);
 	PCOPY(skinning);
     PCOPY(hud);
+	PCOPY(hud_def);
 }

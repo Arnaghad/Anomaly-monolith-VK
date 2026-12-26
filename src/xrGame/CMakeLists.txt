@@ -616,7 +616,9 @@ add_library(xrGame STATIC
     MainMenu.cpp
     map_location.cpp
     map_manager.cpp
+    map_marks.cpp
     map_spot.cpp
+    map_sticky_pointers.cpp
     material_manager.cpp
     medkit.cpp
     medkit_script.cpp
@@ -1261,8 +1263,10 @@ if(XRAY_ENABLE_XRRAZOM)
         xrRazom/player/xrr_peer_avatar.cpp
         xrRazom/player/xrr_peer_db_engine.cpp
         xrRazom/player/xrr_player_engine.cpp
+        xrRazom/voice/xrr_voice_interference.cpp
+        xrRazom/voice/xrr_voice_engine.cpp
     )
-    target_link_libraries(xrGame PRIVATE xrr_lan_session xrr_content)
+    target_link_libraries(xrGame PRIVATE xrr_lan_session xrr_content xrr_voice_core)
     target_compile_definitions(xrGame PRIVATE XRAY_ENABLE_XRRAZOM)
 endif()
 

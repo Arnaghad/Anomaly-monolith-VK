@@ -42,6 +42,31 @@ bool valid_task_entry(const TaskSnapshotEntry& task)
         valid_optional_text(task.descr, max_task_text_len);
 }
 
+bool valid_string_list(const std::vector<std::string>& list, std::size_t max_count, std::size_t max_len)
+{
+    if (list.size() > max_count)
+        return false;
+    for (const auto& entry : list)
+        if (!valid_nonempty_text(entry, max_len))
+            return false;
+    return true;
+}
+
+bool valid_quest_list_response(const QuestListResponse& rsp)
+{
+    return is_leasable_id(rsp.npc_id) &&
+        valid_string_list(rsp.available_task_ids, max_quest_list_ids, max_task_id_len) &&
+        valid_string_list(rsp.ongoing_task_ids, max_quest_list_ids, max_task_id_len);
+}
+
+bool valid_quest_reward(const QuestReward& reward)
+{
+    return reward.run_id != 0 &&
+        valid_nonempty_text(reward.task_id, max_task_id_len) &&
+        reward.money >= -max_quest_reward_money && reward.money <= max_quest_reward_money &&
+        valid_string_list(reward.items, max_quest_reward_items, max_quest_item_len);
+}
+
 bool valid_forced_task(const ForcedTaskEvent& ev)
 {
     return valid_nonempty_text(ev.task_id, max_task_id_len) &&
@@ -272,5 +297,181 @@ std::expected<ForcedTaskEvent, const char*> decode_forced_task(std::span<const s
     if (!valid_forced_task(ev))
         return std::unexpected("Invalid xrRazom FORCED_TASK fields");
     return ev;
+}
+
+std::expected<WireBytes, const char*> encode_quest_list_request(const QuestListRequest& req)
+{
+    if (!is_leasable_id(req.npc_id))
+        return std::unexpected("Invalid xrRazom QUEST_LIST_REQUEST");
+    WireWriter writer;
+    writer.u8(static_cast<std::uint8_t>(MessageType::QUEST_LIST_REQUEST));
+    writer.u16(req.npc_id);
+    if (!writer.good())
+        return std::unexpected("xrRazom QUEST_LIST_REQUEST exceeds wire limit");
+    return std::move(writer).take();
+}
+
+std::expected<QuestListRequest, const char*> decode_quest_list_request(std::span<const std::uint8_t> packet)
+{
+    WireReader reader(packet);
+    if (reader.u8() != static_cast<std::uint8_t>(MessageType::QUEST_LIST_REQUEST))
+        return std::unexpected("Expected an xrRazom QUEST_LIST_REQUEST packet");
+    QuestListRequest req{reader.u16()};
+    if (!reader.finished() || !is_leasable_id(req.npc_id))
+        return std::unexpected("Invalid xrRazom QUEST_LIST_REQUEST");
+    return req;
+}
+
+std::expected<WireBytes, const char*> encode_quest_list_response(const QuestListResponse& rsp)
+{
+    if (!valid_quest_list_response(rsp))
+        return std::unexpected("Invalid xrRazom QUEST_LIST_RESPONSE");
+    WireWriter writer;
+    writer.u8(static_cast<std::uint8_t>(MessageType::QUEST_LIST_RESPONSE));
+    writer.u16(rsp.npc_id);
+    writer.u8(static_cast<std::uint8_t>(rsp.available_task_ids.size()));
+    for (const auto& id : rsp.available_task_ids)
+        writer.string(id);
+    writer.u8(static_cast<std::uint8_t>(rsp.ongoing_task_ids.size()));
+    for (const auto& id : rsp.ongoing_task_ids)
+        writer.string(id);
+    if (!writer.good())
+        return std::unexpected("xrRazom QUEST_LIST_RESPONSE exceeds wire limit");
+    return std::move(writer).take();
+}
+
+std::expected<QuestListResponse, const char*> decode_quest_list_response(std::span<const std::uint8_t> packet)
+{
+    WireReader reader(packet);
+    if (reader.u8() != static_cast<std::uint8_t>(MessageType::QUEST_LIST_RESPONSE))
+        return std::unexpected("Expected an xrRazom QUEST_LIST_RESPONSE packet");
+    QuestListResponse rsp;
+    rsp.npc_id = reader.u16();
+    const auto avail = reader.u8();
+    if (!reader.good() || avail > max_quest_list_ids)
+        return std::unexpected("Invalid xrRazom QUEST_LIST_RESPONSE available count");
+    rsp.available_task_ids.reserve(avail);
+    for (std::uint8_t i = 0; i < avail; ++i)
+    {
+        const auto id = reader.string();
+        if (!reader.good() || !valid_nonempty_text(id, max_task_id_len))
+            return std::unexpected("Invalid xrRazom QUEST_LIST_RESPONSE available id");
+        rsp.available_task_ids.emplace_back(id);
+    }
+    const auto ongoing = reader.u8();
+    if (!reader.good() || ongoing > max_quest_list_ids)
+        return std::unexpected("Invalid xrRazom QUEST_LIST_RESPONSE ongoing count");
+    rsp.ongoing_task_ids.reserve(ongoing);
+    for (std::uint8_t i = 0; i < ongoing; ++i)
+    {
+        const auto id = reader.string();
+        if (!reader.good() || !valid_nonempty_text(id, max_task_id_len))
+            return std::unexpected("Invalid xrRazom QUEST_LIST_RESPONSE ongoing id");
+        rsp.ongoing_task_ids.emplace_back(id);
+    }
+    if (!reader.finished() || !valid_quest_list_response(rsp))
+        return std::unexpected("Invalid xrRazom QUEST_LIST_RESPONSE framing");
+    return rsp;
+}
+
+std::expected<WireBytes, const char*> encode_quest_accept(const QuestAccept& req)
+{
+    if (!is_leasable_id(req.npc_id) || !req.request_id || !valid_nonempty_text(req.task_id, max_task_id_len))
+        return std::unexpected("Invalid xrRazom QUEST_ACCEPT");
+    WireWriter writer;
+    writer.u8(static_cast<std::uint8_t>(MessageType::QUEST_ACCEPT));
+    writer.u16(req.npc_id);
+    writer.u32(req.request_id);
+    writer.string(req.task_id);
+    if (!writer.good())
+        return std::unexpected("xrRazom QUEST_ACCEPT exceeds wire limit");
+    return std::move(writer).take();
+}
+
+std::expected<QuestAccept, const char*> decode_quest_accept(std::span<const std::uint8_t> packet)
+{
+    WireReader reader(packet);
+    if (reader.u8() != static_cast<std::uint8_t>(MessageType::QUEST_ACCEPT))
+        return std::unexpected("Expected an xrRazom QUEST_ACCEPT packet");
+    const auto npc_id = reader.u16();
+    const auto request_id = reader.u32();
+    const auto task_id = reader.string();
+    if (!reader.finished() || !is_leasable_id(npc_id) || !request_id ||
+        !valid_nonempty_text(task_id, max_task_id_len))
+        return std::unexpected("Invalid xrRazom QUEST_ACCEPT framing");
+    return QuestAccept{npc_id, std::string(task_id), request_id};
+}
+
+std::expected<WireBytes, const char*> encode_quest_skip(const QuestSkip& req)
+{
+    if (!is_leasable_id(req.npc_id) || !req.request_id || !valid_nonempty_text(req.task_id, max_task_id_len))
+        return std::unexpected("Invalid xrRazom QUEST_SKIP");
+    WireWriter writer;
+    writer.u8(static_cast<std::uint8_t>(MessageType::QUEST_SKIP));
+    writer.u16(req.npc_id);
+    writer.u32(req.request_id);
+    writer.string(req.task_id);
+    if (!writer.good())
+        return std::unexpected("xrRazom QUEST_SKIP exceeds wire limit");
+    return std::move(writer).take();
+}
+
+std::expected<QuestSkip, const char*> decode_quest_skip(std::span<const std::uint8_t> packet)
+{
+    WireReader reader(packet);
+    if (reader.u8() != static_cast<std::uint8_t>(MessageType::QUEST_SKIP))
+        return std::unexpected("Expected an xrRazom QUEST_SKIP packet");
+    const auto npc_id = reader.u16();
+    const auto request_id = reader.u32();
+    const auto task_id = reader.string();
+    if (!reader.finished() || !is_leasable_id(npc_id) || !request_id ||
+        !valid_nonempty_text(task_id, max_task_id_len))
+        return std::unexpected("Invalid xrRazom QUEST_SKIP framing");
+    return QuestSkip{npc_id, std::string(task_id), request_id};
+}
+
+std::expected<WireBytes, const char*> encode_quest_reward(const QuestReward& reward)
+{
+    if (!valid_quest_reward(reward))
+        return std::unexpected("Invalid xrRazom QUEST_REWARD");
+    WireWriter writer;
+    writer.u8(static_cast<std::uint8_t>(MessageType::QUEST_REWARD));
+    writer.u32(reward.run_id);
+    writer.u16(reward.part_index);
+    writer.string(reward.task_id);
+    writer.s32(reward.money);
+    writer.u8(static_cast<std::uint8_t>(reward.items.size()));
+    for (const auto& item : reward.items)
+        writer.string(item);
+    if (!writer.good())
+        return std::unexpected("xrRazom QUEST_REWARD exceeds wire limit");
+    return std::move(writer).take();
+}
+
+std::expected<QuestReward, const char*> decode_quest_reward(std::span<const std::uint8_t> packet)
+{
+    WireReader reader(packet);
+    if (reader.u8() != static_cast<std::uint8_t>(MessageType::QUEST_REWARD))
+        return std::unexpected("Expected an xrRazom QUEST_REWARD packet");
+    QuestReward reward;
+    reward.run_id = reader.u32();
+    reward.part_index = reader.u16();
+    const auto task_id = reader.string();
+    reward.money = reader.s32();
+    const auto count = reader.u8();
+    if (!reader.good() || count > max_quest_reward_items || !valid_nonempty_text(task_id, max_task_id_len))
+        return std::unexpected("Invalid xrRazom QUEST_REWARD header");
+    reward.task_id.assign(task_id);
+    reward.items.reserve(count);
+    for (std::uint8_t i = 0; i < count; ++i)
+    {
+        const auto item = reader.string();
+        if (!reader.good() || !valid_nonempty_text(item, max_quest_item_len))
+            return std::unexpected("Invalid xrRazom QUEST_REWARD item");
+        reward.items.emplace_back(item);
+    }
+    if (!reader.finished() || !valid_quest_reward(reward))
+        return std::unexpected("Invalid xrRazom QUEST_REWARD framing");
+    return reward;
 }
 }

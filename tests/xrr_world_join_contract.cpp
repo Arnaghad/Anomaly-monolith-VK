@@ -69,6 +69,7 @@ bool world_create_contract()
         .world_modes = 1,
         .m_data = {0x01, 0x00, 0x42, 0xfe, 0x00, 0x7f},
         .mdata_at = 0x0102030405ULL,
+        .restore_expected = true,
     };
     const auto wire = encode_world_create(valid);
     if (!wire)
@@ -78,11 +79,15 @@ bool world_create_contract()
         decoded->host_game_time_ms != valid.host_game_time_ms ||
         decoded->host_time_factor != valid.host_time_factor ||
         decoded->faction != valid.faction || decoded->join_health != valid.join_health ||
-        decoded->world_modes != valid.world_modes ||
+        decoded->world_modes != valid.world_modes || !decoded->restore_expected ||
         decoded->m_data != valid.m_data || decoded->mdata_at != valid.mdata_at)
         return false;
 
     WorldCreateBundle empty_mdata = valid;
+    auto invalid_restore = *wire;
+    invalid_restore.back() = 2;
+    if (decode_world_create(invalid_restore))
+        return false;
     empty_mdata.m_data.clear();
     empty_mdata.mdata_at = 0;
     const auto empty_wire = encode_world_create(empty_mdata);

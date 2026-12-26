@@ -23,6 +23,9 @@
 #include "../../../ActorCondition.h"
 
 #include "../../../PHDestroyable.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "../../../xrRazom/bridge/xrr_bridge_creatures.h"
+#endif
 #include "../../../CharacterPhysicsSupport.h"
 
 #ifdef DEBUG
@@ -431,6 +434,13 @@ void CAI_Bloodsucker::LookDirection(Fvector to_dir, float bone_turn_speed)
 
 void CAI_Bloodsucker::ActivateVampireEffector()
 {
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (const auto* enemy = EnemyMan.get_enemy(); enemy && enemy != Actor())
+	{
+		if (xrr::on_host_monster_ability(ID(), enemy->ID(), 4u /*bloodsucker_vampire*/, 1.f, 6000u))
+			return;
+	}
+#endif
 	Actor()->Cameras().AddCamEffector(
 		xr_new<CVampireCameraEffector>(6.0f, get_head_position(this), get_head_position(Actor())));
 	Actor()->Cameras().AddPPEffector(xr_new<CVampirePPEffector>(pp_vampire_effector, 6.0f));

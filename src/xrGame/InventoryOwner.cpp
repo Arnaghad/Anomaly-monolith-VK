@@ -23,6 +23,9 @@
 #include "ai/monsters/basemonster/base_monster.h"
 #include "trade_parameters.h"
 #include "purchase_list.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_creatures.h"
+#endif
 #include "alife_object_registry.h"
 #include "CustomOutfit.h"
 #include "Bolt.h"
@@ -448,8 +451,12 @@ void CInventoryOwner::SetCommunity(CHARACTER_COMMUNITY_INDEX new_community)
 	//	EA->id_Team = CharacterInfo().Community().team();
 	trader->m_community_index = new_community;
 
-	if (EA->ID() == Actor()->ID())
+	if (Actor() && EA->ID() == Actor()->ID())
 		Actor()->RPC_UpdateFaction();
+#ifdef XRAY_ENABLE_XRRAZOM
+	else if (CharacterInfo().Community().id().size())
+		xrr::on_host_npc_community_change(EA->ID(), CharacterInfo().Community().id().c_str());
+#endif
 }
 
 void CInventoryOwner::SetRank(CHARACTER_RANK_VALUE rank)

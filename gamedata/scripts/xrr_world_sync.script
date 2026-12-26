@@ -3,6 +3,10 @@
 
 local applying_remote_logic = false
 local applying_remote_task = false
+local applying_remote_disguise = false
+stage5_state = {
+    last_disguise_expose = nil,
+}
 local last_task_sig = {}
 local pending_logic_sections = {}
 local pending_task_updates = {}
@@ -247,6 +251,30 @@ local function flush_pending()
 end
 
 function on_game_start()
+    if AddScriptCallback then
+        for _, cb_name in ipairs({
+            "xrr_on_pulse_anomaly",
+            "xrr_on_level_music",
+            "xrr_on_detector_beep",
+            "xrr_on_teleport_all",
+            "xrr_on_route_opened",
+            "xrr_on_map_spot_delta",
+            "xrr_on_squad_registry",
+            "xrr_on_game_news",
+            "xrr_on_peer_screen_msg",
+            "xrr_on_stat_increment",
+            "xrr_on_ranking_response",
+            "xrr_on_rf_bind",
+            "xrr_on_radio_channel_state",
+            "xrr_on_achievement_earned",
+            "xrr_on_encyclopedia_unlocked",
+            "xrr_on_peer_mine_plant",
+        }) do
+            pcall(AddScriptCallback, cb_name)
+        end
+    end
+    install_stage7_hooks()
+    install_stage8_hooks()
     if RegisterScriptCallback then
         RegisterScriptCallback("actor_on_update", flush_pending)
     end
@@ -305,6 +333,24 @@ function on_game_start()
             local orig_give_reward = cls.give_reward
             cls.give_reward = function(self, ...)
                 if xrrazom_lan and xrrazom_lan.is_guest() then
+                    return
+                end
+                if xrrazom_lan and xrrazom_lan.is_host() and xr_logic and xr_logic.pick_section_from_condlist then
+                    local orig_pick = xr_logic.pick_section_from_condlist
+                    local rec = { id = self.id }
+                    xr_logic.pick_section_from_condlist = function(obj, npc, cond)
+                        local result = orig_pick(obj, npc, cond)
+                        if cond and (cond == self.reward_money or cond == self.reward_item) and rec[cond] == nil then
+                            rec[cond] = result or false
+                        end
+                        return result
+                    end
+                    local ok, err = pcall(orig_give_reward, self, ...)
+                    xr_logic.pick_section_from_condlist = orig_pick
+                    last_reward_pick = rec
+                    if not ok then
+                        error(err, 0)
+                    end
                     return
                 end
                 return orig_give_reward(self, ...)
@@ -377,12 +423,1045 @@ function on_game_start()
                 if state == task.completed then
                     last_task_sig[id] = nil
                     xrrazom_lan.notify_forced_task(id, "completed")
+                    if rtask and xrrazom_lan.broadcast_quest_reward then
+                        local money, items = extract_quest_reward(rtask)
+                        local pend = take_pending_dialog_reward(id)
+                        if pend then
+                            money = money + (pend.money or 0)
+                            for _, sec in ipairs(pend.items or {}) do
+                                if type(sec) == "string" and #sec > 0 and (not ini_sys or ini_sys:section_exist(sec)) then
+                                    items[#items + 1] = sec
+                                end
+                            end
+                        end
+                        if money ~= 0 or #items > 0 then
+                            xrrazom_lan.broadcast_quest_reward(id, money, table.concat(items, ","))
+                        end
+                    end
                 elseif state == task.fail then
                     last_task_sig[id] = nil
+                    take_pending_dialog_reward(id)
                     xrrazom_lan.notify_forced_task(id, cancelled and "cancelled" or "failed")
                 end
             end
             return res
         end
+    end
+
+    if gameplay_disguise and type(gameplay_disguise.set_comm) == "function" then
+        local orig_set_comm = gameplay_disguise.set_comm
+        gameplay_disguise.set_comm = function(comm, ...)
+            local res = orig_set_comm(comm, ...)
+            if not applying_remote_disguise and is_coop() and xrrazom_lan.set_disguise then
+                local active = (gameplay_disguise.is_actor_disguised and gameplay_disguise.is_actor_disguised()) and true or false
+                xrrazom_lan.set_disguise(active, active and tostring(comm or "") or "")
+            end
+            return res
+        end
+    end
+    if gameplay_disguise and type(gameplay_disguise.update_default) == "function" then
+        local orig_update_default = gameplay_disguise.update_default
+        gameplay_disguise.update_default = function(comm, ...)
+            local res = orig_update_default(comm, ...)
+            if is_coop() and type(comm) == "string" and #comm > 0 and xrrazom_lan.set_faction then
+                xrrazom_lan.set_faction(comm)
+            end
+            return res
+        end
+    end
+    if gameplay_disguise and type(gameplay_disguise.set_disguise) == "function" then
+        local orig_set_disguise = gameplay_disguise.set_disguise
+        gameplay_disguise.set_disguise = function(active, faction, ...)
+            local res = orig_set_disguise(active, faction, ...)
+            if not applying_remote_disguise and is_coop() and xrrazom_lan.set_disguise then
+                xrrazom_lan.set_disguise(active and true or false, tostring(faction or ""))
+            end
+            return res
+        end
+    end
+    if gameplay_disguise and type(gameplay_disguise.reset_disguise) == "function" then
+        local orig_reset_disguise = gameplay_disguise.reset_disguise
+        gameplay_disguise.reset_disguise = function(...)
+            local res = orig_reset_disguise(...)
+            if not applying_remote_disguise and is_coop() and xrrazom_lan.set_disguise then
+                xrrazom_lan.set_disguise(false, "")
+            end
+            return res
+        end
+    end
+    if game_relations and type(game_relations.set_factions_community) == "function" then
+        local orig_set_comm = game_relations.set_factions_community
+        game_relations.set_factions_community = function(from_comm, to_comm, val, ...)
+            local res = orig_set_comm(from_comm, to_comm, val, ...)
+            if xrrazom_lan and xrrazom_lan.is_host() and xrrazom_lan.set_community_relation and
+               type(from_comm) == "string" and type(to_comm) == "string" then
+                local num = tonumber(val)
+                if not num then
+                    if val == "enemy" then num = -5000
+                    elseif val == "friend" then num = 5000
+                    elseif val == "neutral" then num = 0 end
+                end
+                if num then
+                    xrrazom_lan.set_community_relation(from_comm, to_comm, math.floor(num))
+                end
+            end
+            return res
+        end
+    end
+    if game_relations and type(game_relations.change_faction) == "function" then
+        local orig_change_fac = game_relations.change_faction
+        game_relations.change_faction = function(obj, faction, ...)
+            local res = orig_change_fac(obj, faction, ...)
+            if is_coop() and obj and db and db.actor and obj:id() == db.actor:id() and
+               type(faction) == "string" and #faction > 0 and xrrazom_lan.set_faction then
+                xrrazom_lan.set_faction(faction)
+            end
+            return res
+        end
+    end
+end
+
+function on_disguise_exposed(spotter_npc_id)
+    stage5_state.last_disguise_expose = { spotter_npc_id = spotter_npc_id }
+    if not gameplay_disguise then
+        return
+    end
+    local prev = applying_remote_disguise
+    applying_remote_disguise = true
+    local ok, err = pcall(function()
+        if type(gameplay_disguise.is_actor_disguised) == "function" and
+           gameplay_disguise.is_actor_disguised() and
+           type(gameplay_disguise.expose_actor) == "function" then
+            local npc = level and level.object_by_id and level.object_by_id(spotter_npc_id) or nil
+            local comm = (npc and type(npc.character_community) == "function") and npc:character_community() or nil
+            gameplay_disguise.expose_actor(npc, comm, false)
+        elseif type(gameplay_disguise.set_comm) == "function" and
+               type(gameplay_disguise.get_default_comm) == "function" then
+            gameplay_disguise.set_comm(gameplay_disguise.get_default_comm())
+        end
+    end)
+    applying_remote_disguise = prev
+    if not ok then
+        log(string.format("![xrRazom] on_disguise_exposed(%s) error: %s", tostring(spotter_npc_id), tostring(err)))
+    end
+end
+
+last_reward_pick = nil
+last_quest_lists = {}
+local pending_dialog_rewards = {}
+local story_quest_handlers = {}
+
+function add_pending_dialog_reward(task_id, money, items)
+    if type(task_id) ~= "string" or #task_id == 0 then
+        return
+    end
+    local entry = pending_dialog_rewards[task_id] or { money = 0, items = {} }
+    entry.money = entry.money + (tonumber(money) or 0)
+    for _, sec in ipairs(items or {}) do
+        if type(sec) == "string" and #sec > 0 then
+            entry.items[#entry.items + 1] = sec
+        end
+    end
+    pending_dialog_rewards[task_id] = entry
+end
+
+function take_pending_dialog_reward(task_id)
+    local entry = pending_dialog_rewards[task_id]
+    pending_dialog_rewards[task_id] = nil
+    return entry
+end
+
+function delegate_dialog(module_name, fn_name)
+    local mod = _G[module_name]
+    if not (mod and type(mod[fn_name]) == "function") then
+        return false
+    end
+    local pseudo_id = "__dlg:" .. module_name .. "." .. fn_name
+    local orig_fn = mod[fn_name]
+    story_quest_handlers[pseudo_id] = function(npc_id)
+        local npc = level and level.object_by_id and level.object_by_id(npc_id)
+        if not npc or not (db and db.actor) then
+            return false
+        end
+        return pcall(orig_fn, db.actor, npc)
+    end
+    mod[fn_name] = function(first_speaker, second_speaker)
+        if xrrazom_lan and xrrazom_lan.is_guest() then
+            local npc_id = xrrazom_lan.active_npc_id and xrrazom_lan.active_npc_id()
+            if npc_id and npc_id > 0 and npc_id < 65532 and xrrazom_lan.accept_quest then
+                xrrazom_lan.accept_quest(npc_id, pseudo_id)
+            end
+            return
+        end
+        return orig_fn(first_speaker, second_speaker)
+    end
+    return true
+end
+
+function extract_quest_reward(tsk)
+    local rec = last_reward_pick and last_reward_pick.id == tsk.id and last_reward_pick
+    last_reward_pick = nil
+    local function pick(cond)
+        if not cond then return nil end
+        if rec and rec[cond] ~= nil then return rec[cond] or nil end
+        if xr_logic and xr_logic.pick_section_from_condlist and db and db.actor then
+            return xr_logic.pick_section_from_condlist(db.actor, db.actor, cond)
+        end
+        return nil
+    end
+    local money = tonumber(pick(tsk.reward_money)) or 0
+    local items = {}
+    local itm = pick(tsk.reward_item)
+    if itm and itm ~= "" and type(parse_names) == "function" then
+        for _, sec in ipairs(parse_names(itm)) do
+            if not ini_sys or ini_sys:section_exist(sec) then
+                items[#items + 1] = sec
+            end
+        end
+    end
+    return money, items
+end
+
+function capture_quest_list(npc_id)
+    local avail, ongoing = {}, {}
+    local tm = task_manager and task_manager.get_task_manager and task_manager.get_task_manager()
+    if tm and tm.task_info then
+        for id, info in pairs(tm.task_info) do
+            if info and (info.task_giver_id == npc_id or info.giver_id == npc_id) then
+                if info.status == "selected" then
+                    ongoing[#ongoing + 1] = tostring(id)
+                end
+            end
+        end
+    end
+    if axr_task_manager and type(axr_task_manager.available_tasks) == "table" and axr_task_manager.available_tasks[npc_id] then
+        for _, id in ipairs(axr_task_manager.available_tasks[npc_id]) do
+            avail[#avail + 1] = tostring(id)
+        end
+    end
+    return avail, ongoing
+end
+
+function host_accept_quest(npc_id, task_id)
+    if not (xrrazom_lan and xrrazom_lan.is_host() and type(task_id) == "string" and #task_id > 0) then
+        return false
+    end
+    if task_id:sub(1, 6) == "__dlg:" then
+        local handler = story_quest_handlers[task_id]
+        if not handler then
+            return false
+        end
+        return handler(npc_id) and true or false
+    end
+    if not (task_manager and task_manager.get_task_manager) then
+        return false
+    end
+    local task_ini = task_manager.task_ini
+    if task_ini and type(task_ini.section_exist) == "function" and not task_ini:section_exist(task_id) then
+        return false
+    end
+    local tm = task_manager.get_task_manager()
+    if not tm or type(tm.give_task) ~= "function" then
+        return false
+    end
+    local ok = pcall(tm.give_task, tm, task_id, npc_id)
+    return ok
+end
+
+function host_skip_quest(npc_id, task_id)
+    if not (xrrazom_lan and xrrazom_lan.is_host() and type(task_id) == "string" and #task_id > 0 and
+            axr_task_manager and type(axr_task_manager.skip_task) == "function") then
+        return false
+    end
+    local ok = pcall(axr_task_manager.skip_task, task_id, npc_id)
+    return ok
+end
+
+function apply_quest_list(npc_id, avail, ongoing)
+    last_quest_lists[npc_id] = { available = avail or {}, ongoing = ongoing or {} }
+end
+
+function apply_quest_reward(task_id, money, items)
+    if not (db and db.actor) then
+        return
+    end
+    local m = tonumber(money) or 0
+    if m > 0 and type(db.actor.give_money) == "function" then
+        db.actor:give_money(m)
+    end
+    if type(items) == "table" and type(alife_create_item) == "function" then
+        for _, sec in ipairs(items) do
+            if type(sec) == "string" and #sec > 0 and (not ini_sys or ini_sys:section_exist(sec)) then
+                pcall(alife_create_item, sec, db.actor)
+            end
+        end
+    end
+end
+
+-- Stage 6: time, sleep, emissions, anomalies, artifacts, effectors, music, travel, restrictors, routes.
+stage6_state = {
+    emissions = {},
+    routes = {},
+    last_sleep = nil,
+    last_anomaly_gen = 0,
+    last_music = nil,
+    last_teleport = nil,
+}
+
+local function route_key(from_level, to_level)
+    return tostring(from_level or "") .. "->" .. tostring(to_level or "")
+end
+
+local function tr_text(id)
+    if game and type(game.translate_string) == "function" then
+        return game.translate_string(id)
+    end
+    return id
+end
+
+local function send_ui_tip(text, icon)
+    if not (text and #text > 0 and db and db.actor and news_manager and type(news_manager.send_tip) == "function") then
+        return
+    end
+    pcall(news_manager.send_tip, db.actor, text, nil, icon or "default", 6000)
+end
+
+function on_sleep_waiting(hours, ready_count, total_count)
+    local h = math.max(1, math.floor(tonumber(hours) or 1))
+    local rc = math.max(0, math.floor(tonumber(ready_count) or 0))
+    local tc = math.max(1, math.floor(tonumber(total_count) or 1))
+    stage6_state.last_sleep_wait = { hours = h, ready_count = rc, total_count = tc }
+    send_ui_tip(string.format(tr_text("st_xrr_sleep_waiting"), rc, tc, h), "default")
+end
+
+function on_sleep_begin(hours, target_game_time_ms)
+    local h = math.max(1, math.floor(tonumber(hours) or 1))
+    stage6_state.last_sleep = { hours = h, target_game_time_ms = target_game_time_ms }
+    stage6_state.last_sleep_wait = nil
+    send_ui_tip(string.format(tr_text("st_xrr_sleep_begin"), h), "default")
+    if level and type(level.add_pp_effector) == "function" then
+        pcall(level.add_pp_effector, "black.ppe", 105, false)
+    end
+end
+
+local EMISSION_TIPS = {
+    [1] = {
+        [0] = "st_xrr_emission_surge_end",
+        [1] = "st_xrr_emission_surge_start",
+        [2] = "st_xrr_emission_surge_active",
+    },
+    [2] = {
+        [0] = "st_xrr_emission_psi_end",
+        [1] = "st_xrr_emission_psi_start",
+        [2] = "st_xrr_emission_psi_active",
+    },
+}
+
+function on_emission_state(kind, phase, elapsed_ms, duration_ms, seed)
+    local prev = stage6_state.emissions[kind]
+    local prev_phase = prev and prev.phase or 0
+    stage6_state.emissions[kind] = {
+        phase = phase,
+        elapsed_ms = elapsed_ms,
+        duration_ms = duration_ms,
+        seed = seed,
+    }
+    if prev_phase ~= phase then
+        local by_phase = EMISSION_TIPS[kind]
+        local tip_key = by_phase and by_phase[phase]
+        if tip_key then
+            send_ui_tip(tr_text(tip_key), "default")
+        end
+    end
+    -- kind: 1 = surge, 2 = psi_storm; phase: 0=idle, 1=starting, 2=active, 3=ending
+    local mgr = nil
+    if kind == 1 and surge_manager and surge_manager.get_surge_manager then
+        mgr = surge_manager.get_surge_manager()
+    elseif kind == 2 and psi_storm_manager and psi_storm_manager.get_psi_storm_manager then
+        mgr = psi_storm_manager.get_psi_storm_manager()
+    end
+    if not mgr then
+        return
+    end
+    if phase == 0 then
+        if type(mgr.end_surge) == "function" and mgr.started then
+            pcall(mgr.end_surge, mgr)
+        elseif type(mgr.finish) == "function" and mgr.started then
+            pcall(mgr.finish, mgr)
+        end
+    elseif (phase == 1 or phase == 2) and not mgr.started then
+        if type(mgr.start) == "function" then
+            pcall(mgr.start, mgr, true)
+        end
+    end
+end
+
+function on_anomaly_zones_sync(generation, is_snapshot)
+    if is_snapshot or generation > (stage6_state.last_anomaly_gen or 0) then
+        stage6_state.last_anomaly_gen = generation
+    end
+    if bind_anomaly_field and type(bind_anomaly_field.dyn_anomalies_update) == "function" then
+        pcall(bind_anomaly_field.dyn_anomalies_update)
+    end
+end
+
+function on_pulse_anomaly(zone_id, x, y, z, intensity)
+    if SendScriptCallback then
+        pcall(SendScriptCallback, "xrr_on_pulse_anomaly", zone_id, x, y, z, intensity)
+    end
+end
+
+function on_world_effector(kind, name, intensity, duration_ms, loop, stop)
+    if not (level and type(name) == "string" and #name > 0) then
+        return
+    end
+    local eff_id = 4700 + (kind or 0)
+    if kind == 1 then
+        if stop then
+            if type(level.remove_pp_effector) == "function" then
+                pcall(level.remove_pp_effector, eff_id)
+            end
+        elseif type(level.add_pp_effector) == "function" then
+            pcall(level.add_pp_effector, name, eff_id, loop and true or false)
+            if type(level.set_pp_effector_factor) == "function" and intensity then
+                pcall(level.set_pp_effector_factor, eff_id, intensity)
+            end
+        end
+    elseif kind == 2 then
+        if stop then
+            if type(level.remove_cam_effector) == "function" then
+                pcall(level.remove_cam_effector, eff_id)
+            end
+        elseif type(level.add_cam_effector) == "function" then
+            pcall(level.add_cam_effector, name, eff_id, loop and true or false, "")
+        end
+    elseif kind == 3 and not stop and sound_object then
+        local ok, snd = pcall(sound_object, name)
+        if ok and snd and db and db.actor and type(snd.play_no_feedback) == "function" then
+            pcall(snd.play_no_feedback, snd, db.actor, sound_object.s2d, 0, vector(), intensity or 1.0)
+        end
+    end
+end
+
+function on_level_music(track, offset_ms, stop)
+    stage6_state.last_music = { track = track, offset_ms = offset_ms, stop = stop }
+    if SendScriptCallback then
+        pcall(SendScriptCallback, "xrr_on_level_music", track, offset_ms, stop)
+    end
+end
+
+function on_detector_beep(player_id, artifact_id, frequency)
+    if SendScriptCallback then
+        pcall(SendScriptCallback, "xrr_on_detector_beep", player_id, artifact_id, frequency)
+    end
+end
+
+function on_teleport_all(request_id, gvid, lvid, x, y, z, yaw, radius)
+    stage6_state.last_teleport = {
+        request_id = request_id, gvid = gvid, lvid = lvid,
+        x = x, y = y, z = z, yaw = yaw, radius = radius,
+    }
+    if SendScriptCallback then
+        pcall(SendScriptCallback, "xrr_on_teleport_all", request_id, gvid, lvid, x, y, z, yaw, radius)
+    end
+end
+
+function on_restrictor_effect(restrictor_id, action, condlist)
+    if type(condlist) ~= "string" or #condlist == 0 then
+        return
+    end
+    local obj = level and level.object_by_id and level.object_by_id(restrictor_id)
+    if obj and xr_logic and type(xr_logic.parse_condlist) == "function" and
+       type(xr_logic.pick_section_from_condlist) == "function" and db and db.actor then
+        local ok, parsed = pcall(xr_logic.parse_condlist, db.actor, "xrr_restrictor", "on_effect", condlist)
+        if ok and parsed then
+            pcall(xr_logic.pick_section_from_condlist, db.actor, obj, parsed)
+        end
+    end
+end
+
+function on_route_opened(from_level, to_level)
+    if type(from_level) ~= "string" or #from_level == 0 or
+       type(to_level) ~= "string" or #to_level == 0 then
+        return
+    end
+    stage6_state.routes[route_key(from_level, to_level)] = true
+    if txr_routes and type(txr_routes.open_route) == "function" then
+        pcall(txr_routes.open_route, from_level, to_level)
+    end
+    if SendScriptCallback then
+        pcall(SendScriptCallback, "xrr_on_route_opened", from_level, to_level)
+    end
+end
+
+-- Stage 7: PDA map spots, stashes, squads, news, screen messages, stats, rankings, achievements, encyclopedia, RF, Zone FM.
+stage7_state = {
+    spots = {},
+    removed_spots = {},
+    stashes = {},
+    squads = {},
+    squad_rev = 0,
+    ranking_place = 0,
+    rankings = {},
+    achievements = {},
+    encyclopedia = {},
+    rf_stashes = {},
+    rf_targets = {},
+    pending_rf_targets = {},
+    radio_channels = {},
+    last_news = nil,
+    last_screen_msg = nil,
+    last_stat = nil,
+}
+
+local applying_remote_achievement = false
+local applying_remote_encyclopedia = false
+
+local function spot_key(entity_id, spot_type)
+    return tostring(entity_id) .. "|" .. tostring(spot_type)
+end
+
+local function emit_stage7_cb(name, ...)
+    if SendScriptCallback then
+        pcall(SendScriptCallback, name, ...)
+    end
+end
+
+function on_join_map_spots(spots)
+    for _, s in ipairs(spots or {}) do
+        local key = spot_key(s.entity_id, s.spot_type)
+        if not stage7_state.removed_spots[key] then
+            stage7_state.spots[key] = s
+            if level and type(level.map_add_object_spot) == "function" and
+               (not level.map_has_object_spot or level.map_has_object_spot(s.entity_id, s.spot_type) == 0) then
+                pcall(level.map_add_object_spot, s.entity_id, s.spot_type, tr_text(s.hint or ""))
+            end
+        end
+    end
+end
+
+function on_join_stash_spots(stashes)
+    for _, s in ipairs(stashes or {}) do
+        local key = spot_key(s.box_id, s.spot_type)
+        if not stage7_state.removed_spots[key] then
+            stage7_state.stashes[key] = s
+            if level and type(level.map_add_object_spot) == "function" and
+               (not level.map_has_object_spot or level.map_has_object_spot(s.box_id, s.spot_type) == 0) then
+                pcall(level.map_add_object_spot, s.box_id, s.spot_type, tr_text(s.hint or ""))
+            end
+        end
+    end
+end
+
+function on_map_spot_delta(op, family, entity_id, spot_type, hint, section)
+    local key = spot_key(entity_id, spot_type)
+    if op == 1 then -- remove
+        stage7_state.spots[key] = nil
+        stage7_state.stashes[key] = nil
+        stage7_state.removed_spots[key] = true
+        if level and type(level.map_remove_object_spot) == "function" then
+            pcall(level.map_remove_object_spot, entity_id, spot_type)
+        end
+    elseif op == 0 then -- add
+        stage7_state.removed_spots[key] = nil
+        local entry = { family = family, entity_id = entity_id, box_id = entity_id, spot_type = spot_type, hint = hint, section = section }
+        if family == 2 then
+            stage7_state.stashes[key] = entry
+        else
+            stage7_state.spots[key] = entry
+        end
+        if level and type(level.map_add_object_spot) == "function" and
+           (not level.map_has_object_spot or level.map_has_object_spot(entity_id, spot_type) == 0) then
+            pcall(level.map_add_object_spot, entity_id, spot_type, tr_text(hint or ""))
+        end
+    elseif op == 2 then -- change_hint
+        if stage7_state.spots[key] then stage7_state.spots[key].hint = hint end
+        if stage7_state.stashes[key] then stage7_state.stashes[key].hint = hint end
+        if level and type(level.map_change_spot_hint) == "function" then
+            pcall(level.map_change_spot_hint, entity_id, spot_type, tr_text(hint or ""))
+        end
+    end
+    emit_stage7_cb("xrr_on_map_spot_delta", op, family, entity_id, spot_type, hint, section)
+end
+
+function on_join_squad_registry(revision, is_first_chunk, squads)
+    if is_first_chunk then
+        stage7_state.squads = {}
+    end
+    if revision and revision > (stage7_state.squad_rev or 0) then
+        stage7_state.squad_rev = revision
+    end
+    for _, s in ipairs(squads or {}) do
+        stage7_state.squads[s.squad_id] = s
+    end
+end
+
+function on_squad_registry(revision, op, entry)
+    if revision and revision > (stage7_state.squad_rev or 0) then
+        stage7_state.squad_rev = revision
+    end
+    if op == 2 then -- remove
+        stage7_state.squads[entry.squad_id] = nil
+    elseif op == 1 then -- move
+        local cur = stage7_state.squads[entry.squad_id]
+        if cur then
+            cur.gvid, cur.lvid, cur.x, cur.y, cur.z = entry.gvid, entry.lvid, entry.x, entry.y, entry.z
+        else
+            stage7_state.squads[entry.squad_id] = entry
+        end
+    else -- upsert
+        stage7_state.squads[entry.squad_id] = entry
+    end
+    emit_stage7_cb("xrr_on_squad_registry", revision, op, entry)
+end
+
+function on_game_news(caption, text, texture, delay_ms, show_time_ms, news_type, sound, caption_is_key, text_is_key)
+    local cap = caption_is_key and tr_text(caption) or (caption or "")
+    local msg = text_is_key and tr_text(text) or (text or "")
+    stage7_state.last_news = {
+        caption = cap, text = msg, texture = texture,
+        delay_ms = delay_ms, show_time_ms = show_time_ms,
+        news_type = news_type, sound = sound,
+    }
+    if db and db.actor and type(db.actor.give_game_news) == "function" then
+        pcall(db.actor.give_game_news, db.actor, cap, msg, texture or "ui_inGame2_Predmet_naxodka", delay_ms or 0, show_time_ms or 5000, news_type or 0)
+    else
+        send_ui_tip(msg, texture or "default")
+    end
+    emit_stage7_cb("xrr_on_game_news", cap, msg, texture, delay_ms, show_time_ms, news_type, sound)
+end
+
+function on_peer_screen_msg(kind, arg)
+    stage7_state.last_screen_msg = { kind = kind, arg = arg }
+    local text = arg or ""
+    if kind == 1 then
+        text = tr_text("st_xrr_stash_revealed") .. (arg and #arg > 0 and (": " .. arg) or "")
+    end
+    if actor_menu and type(actor_menu.set_msg) == "function" then
+        pcall(actor_menu.set_msg, 1, text, 4)
+    elseif text ~= "" then
+        send_ui_tip(text, "default")
+    end
+    emit_stage7_cb("xrr_on_peer_screen_msg", kind, arg)
+end
+
+function on_stat_increment(key, count, rank_delta, rep_delta)
+    stage7_state.last_stat = { key = key, count = count, rank_delta = rank_delta, rep_delta = rep_delta }
+    if game_statistics and type(game_statistics.increment_statistic) == "function" then
+        pcall(game_statistics.increment_statistic, key, count or 1)
+    end
+    emit_stage7_cb("xrr_on_stat_increment", key, count, rank_delta, rep_delta)
+end
+
+function on_ranking_request(peer_id, actor_rank)
+    if not (xrrazom_lan and xrrazom_lan.is_host() and xrrazom_lan.send_ranking_response) then
+        return
+    end
+    local entries = {}
+    local place = 1
+    if db and db.actor and type(db.actor.character_rank) == "function" then
+        local my_rank = db.actor:character_rank() or 0
+        if my_rank > (actor_rank or 0) then
+            place = place + 1
+        end
+        entries[#entries + 1] = {
+            name = (db.actor.character_name and db.actor:character_name()) or "Host",
+            rank = my_rank,
+            comm = (db.actor.character_community and db.actor:character_community()) or "stalker",
+            rep = (db.actor.character_reputation and db.actor:character_reputation()) or 0,
+            icon = (db.actor.character_icon and db.actor:character_icon()) or "ui\\ui_noise",
+            rank_name = (ranks and ranks.get_obj_rank_name and ranks.get_obj_rank_name(db.actor)) or "novice",
+            rep_name = "neutral",
+        }
+    end
+    xrrazom_lan.send_ranking_response(peer_id, place, entries)
+end
+
+function on_ranking_response(actor_place, entries)
+    stage7_state.ranking_place = actor_place or 0
+    stage7_state.rankings = entries or {}
+    emit_stage7_cb("xrr_on_ranking_response", actor_place, entries)
+end
+
+function on_pda_stash_reveal(box_id, hint)
+    if not (treasure_manager and treasure_manager.caches) then
+        return false
+    end
+    if treasure_manager.caches[box_id] ~= false then
+        return false
+    end
+    if type(treasure_manager.set_random_stash) == "function" then
+        pcall(treasure_manager.set_random_stash, nil, hint or "", nil, box_id)
+        return true
+    end
+    return false
+end
+
+local function reconcile_rf_targets()
+    if not (item_radio and type(item_radio.RF_targets) == "table") then
+        return
+    end
+    for id, target in pairs(stage7_state.pending_rf_targets) do
+        if not alife_object or alife_object(id) then
+            item_radio.RF_targets[id] = target
+            stage7_state.rf_targets[id] = target
+            stage7_state.pending_rf_targets[id] = nil
+        end
+    end
+end
+
+function on_rf_bind(is_bulk, stashes, targets, removed_targets)
+    if is_bulk then
+        stage7_state.rf_stashes = {}
+        stage7_state.rf_targets = {}
+        stage7_state.pending_rf_targets = {}
+        if item_radio then
+            item_radio.RF_stashes = {}
+            item_radio.RF_targets = {}
+        end
+    end
+    for _, s in ipairs(stashes or {}) do
+        stage7_state.rf_stashes[s.level] = stage7_state.rf_stashes[s.level] or {}
+        stage7_state.rf_stashes[s.level][s.id] = s.freq
+        if item_radio and type(item_radio.RF_stashes) == "table" then
+            item_radio.RF_stashes[s.level] = item_radio.RF_stashes[s.level] or {}
+            item_radio.RF_stashes[s.level][s.id] = s.freq
+        end
+    end
+    for _, t in ipairs(targets or {}) do
+        stage7_state.pending_rf_targets[t.id] = { freq = t.freq, dist = t.dist or 200 }
+    end
+    for _, id in ipairs(removed_targets or {}) do
+        stage7_state.pending_rf_targets[id] = nil
+        stage7_state.rf_targets[id] = nil
+        if item_radio and type(item_radio.RF_targets) == "table" then
+            item_radio.RF_targets[id] = nil
+        end
+    end
+    reconcile_rf_targets()
+    emit_stage7_cb("xrr_on_rf_bind", is_bulk, stashes, targets, removed_targets)
+end
+
+function on_radio_channel_state(channel, kind, track_name)
+    stage7_state.radio_channels[channel] = { kind = kind, track_name = track_name }
+    emit_stage7_cb("xrr_on_radio_channel_state", channel, kind, track_name)
+end
+
+local function set_achievement_unlocked(name)
+    stage7_state.achievements[name] = true
+    if game_statistics and type(game_statistics.actor_achievements) == "table" then
+        local entry = game_statistics.actor_achievements[name]
+        if entry then
+            entry.unlocked = true
+        else
+            game_statistics.actor_achievements[name] = { unlocked = true }
+        end
+    end
+end
+
+function on_achievement_bulk(names)
+    for _, name in ipairs(names or {}) do
+        set_achievement_unlocked(name)
+    end
+end
+
+function on_achievement_earned(name)
+    if not name or name == "" or stage7_state.achievements[name] then
+        return
+    end
+    local prev = applying_remote_achievement
+    applying_remote_achievement = true
+    if game_achievements and type(game_achievements[name .. "_rewards"]) == "function" and db and db.actor then
+        pcall(game_achievements[name .. "_rewards"])
+    end
+    set_achievement_unlocked(name)
+    applying_remote_achievement = prev
+    emit_stage7_cb("xrr_on_achievement_earned", name)
+end
+
+function collect_achievements()
+    local out = {}
+    if game_statistics and type(game_statistics.actor_achievements) == "table" then
+        for name, entry in pairs(game_statistics.actor_achievements) do
+            if entry and entry.unlocked then
+                out[#out + 1] = tostring(name)
+            end
+        end
+    end
+    return out
+end
+
+function on_encyclopedia_bulk(sections)
+    local prev = applying_remote_encyclopedia
+    applying_remote_encyclopedia = true
+    for _, sec in ipairs(sections or {}) do
+        stage7_state.encyclopedia[sec] = true
+        local enc = ui_pda_encyclopedia_tab
+        if enc then
+            local saved_stat = game_statistics and game_statistics.increment_statistic
+            if game_statistics then game_statistics.increment_statistic = function() end end
+            if sec:find("encyclopedia__notes", 1, true) and type(enc.unlock_note) == "function" then
+                pcall(enc.unlock_note, sec)
+            elseif type(enc.unlock_article) == "function" then
+                pcall(enc.unlock_article, sec)
+            end
+            if game_statistics then game_statistics.increment_statistic = saved_stat end
+        end
+    end
+    applying_remote_encyclopedia = prev
+end
+
+function on_encyclopedia_unlocked(section)
+    if not section or section == "" or stage7_state.encyclopedia[section] then
+        return
+    end
+    stage7_state.encyclopedia[section] = true
+    local prev = applying_remote_encyclopedia
+    applying_remote_encyclopedia = true
+    local enc = ui_pda_encyclopedia_tab
+    if enc then
+        local saved_stat = game_statistics and game_statistics.increment_statistic
+        if game_statistics then game_statistics.increment_statistic = function() end end
+        if section:find("encyclopedia__notes", 1, true) and type(enc.unlock_note) == "function" then
+            pcall(enc.unlock_note, section)
+        elseif type(enc.unlock_article) == "function" then
+            pcall(enc.unlock_article, section)
+        end
+        if game_statistics then game_statistics.increment_statistic = saved_stat end
+    end
+    applying_remote_encyclopedia = prev
+    emit_stage7_cb("xrr_on_encyclopedia_unlocked", section)
+end
+
+function collect_encyclopedia()
+    local out = {}
+    for sec in pairs(stage7_state.encyclopedia) do
+        out[#out + 1] = tostring(sec)
+    end
+    return out
+end
+
+function install_stage7_hooks()
+    if RegisterScriptCallback then
+        RegisterScriptCallback("actor_on_achievement_earned", function(achievement)
+            if not achievement or applying_remote_achievement or not is_coop() then
+                return
+            end
+            stage7_state.achievements[tostring(achievement)] = true
+            if xrrazom_lan.report_achievement then
+                xrrazom_lan.report_achievement(tostring(achievement))
+            end
+        end)
+    end
+    local enc = ui_pda_encyclopedia_tab
+    if enc and not enc._xrr_stage7_hooked then
+        enc._xrr_stage7_hooked = true
+        if type(enc.unlock_note) == "function" then
+            local orig = enc.unlock_note
+            enc.unlock_note = function(section, ...)
+                local res = orig(section, ...)
+                if not applying_remote_encyclopedia and is_coop() and section and xrrazom_lan.report_encyclopedia then
+                    stage7_state.encyclopedia[tostring(section)] = true
+                    xrrazom_lan.report_encyclopedia(tostring(section))
+                end
+                return res
+            end
+        end
+        if type(enc.unlock_article) == "function" then
+            local orig = enc.unlock_article
+            enc.unlock_article = function(section, ...)
+                local res = orig(section, ...)
+                if not applying_remote_encyclopedia and is_coop() and section and xrrazom_lan.report_encyclopedia then
+                    stage7_state.encyclopedia[tostring(section)] = true
+                    xrrazom_lan.report_encyclopedia(tostring(section))
+                end
+                return res
+            end
+        end
+    end
+    if ui_pda_npc_tab and ui_pda_npc_tab.pda_npc_tab and
+       type(ui_pda_npc_tab.pda_npc_tab.OnSelectMessage) == "function" and
+       not ui_pda_npc_tab.pda_npc_tab._xrr_stage7_hooked then
+        ui_pda_npc_tab.pda_npc_tab._xrr_stage7_hooked = true
+        local orig_sel = ui_pda_npc_tab.pda_npc_tab.OnSelectMessage
+        ui_pda_npc_tab.pda_npc_tab.OnSelectMessage = function(self)
+            if not (xrrazom_lan and xrrazom_lan.is_guest() and treasure_manager and xrrazom_lan.reveal_pda_stash) then
+                return orig_sel(self)
+            end
+            local orig_set = treasure_manager.set_random_stash
+            local box_id, hint
+            treasure_manager.set_random_stash = function(_, stash_hint, _, id)
+                box_id, hint = id, stash_hint
+            end
+            local ok, err = pcall(orig_sel, self)
+            treasure_manager.set_random_stash = orig_set
+            if not ok then
+                error(err, 0)
+            end
+            if type(box_id) == "number" then
+                if treasure_manager.caches and treasure_manager.caches[box_id] == false then
+                    treasure_manager.caches[box_id] = ""
+                end
+                xrrazom_lan.reveal_pda_stash(box_id, hint or "")
+            end
+        end
+    end
+end
+
+-- =========================================================================
+-- Stage 8: planted mines (txr_mines) & entity despawn helpers
+-- =========================================================================
+
+local MINE_FUSE_TIME = 5
+local MINE_EXPLOSIVE_LOOKUP = {
+    mine_new = "mine_new_blow",
+    ied_rpg_new = "rpg_new_blow",
+    ied_new = "ied_new_blow",
+}
+local MINE_FX_BY_SECTION = {
+    mine_new = "mine",
+    ied_rpg_new = "ied_rpg",
+    ied_new = "ied",
+}
+
+stage8_state = {
+    planted_mines = {},
+    despawn_requests = {},
+    forgotten_beds = {},
+}
+
+function on_peer_mine_plant(section, mode, delay, x, y, z, lvid, gvid)
+    if not xrrazom_lan or not xrrazom_lan.is_host() then
+        return false
+    end
+    local planted_section = MINE_EXPLOSIVE_LOOKUP[section]
+    if not planted_section then
+        return false
+    end
+    local fuse = (type(delay) == "number" and delay >= 0) and delay or MINE_FUSE_TIME
+    local pos = vector and vector():set(x or 0, y or 0, z or 0) or { x = x or 0, y = y or 0, z = z or 0 }
+    local se = alife_create and alife_create(planted_section, pos, lvid or 0, gvid or 0) or nil
+    if se and se.id then
+        local tf = (level and level.get_time_factor and level.get_time_factor()) or 1
+        local now = 0
+        if game and game.get_game_time and level and level.get_start_time then
+            now = game.get_game_time():diffSec(level.get_start_time())
+        end
+        local rec = {
+            exp_time = now + fuse * tf,
+            mode = mode or 0,
+            witnesses = {},
+            active = true,
+            section = planted_section,
+        }
+        stage8_state.planted_mines[se.id] = rec
+        if txr_mines and txr_mines._mines then
+            txr_mines._mines[se.id] = rec
+        end
+    end
+    if SendScriptCallback then
+        pcall(SendScriptCallback, "xrr_on_peer_mine_plant", section, planted_section, mode or 0, fuse, x, y, z, lvid or 0, gvid or 0)
+    end
+    return se ~= nil
+end
+
+function request_despawn(id, section)
+    if type(id) ~= "number" or id <= 0 or type(section) ~= "string" or section == "" then
+        return false
+    end
+    if xrrazom_lan and xrrazom_lan.is_guest() and xrrazom_lan.request_despawn then
+        stage8_state.despawn_requests[#stage8_state.despawn_requests + 1] = { id = id, section = section }
+        return xrrazom_lan.request_despawn(id, section)
+    end
+    return false
+end
+
+if _G then
+    _G.xrr_forget_bed = function(id, sec)
+        if id then
+            stage8_state.forgotten_beds[id] = sec or true
+        end
+    end
+end
+
+function install_stage8_hooks()
+    local mines = txr_mines
+    if not mines or mines._xrr_stage8_hooked then
+        return
+    end
+    mines._xrr_stage8_hooked = true
+
+    if type(mines.plant_bomb) == "function" then
+        local orig_plant = mines.plant_bomb
+        mines.plant_bomb = function(obj, mode, delay)
+            if not (xrrazom_lan and xrrazom_lan.is_guest() and xrrazom_lan.send_mine_plant and obj) then
+                return orig_plant(obj, mode, delay)
+            end
+            local section = obj:section()
+            local sfx = MINE_FX_BY_SECTION[section]
+            if sfx and actor_effects and actor_effects.play_item_fx then
+                actor_effects.play_item_fx(sfx)
+            end
+            local actor = db and db.actor
+            if not actor then
+                return false
+            end
+            local pos = actor:position()
+            local sent = xrrazom_lan.send_mine_plant(
+                section,
+                mode or 0,
+                delay or MINE_FUSE_TIME,
+                pos.x, pos.y, pos.z,
+                actor:level_vertex_id(),
+                actor:game_vertex_id()
+            )
+            if CreateTimeEvent and mines.release_item then
+                CreateTimeEvent(0, "release_planted_mine", 0, mines.release_item, obj:id())
+            end
+            return sent
+        end
+    end
+
+    if type(mines.trigger_mine) == "function" then
+        local orig_trigger = mines.trigger_mine
+        mines.trigger_mine = function(mine_id)
+            if xrrazom_lan and xrrazom_lan.is_guest() then
+                return
+            end
+            return orig_trigger(mine_id)
+        end
+    end
+
+    if type(mines.mine_killer) == "function" then
+        local orig_killer = mines.mine_killer
+        mines.mine_killer = function()
+            if xrrazom_lan and xrrazom_lan.is_guest() then
+                return
+            end
+            return orig_killer()
+        end
+    end
+
+    if RegisterScriptCallback and type(mines.generic_on_update) == "function" then
+        RegisterScriptCallback("actor_on_update", function()
+            if not (xrrazom_lan and xrrazom_lan.is_host()) then
+                return
+            end
+            if not (mines._mines and next(mines._mines) ~= nil) then
+                return
+            end
+            local players = xrrazom_lan.remote_players and xrrazom_lan.remote_players()
+            if not players then
+                return
+            end
+            for _, p in ipairs(players) do
+                if p and p.avatar_id and p.avatar_id > 0 and level and level.object_by_id then
+                    local avatar = level.object_by_id(p.avatar_id)
+                    if avatar then
+                        mines.generic_on_update(avatar)
+                    end
+                end
+            end
+        end)
     end
 end

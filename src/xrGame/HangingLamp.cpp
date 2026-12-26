@@ -12,6 +12,9 @@
 #include "game_object_space.h"
 #include "script_callback_ex.h"
 #include "script_game_object.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_physics.h"
+#endif
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
@@ -481,12 +484,44 @@ void CHangingLamp::Hit(SHit* pHDS)
 
 	if (m_pPhysicsShell) m_pPhysicsShell->applyHit(pHDS->p_in_bone_space, pHDS->dir, pHDS->impulse, pHDS->boneID,
 	                                               pHDS->hit_type);
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (xrr::send_peer_destroyable_hit(ID(), *pHDS))
+		return;
+#endif
 
 	if (pHDS->boneID == light_bone)fHealth = 0.f;
 	else fHealth -= pHDS->damage() * 100.f;
 
-	if (bWasAlive && (!Alive())) TurnOff();
+	if (bWasAlive && (!Alive()))
+	{
+		TurnOff();
+#ifdef XRAY_ENABLE_XRRAZOM
+		xrr::on_destroyable_destroyed(ID(), pHDS->dir);
+#endif
+	}
 }
+
+void CHangingLamp::ForceKill()
+{
+	if (!Alive())
+		return;
+	fHealth = 0.f;
+	TurnOff();
+}
+
+#ifdef XRAY_ENABLE_XRRAZOM
+namespace xrr
+{
+bool force_kill_lamp(CObject* obj)
+{
+	CHangingLamp* lamp = smart_cast<CHangingLamp*>(obj);
+	if (!lamp)
+		return false;
+	lamp->ForceKill();
+	return true;
+}
+}
+#endif
 
 static BONE_P_MAP bone_map = BONE_P_MAP();
 

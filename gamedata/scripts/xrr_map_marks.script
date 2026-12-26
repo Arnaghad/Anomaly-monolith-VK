@@ -1,0 +1,235 @@
+-- Shared map marks UI on the PDA map. State lives in the engine's CMapMarkManager (map_marks API).
+
+local TAG_PLACE    = 0x4D4B0001
+local TAG_SELECT   = 0x4D4B0002
+local TAG_DESELECT = 0x4D4B0003
+local TAG_EDIT     = 0x4D4B0004
+local TAG_REMOVE   = 0x4D4B0005
+local TAG_UNFOLLOW = 0x4D4B0007
+
+local pending_place = nil
+GUI = nil
+
+local function tr(id)
+    if game and game.translate_string then
+        return game.translate_string(id)
+    end
+    return id
+end
+
+class "UIMapMarkDialog" (CUIScriptWnd)
+
+function UIMapMarkDialog:__init() super()
+    self:SetWndRect(Frect():set(0, 0, 1024, 768))
+    self:SetAutoDelete(true)
+    self.palette = map_marks.palette()
+    self.icon_textures = {}
+    for i, icon in ipairs(map_marks.icons()) do
+        self.icon_textures[i] = icon.texture
+    end
+
+    local xml = CScriptXmlInit()
+    xml:ParseFile("ui_xrr_map_mark.xml")
+
+    self.dialog = xml:InitStatic("map_mark", self)
+    xml:InitStatic("map_mark:background", self.dialog)
+    xml:InitTextWnd("map_mark:caption", self.dialog)
+
+    self.input = xml:InitEditBox("map_mark:input", self.dialog)
+    self:Register(self.input, "fld_input")
+
+    self.icon_btns, self.icon_imgs = self:InitRow(xml, "icon", #self.icon_textures, 46,
+        function(i) self.icon = i - 1; self:Refresh() end)
+    self.color_btns, self.color_imgs = self:InitRow(xml, "color", #self.palette, 36,
+        function(i) self.argb = self.palette[i]; self:Refresh() end)
+    self.icon_marker = xml:InitStatic("map_mark:marker", self.dialog)
+    self.color_marker = xml:InitStatic("map_mark:marker", self.dialog)
+
+    local btn = xml:Init3tButton("map_mark:btn_cancel", self.dialog)
+    self:Register(btn, "btn_cancel")
+    self:AddCallback("btn_cancel", ui_events.BUTTON_CLICKED, self.Close, self)
+
+    btn = xml:Init3tButton("map_mark:btn_ok", self.dialog)
+    self:Register(btn, "btn_ok")
+    self:AddCallback("btn_ok", ui_events.BUTTON_CLICKED, self.OnAccept, self)
+end
+
+function UIMapMarkDialog:InitRow(xml, name, count, step, on_click)
+    local btns, imgs = {}, {}
+    local margin = 16
+    local width = self.dialog:GetWidth() - 2 * margin
+    for i = 1, count do
+        local btn = xml:Init3tButton("map_mark:" .. name .. "_btn", self.dialog)
+        local pos = btn:GetWndPos()
+        local btn_width = btn:GetWidth()
+        if count > 1 then
+            step = math.min(step, (width - btn_width) / (count - 1))
+        end
+        local x = margin + (width - (count - 1) * step - btn_width) / 2 + (i - 1) * step
+        btn:SetWndPos(vector2():set(x, pos.y))
+        btns[i] = btn
+        imgs[i] = xml:InitStatic("map_mark:" .. name .. "_img", btn)
+
+        local id = name .. "_" .. i
+        self:Register(btn, id)
+        self:AddCallback(id, ui_events.BUTTON_CLICKED, function() on_click(i) end, self)
+    end
+    return btns, imgs
+end
+
+local function my_color(palette)
+    if xrrazom_lan and xrrazom_lan.my_color then
+        local argb = xrrazom_lan.my_color()
+        if argb and argb ~= 0 then
+            return argb
+        end
+    end
+    return palette[1]
+end
+
+function UIMapMarkDialog:Reset(mark, level_name, pos)
+    self.mark_id = mark and mark.id
+    self.level_name = level_name
+    self.pos = pos
+    self.icon = mark and mark.icon or 0
+    self.argb = mark and mark.argb or my_color(self.palette)
+    self.input:SetText(mark and mark.text or "")
+    self:Refresh()
+end
+
+local function place_marker(marker, btn)
+    local pos = btn:GetWndPos()
+    marker:SetWndPos(vector2():set(pos.x + (btn:GetWidth() - marker:GetWidth()) / 2, pos.y + btn:GetHeight() - 3))
+end
+
+function UIMapMarkDialog:Refresh()
+    for i, img in ipairs(self.icon_imgs) do
+        img:InitTexture(self.icon_textures[i])
+        img:SetTextureColor(self.argb)
+    end
+    for i, img in ipairs(self.color_imgs) do
+        img:InitTexture(self.icon_textures[self.icon + 1])
+        img:SetTextureColor(self.palette[i])
+    end
+    place_marker(self.icon_marker, self.icon_btns[self.icon + 1])
+
+    local color_index
+    for i, argb in ipairs(self.palette) do
+        if argb == self.argb then
+            color_index = i
+        end
+    end
+    self.color_marker:Show(color_index ~= nil)
+    if color_index then
+        place_marker(self.color_marker, self.color_btns[color_index])
+    end
+end
+
+function UIMapMarkDialog:OnAccept()
+    local text = self.input:GetText()
+    if self.mark_id then
+        map_marks.change(self.mark_id, self.icon, text, self.argb)
+    elseif map_marks.add(self.level_name, self.pos, self.icon, text, self.argb) == 0 then
+        if actor_menu and actor_menu.set_msg then
+            actor_menu.set_msg(1, tr("st_xrr_map_mark_full"), 4)
+        end
+    end
+    self:Close()
+end
+
+function UIMapMarkDialog:OnKeyboard(dik, keyboard_action)
+    local res = CUIScriptWnd.OnKeyboard(self, dik, keyboard_action)
+    if res == false and keyboard_action == ui_events.WINDOW_KEY_PRESSED then
+        if dik == DIK_keys.DIK_ESCAPE then
+            self:Close()
+            return true
+        elseif dik == DIK_keys.DIK_RETURN or dik == DIK_keys.DIK_NUMPADENTER then
+            self:OnAccept()
+            return true
+        end
+    end
+    return res
+end
+
+function UIMapMarkDialog:Close()
+    self:HideDialog()
+    if Unregister_UI then
+        Unregister_UI("UIMapMarkDialog")
+    end
+end
+
+local function open_dialog(mark, level_name, pos)
+    if not GUI then
+        GUI = UIMapMarkDialog()
+    end
+    if GUI:IsShown() then
+        return
+    end
+    GUI:ShowDialog(true)
+    GUI:Reset(mark, level_name, pos)
+    if Register_UI then
+        Register_UI("UIMapMarkDialog", "xrr_map_marks")
+    end
+end
+
+local function on_map_right_click(property_ui, map_table)
+    pending_place = nil
+    if not map_table or map_table.object_id ~= 65535 or not map_table.level_name or not map_table.pos then
+        return
+    end
+    pending_place = { level_name = map_table.level_name, pos = vector():set(map_table.pos) }
+    property_ui:AddItem(tr("st_xrr_map_mark_place"), TAG_PLACE)
+end
+
+local function map_spot_menu_add_property(property_ui, id, level_name, hint)
+    if id ~= 0 and map_marks and map_marks.selected_object() == id then
+        property_ui:AddItem(tr("st_xrr_map_mark_deselect"), TAG_UNFOLLOW)
+    end
+end
+
+local function map_spot_menu_property_clicked(property_ui, id, level_name, prop, tag)
+    if tag == TAG_PLACE and pending_place then
+        open_dialog(nil, pending_place.level_name, pending_place.pos)
+    elseif tag == TAG_UNFOLLOW then
+        map_marks.select(0)
+    end
+end
+
+function _G.COnMapMarkRightClick(property_ui, mark_id)
+    local mark = map_marks and map_marks.get(mark_id)
+    if not mark then
+        return
+    end
+    if mark.selected then
+        property_ui:AddItem(tr("st_xrr_map_mark_deselect"), TAG_DESELECT)
+    else
+        property_ui:AddItem(tr("st_xrr_map_mark_select"), TAG_SELECT)
+    end
+    property_ui:AddItem(tr("st_xrr_map_mark_edit"), TAG_EDIT)
+    property_ui:AddItem(tr("st_xrr_map_mark_remove"), TAG_REMOVE)
+end
+
+function _G.COnMapMarkMenuClicked(property_ui, mark_id, text, tag)
+    if tag == TAG_SELECT then
+        map_marks.select(mark_id)
+    elseif tag == TAG_DESELECT then
+        map_marks.select(0)
+    elseif tag == TAG_EDIT then
+        local mark = map_marks.get(mark_id)
+        if mark then
+            open_dialog(mark)
+        end
+    elseif tag == TAG_REMOVE then
+        map_marks.remove(mark_id)
+    end
+end
+
+function on_game_start()
+    if not map_marks or #map_marks.icons() == 0 or #map_marks.palette() == 0 then
+        log("~ [map_marks] no icons or palette in system.ltx [map_marks]: PDA mark UI disabled")
+        return
+    end
+    RegisterScriptCallback("on_map_right_click", on_map_right_click)
+    RegisterScriptCallback("map_spot_menu_add_property", map_spot_menu_add_property)
+    RegisterScriptCallback("map_spot_menu_property_clicked", map_spot_menu_property_clicked)
+end

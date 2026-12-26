@@ -1,4 +1,5 @@
 #include "net/xrr_lan_session.h"
+#include "sync/xrr_trade_ledger.h"
 
 #include <algorithm>
 #include <array>
@@ -75,6 +76,117 @@ int main(int argc, char** argv)
         return 0;
     }
 
+    if (mode == "serve-char" || mode == "connect-char")
+    {
+        const bool is_char_host = (mode == "serve-char");
+        const xrr::Hello char_hello{
+            .build = std::string(xrr::build_version()),
+            .player_id = is_char_host ? 1u : 2u,
+            .nickname = is_char_host ? "Host" : "InitialGuest",
+            .config_crc = 206u,
+            .task_crc = 34,
+            .world_crc = 42,
+            .config_files = {{"system.ltx", 195}},
+        };
+        const xrr::ShowStartInfo expected_start{
+            .level_name = "l05_bar",
+            .faction = "dolg",
+            .difficulty = 2,
+            .economy = 3,
+            .mode_flags = xrr::show_start_mode_story | xrr::show_start_mode_hardcore | xrr::show_start_mode_routes,
+            .hardcore_lives = 3,
+            .hardcore_regen_hrs = 72,
+            .timer_minutes = 20,
+        };
+        const xrr::PeerCharacterChoice expected_choice{
+            .faction = "dolg",
+            .name = "Вовк",
+            .icon = "ui_inGame2_dolg_1",
+            .money = 1400,
+            .loadout = {"dolg_novice_outfit", "wpn_fort", "medkit"},
+        };
+        if (is_char_host)
+        {
+            session.set_show_start_provider([&]() { return expected_start; });
+            if (!session.host(std::string("0.0.0.0:") + argv[2], char_hello))
+            {
+                std::cerr << session.error() << '\n';
+                return 1;
+            }
+            std::cout << "Listening" << std::endl;
+        }
+        else if (!session.join(address, char_hello))
+        {
+            std::cerr << session.error() << '\n';
+            return 1;
+        }
+
+        bool sent_dup_name = false;
+        bool saw_dup_err = false;
+        bool sent_valid = false;
+        const auto deadline = std::chrono::steady_clock::now() + 8s;
+        while (std::chrono::steady_clock::now() < deadline)
+        {
+            session.poll();
+            if (!is_char_host && session.character_state() == CharacterState::choosing)
+            {
+                const auto& got_start = session.show_start_info();
+                if (!got_start || *got_start != expected_start)
+                    return 1;
+                if (!sent_dup_name)
+                {
+                    if (session.select_character("stalker"))
+                        return 1;
+                    xrr::PeerCharacterChoice bad_dup = expected_choice;
+                    bad_dup.name = "Host";
+                    if (!session.select_character(bad_dup))
+                        return 1;
+                    sent_dup_name = true;
+                }
+                else if (session.character_error_key() == "ui_xrr_err_duplicate_nickname" && !sent_valid)
+                {
+                    saw_dup_err = true;
+                    session.clear_character_error_key();
+                    if (!session.select_character(expected_choice))
+                        return 1;
+                    sent_valid = true;
+                }
+            }
+            if (!is_char_host && sent_valid && session.character_state() == CharacterState::selected)
+            {
+                auto confirmed = session.take_confirmed_character_choice();
+                if (!confirmed || *confirmed != expected_choice ||
+                    session.take_confirmed_character_choice().has_value() ||
+                    session.local_nickname() != "Вовк" ||
+                    session.faction() != "dolg" || !saw_dup_err)
+                    return 1;
+                const auto flush_until = std::chrono::steady_clock::now() + 150ms;
+                while (std::chrono::steady_clock::now() < flush_until)
+                {
+                    session.poll();
+                    std::this_thread::sleep_for(2ms);
+                }
+                return 0;
+            }
+            if (is_char_host && session.character_state() == CharacterState::selected)
+            {
+                if (session.faction() != "dolg" || session.peer_nickname() != "Вовк")
+                    return 1;
+                const auto flush_until = std::chrono::steady_clock::now() + 200ms;
+                while (std::chrono::steady_clock::now() < flush_until)
+                {
+                    session.poll();
+                    std::this_thread::sleep_for(2ms);
+                }
+                return 0;
+            }
+            if (session.state() == State::idle)
+                return 1;
+            std::this_thread::sleep_for(2ms);
+        }
+        return 1;
+    }
+
     if (mode == "serve-multi" || mode == "connect-multi-1" || mode == "connect-multi-2" ||
         mode == "connect-multi-dup-nick")
     {
@@ -90,6 +202,8 @@ int main(int argc, char** argv)
             .world_crc = 42,
             .config_files = {{"system.ltx", 195}},
         };
+        if (is_multi_host)
+            session.set_local_rules({false, false});
         if (is_multi_host ? !session.host(std::string("0.0.0.0:") + argv[2], multi_hello)
                           : !session.join(address, multi_hello))
         {
@@ -129,6 +243,155 @@ int main(int argc, char** argv)
         bool host_saw_g1_disc = false;
         bool sent_g1 = false, sent_g2 = false, selected_local = false;
         bool got_roster3 = false, got_roster2 = false;
+        xrr::NpcLockBook locks;
+        const xrr::NpcLock talk{500, xrr::NpcPurpose::talk, 1};
+        const xrr::NpcLock trade{500, xrr::NpcPurpose::trade, 2};
+        bool got_lock_result = false, got_retry = false;
+        bool talk_requested = false, trade_requested = false, replied = false;
+        bool host_saw_money = false, got_cont_denied = false, got_cont_ready = false, got_money_ok = false;
+        bool host_saw_q_list = false, host_saw_q_accept = false, host_saw_q_skip = false;
+        bool got_q_list = false;
+        int guest_q_rewards_paid = 0;
+        xrr::QuestRewardLedger guest_q_ledger;
+        const xrr::QuestListRequest q_list_req{500};
+        const xrr::QuestListResponse q_list_rsp{500, {"esc_m_task_1"}, {"esc_main_1"}};
+        const xrr::QuestAccept q_accept_req{500, "esc_m_task_1", 21u};
+        const xrr::QuestSkip q_skip_req{500, "esc_m_task_2", 22u};
+        const xrr::QuestReward q_reward{1u, 0u, "esc_m_task_1", 2500, {"medkit"}};
+        const xrr::ActorShots g1_shots{2u, 1u, 2u, {1.f, 2.f, 3.f}, {0.f, 0.f, 1.f}, "wpn_ak74"};
+        const xrr::PlayerGrenadeThrow g1_gren{2u, 5u, "grenade_f1", {1.f, 2.f, 3.f}, {0.f, 0.f, 1.f}, 15.f};
+        const xrr::PeerActorHit g1_hit{2u, 3u, 8u, 0.25f, 6u, 5.f, {0.f, 0.f, 1.f}, 10u};
+        xrr::WoundedStateEvent g1_enter{};
+        g1_enter.sub = xrr::WoundedSub::enter;
+        g1_enter.target_id = 2u;
+        g1_enter.bleedout_ms = 5000u;
+        xrr::WoundedStateEvent g2_rescue{};
+        g2_rescue.sub = xrr::WoundedSub::rescue_request;
+        g2_rescue.target_id = 2u;
+        g2_rescue.actor_id = 3u;
+        g2_rescue.medkit_section = "medkit";
+        xrr::RescueArbiter host_arbiter;
+        bool host_saw_shots = false, host_saw_gren = false, host_saw_ff = false;
+        bool host_rescue_ok = false, got_rescue_res = false, got_ff_hit = false;
+        const xrr::NpcScriptAnim npc_anim{1200u, 1u, "sit_ass"};
+        const xrr::NpcShots npc_shots{1200u, 2u, {1.f, 2.f, 3.f}, {0.f, 0.f, 1.f}};
+        const xrr::NpcGrenadeThrow npc_gren{1200u, 77u, "grenade_f1", {1.f, 2.f, 3.f}, {2.f, 4.f, 6.f}};
+        const xrr::NpcStateEdge npc_edge{1200u, xrr::NpcEdgeAction::reload, 1u};
+        const xrr::MonsterAbilityEffect ctrl_psy{1300u, 3u, xrr::MonsterAbilityKind::controller_psy, 1.2f, 2000u};
+        const xrr::NpcSound npc_snd{1200u, "npc\\talk_1", {1.f, 2.f, 3.f}, 1.f};
+        const xrr::NpcFlags npc_flg{1200u, true, false};
+        const xrr::NpcInfoPortion npc_info{1200u, "esc_seen", true};
+        const xrr::CommunityRelations comm_rels{true, {{"stalker", "bandit", -1000}}};
+        const xrr::NpcCommunityChange npc_comm{1200u, "dolg"};
+        const xrr::PeerDisguise g1_disg{2u, "bandit", true};
+        const xrr::DisguiseExpose g1_expose{2u, 1200u};
+        const xrr::PeerFactionChange g1_faction{2u, "dolg"};
+        const xrr::TeleEvent tele_grab{false, 1301u, 2005u, {1.f, 2.f, 3.f}, {0.f, 1.f, 0.f}};
+        const xrr::TeleEvent tele_rel{true, 1301u, 2005u, {1.f, 3.f, 3.f}, {5.f, 0.f, 1.f}};
+        xrr::TelekinesisBook host_tele;
+        xrr::DisguiseBook host_disguise;
+        bool host_stage5_sent = false, host_saw_disguise = false, host_saw_faction = false;
+        bool got_npc_anim = false, got_npc_shots = false, got_npc_gren = false, got_npc_edge = false;
+        bool got_ctrl_psy = false, got_npc_snd = false, got_npc_flg = false, got_npc_info = false;
+        bool got_comm_rels = false, got_npc_comm = false, got_disg_mirror_on = false, got_disg_mirror_off = false;
+        bool got_g1_expose = false, got_g1_tele_release = false, got_g2_tele_release = false;
+        const xrr::TimeAdvanceRequest g1_time_req{11u, 1800u};
+        const xrr::SleepRequest g1_sleep_req{12u, 8u, true};
+        const xrr::SleepRequest g2_sleep_req{13u, 6u, true};
+        const xrr::SleepBegin host_sleep_begin{6u, 555666777ULL};
+        const xrr::EmissionState host_em{xrr::EmissionKind::surge, xrr::EmissionPhase::active, 5000u, 60000u, 42u};
+        const xrr::EmissionState host_em_sync{xrr::EmissionKind::psi_storm, xrr::EmissionPhase::starting, 1000u, 45000u, 99u};
+        const xrr::AnomalyZonesSync host_anom{2u, true, {{1200u, "zone_mine_acidic", 1u, true}}};
+        const xrr::ZoneStateEvent host_zone_st{1200u, 4u};
+        const xrr::PulseAnomalyEvent g1_pulse{1200u, {3.f, 1.f, -2.f}, 1.25f};
+        const xrr::WorldEffectorEvent host_eff{xrr::WorldEffectorKind::pp, "surge_fade.ppe", 0.5f, 2000u, false, false};
+        const xrr::LevelMusicEvent host_music{"music\\wasteland2", 1234u, false};
+        const xrr::JoinTorridZones host_torrid{{{1210u, 2.5f}}};
+        const xrr::JoinArtifactPaths host_art_paths{{{1300u, "esc_af_path_1", 1u, {0.f, 1.f, 0.f}}}};
+        const xrr::ArtifactPosEvent host_art_pos{1300u, 1u, {4.f, 2.f, -1.f}};
+        const xrr::ArtifactRevealEvent g1_art_rev{1300u, true};
+        const xrr::DetectorBeepEvent g1_beep{2u, 1300u, 3.5f};
+        const xrr::PeerTeleportRequest g2_tp_req{14u, "l01_escape", 77u, 555u, {10.f, 1.f, 20.f}, 0.5f};
+        const xrr::TeleportAllEvent host_tp_all{14u, 77u, 555u, {10.f, 1.f, 20.f}, 0.5f, 25.f};
+        const xrr::AlifeTeleportEvent g2_alife_tp{1400u, "wpn_ak74", 77u, 555u, {11.f, 1.f, 21.f}};
+        const xrr::RestrictorEffectEvent host_restr{1450u, 1u, "%+esc_done%"};
+        const xrr::JoinRoutes host_join_routes{true, {{"l01_escape", "l02_garbage"}}};
+        const xrr::RoutePair g1_route{"l02_garbage", "l03_agroprom"};
+        xrr::SleepVoteBook host_sleep_book;
+        bool host_stage6_sent = false, host_saw_time_adv = false, host_saw_sleep_done = false;
+        bool host_saw_pulse = false, host_saw_art_rev = false, host_saw_beep = false;
+        bool host_saw_tp_req = false, host_saw_alife_tp = false, host_saw_route = false;
+        bool got_sleep_begin = false, got_em = false, got_em_sync = false, got_anom_sync = false, got_zone_st = false;
+        bool got_pulse = false, got_eff = false, got_music = false, got_torrid = false, got_art_paths = false;
+        bool got_art_pos = false, got_art_rev = false, got_beep = false, got_tp_all = false;
+        bool got_alife_tp = false, got_restr = false, got_join_routes = false, got_route = false;
+        // Stage 7 fixtures & flags
+        const xrr::JoinMapSpots host_join_spots{true, {{xrr::MapSpotFamily::sterrain, 2100u, "esc_smart", "Rookie Village", "smart_terrain"}}};
+        const xrr::MapSpotDelta host_spot_delta{xrr::MapSpotDeltaOp::add, xrr::MapSpotFamily::role, 2101u, "trader_spot", "Sidorovich", "esc_trader"};
+        const xrr::JoinStashSpots host_join_stashes{true, {{2200u, "treasure", "inv_box", "Old stash"}}};
+        const xrr::PdaStashReveal g1_stash_reveal{2200u, "Revealed via PDA"};
+        const xrr::SquadEntry s7_squad{2300u, 2301u, "stalker", 77u, 555u, {1.f, 2.f, 3.f}, {2301u, 2302u}};
+        const xrr::JoinSquadRegistry host_join_squads{1u, true, {s7_squad}};
+        const xrr::SquadDelta host_squad_delta{2u, xrr::SquadDeltaOp::move, s7_squad};
+        const xrr::MapMarkWire g1_mark_wire{0u, "l01_escape", {10.f, 1.f, 20.f}, 2u, "Camp", 99u, 0xFF55CCFFu};
+        const xrr::MapMarkEvent g1_mark_upsert{xrr::MapMarkOp::upsert, g1_mark_wire, 1u, {}, {}};
+        const xrr::MapMarkEvent g1_mark_remove{xrr::MapMarkOp::remove, {1u, "l01_escape", {}, 0u, "", 99u, 0u}, 2u, {}, {}};
+        const xrr::PlayerTagEvent g1_tag_place{xrr::PlayerTagOp::place, 2u, "Ghost", xrr::PlayerTagKind::spot, true, 0xffffu, "l01_escape", {5.f, 1.f, 6.f}, 8000u, 0xFF55CCFFu};
+        const xrr::GameNewsEvent host_news{"PDA", "Emission passed", "ui_iconsTotal_grouping", 0u, 4000u, 1u, "pda_tips", false, false};
+        const xrr::PeerScreenMsgEvent host_screen_msg{2u, "st_xrr_stash_revealed"};
+        const xrr::StatIncrementEvent host_stat{"killed_stalkers", 1u, 10, 5};
+        const xrr::RankingRequest g2_rank_req{420u};
+        const xrr::RankingResponse host_rank_rsp{3u, {{"Marked One", 420u, "stalker", 50, "ui_inGame2_Stalker_1", "experienced", "neutral"}}};
+        const xrr::StringListBulk host_join_ach{true, {"well_dressed"}};
+        const std::string g1_ach_earned{"tourist"};
+        const xrr::StringListBulk host_join_enc{true, {"encyclopedia_zones_burner"}};
+        const std::string g1_enc_unlocked{"encyclopedia_mutants_boar"};
+        const xrr::RfBindEvent host_rf_bind{true, {{"l01_escape", 2400u, 120u}}, {{2401u, 145u, 180u}}, {}};
+        const xrr::RadioChannelState host_radio{2u, 0u, "track_01"};
+        xrr::MapMarkBook host_mark_book;
+        bool host_stage7_sent = false, host_saw_stash_rev = false, host_saw_mark_upsert = false, host_saw_mark_remove = false;
+        bool host_saw_tag = false, host_saw_rank_req = false, host_saw_ach = false, host_saw_enc = false;
+        bool got_join_spots = false, got_spot_delta = false, got_join_stashes = false, got_join_squads = false, got_squad_delta = false;
+        bool got_mark_upsert = false, got_mark_remove = false, got_tag = false, got_news = false, got_screen_msg = false;
+        bool got_stat = false, got_rank_rsp = false, got_join_ach = false, got_ach = false, got_join_enc = false, got_enc = false;
+        bool got_rf_bind = false, got_radio = false;
+        // Stage 8 fixtures & flags
+        const xrr::JoinDestroyedObjects host_join_dest{{2500u, 2501u}};
+        const xrr::DestroyableDestroy host_dest_ev{2502u, {0.f, 1.f, 0.f}};
+        const xrr::ExplosiveExplode host_expl_ev{2503u, 2u, {4.f, 1.f, -2.f}, {0.f, 1.f, 0.f}};
+        const xrr::PeerDestroyableHit g1_dest_hit{2u, 2502u, 1u, 6u, 0.5f, 10.f, {1.f, 0.f, 0.f}, {0.f, 0.f, 0.f}, 0.2f, false};
+        const xrr::PhysStateBulk host_phys_bulk{5000u, {{2510u, xrr::phys_flag_enabled, {1.f, 2.f, 3.f}, {0.f, 0.f, 0.f, 1.f}, {1.f, 0.f, 0.f}, {}}}};
+        const xrr::PhysImpulseEvent g1_phys_imp{2510u, {0.f, 0.f, 0.f}, {0.f, 0.f, 1.f}, 15.f, 0u};
+        const xrr::CorpsePoseBulk host_corpse_awake{5010u, {{2520u, 0u, {{{0.f, 0.f, 0.f}, {}}, {{1.f, 0.f, 0.f}, {}}}}}};
+        const xrr::CorpsePoseBulk host_corpse_settled{5050u, {{2520u, xrr::corpse_flag_settled, {{{2.f, 0.f, 0.f}, {}}, {{3.f, 0.f, 0.f}, {}}}}}};
+        const xrr::CorpseDragEvent g1_corpse_drag{2u, 2520u, true, 5u};
+        const xrr::WorldObjectSpawn host_wobj_spawn{2530u, "ph_skeleton_object", "physics\\box\\box_wood_01", {5.f, 1.f, 6.f}, {0.f, 0.f, 0.f, 1.f}, 555u, 77u, 2529u, 3u};
+        const xrr::WorldObjectRemove host_wobj_remove{2530u, "ph_skeleton_object"};
+        const xrr::StaticReleasedBulk host_static_rel{{{2540u, "physic_object"}}};
+        const xrr::DespawnRequest g2_despawn_req{2550u, "item_sleepbag"};
+        const xrr::PeerMinePlant g2_mine_plant{"mine_new", 1u, 5u, {10.f, 0.f, 15.f}, 555u, 77u};
+        xrr::DestroyedObjectBook host_dest_book;
+        xrr::CorpseDragBook host_drag_book;
+        bool host_stage8_sent = false, host_saw_dest_hit = false, host_saw_phys_imp = false;
+        bool host_saw_corpse_drag = false, host_saw_despawn = false, host_saw_mine = false;
+        bool got_join_dest = false, got_dest_ev = false, got_expl_ev = false, got_phys_bulk = false, got_phys_imp = false;
+        bool got_corpse_awake = false, got_corpse_settled = false;
+        bool got_wobj_spawn = false, got_wobj_remove = false, got_static_rel = false;
+        // Stage 10 voice fixtures & flags
+        const xrr::VoicePacket g1_voice_pkt{2u, 1u, 0u, 120u, 25u, {std::vector<std::uint8_t>(20, 0x22), std::vector<std::uint8_t>(20, 0x33)}};
+        const xrr::VoicePacket host_voice_pkt{0u, 7u, xrr::voice_flag_end, 140u, 10u, {std::vector<std::uint8_t>(16, 0x77)}};
+        bool host_saw_g1_voice = false, host_sent_voice = false;
+        bool host_saw_voice_invalid = false, host_saw_voice_capped = false;
+        bool got_host_voice = false, got_g1_voice_relay = false;
+        bool last_item_available = true;
+        int host_sales_count = 0, host_replays_count = 0;
+        std::uint64_t last_item_winner = 0;
+        xrr::TradeRequestLedger trade_ledger;
+        bool g1_buy_sent = false, g2_buy_sent = false, g1_buy_result = false, g2_buy_result = false;
+        const xrr::ItemIntent buy_last_g1{xrr::ItemIntentOp::buy, 501, 500, {}, 77u, 500u};
+        const xrr::ItemIntent buy_last_g2{xrr::ItemIntentOp::buy, 501, 500, {}, 77u, 500u};
+        const xrr::ContainerOpen open_npc{xrr::ContainerKind::npc, 500};
+        const xrr::MoneyTransfer xfer_req{9u, 1u, 250u, xrr::MoneyTransferKind::transfer_request, false};
         bool got_peer_state = false, got_peer_chat = false, got_g1_eq = false, got_final_chat = false;
         bool got_load = false, got_rows = false, got_create = false;
 
@@ -175,12 +438,290 @@ int main(int argc, char** argv)
                 }
                 if (g1_ready && g2_ready && !sent_roster3)
                 {
+                    session.set_local_rules({true, false, true, false, false, 55});
                     if (!session.send_player_roster(expected_roster3))
                         return 1;
                     sent_roster3 = true;
                 }
+                if (sent_roster3 && !host_stage5_sent)
+                {
+                    host_disguise.set_faction(2u, "stalker");
+                    if (!host_tele.try_grab(tele_grab.caster_id, tele_grab.object_id) ||
+                        host_tele.try_grab(1302u, tele_grab.object_id) ||
+                        !host_tele.release(tele_rel.caster_id, tele_rel.object_id))
+                        return 1;
+                    if (!session.send_npc_script_anim(npc_anim) ||
+                        !session.send_npc_shots(npc_shots) ||
+                        !session.send_npc_grenade_throw(npc_gren) ||
+                        !session.send_npc_state_edge(npc_edge) ||
+                        !session.send_monster_ability_to(3u, ctrl_psy) ||
+                        !session.send_npc_sound(npc_snd) ||
+                        !session.send_npc_flags(npc_flg) ||
+                        !session.send_npc_info_portion(npc_info) ||
+                        !session.send_community_relations(comm_rels) ||
+                        !session.send_npc_community_change(npc_comm) ||
+                        !session.send_tele_event(tele_grab) ||
+                        !session.send_tele_event(tele_rel))
+                        return 1;
+                    host_stage5_sent = true;
+                }
+                if (sent_roster3 && !host_stage6_sent)
+                {
+                    if (!session.send_emission_sync_to(3u, host_em_sync) ||
+                        !session.send_emission(host_em) ||
+                        !session.send_anomaly_zones_sync(host_anom) ||
+                        !session.send_zone_state(host_zone_st) ||
+                        !session.send_world_effector(host_eff) ||
+                        !session.send_level_music(host_music) ||
+                        !session.send_join_torrid_zones_to(3u, host_torrid) ||
+                        !session.send_join_artifact_paths_to(3u, host_art_paths) ||
+                        !session.send_artifact_pos(host_art_pos) ||
+                        !session.send_teleport_all(host_tp_all) ||
+                        !session.send_restrictor_effect(host_restr) ||
+                        !session.send_join_routes_to(3u, host_join_routes))
+                        return 1;
+                    host_stage6_sent = true;
+                }
+                if (sent_roster3 && !host_stage7_sent)
+                {
+                    if (!session.send_join_map_spots_to(3u, host_join_spots) ||
+                        !session.send_map_spot_delta(host_spot_delta) ||
+                        !session.send_join_stash_spots_to(3u, host_join_stashes) ||
+                        !session.send_join_squad_registry_to(3u, host_join_squads) ||
+                        !session.send_squad_registry(host_squad_delta) ||
+                        !session.send_game_news(host_news) ||
+                        !session.send_peer_screen_msg_to(3u, host_screen_msg) ||
+                        !session.send_stat_increment(host_stat) ||
+                        !session.send_join_achievements_to(3u, host_join_ach) ||
+                        !session.send_join_encyclopedia_to(3u, host_join_enc) ||
+                        !session.send_rf_bind(host_rf_bind) ||
+                        !session.send_radio_channel_state(host_radio))
+                        return 1;
+                    host_stage7_sent = true;
+                }
+                for (const auto& [owner, rev] : session.take_pda_stash_reveals())
+                {
+                    if (owner != 2u || rev != g1_stash_reveal) return 1;
+                    host_saw_stash_rev = true;
+                }
+                for (const auto& [owner, ev] : session.take_map_marks())
+                {
+                    if (owner != 2u) return 1;
+                    if (ev.op == xrr::MapMarkOp::snapshot) return 1;
+                    if (ev.op == xrr::MapMarkOp::upsert)
+                    {
+                        const auto added = host_mark_book.add(ev.mark, owner);
+                        if (!added || added->owner != owner || added->id == 0) return 1;
+                        const xrr::MapMarkEvent out{xrr::MapMarkOp::upsert, *added, host_mark_book.next_id(), {}, {}};
+                        if (!session.send_map_mark(out, 0)) return 1;
+                        host_saw_mark_upsert = true;
+                    }
+                    else if (ev.op == xrr::MapMarkOp::remove)
+                    {
+                        if (!host_mark_book.remove(ev.mark.id) || host_mark_book.get(ev.mark.id) != nullptr) return 1;
+                        if (!session.send_map_mark(ev, 0)) return 1;
+                        host_saw_mark_remove = true;
+                    }
+                }
+                for (const auto& [owner, ev] : session.take_player_tags())
+                {
+                    if (owner != 2u || ev.owner != 2u || ev.kind != xrr::PlayerTagKind::spot || !ev.hostile) return 1;
+                    if (!session.send_player_tag(ev, owner)) return 1;
+                    host_saw_tag = true;
+                }
+                for (const auto& [owner, req] : session.take_ranking_requests())
+                {
+                    if (owner != 3u || req != g2_rank_req) return 1;
+                    if (!session.send_ranking_response_to(owner, host_rank_rsp)) return 1;
+                    host_saw_rank_req = true;
+                }
+                for (const auto& [owner, name] : session.take_achievement_earneds())
+                {
+                    if (owner != 2u || name != g1_ach_earned) return 1;
+                    if (!session.send_achievement_earned(name, owner)) return 1;
+                    host_saw_ach = true;
+                }
+                for (const auto& [owner, section] : session.take_encyclopedia_unlockeds())
+                {
+                    if (owner != 2u || section != g1_enc_unlocked) return 1;
+                    if (!session.send_encyclopedia_unlocked(section, owner)) return 1;
+                    host_saw_enc = true;
+                }
+                if (sent_roster3 && !host_stage8_sent)
+                {
+                    if (!host_dest_book.mark_exploded(host_expl_ev.object_id) ||
+                        host_dest_book.mark_exploded(host_expl_ev.object_id))
+                        return 1;
+                    if (!session.send_join_destroyed_objects_to(3u, host_join_dest) ||
+                        !session.send_destroyable_destroy(host_dest_ev) ||
+                        !session.send_explosive_explode(host_expl_ev) ||
+                        !session.send_phys_state_bulk(host_phys_bulk, false) ||
+                        !session.send_corpse_pose(host_corpse_awake, false) ||
+                        !session.send_corpse_pose(host_corpse_settled, true) ||
+                        !session.send_world_object_spawn(host_wobj_spawn) ||
+                        !session.send_world_object_remove(host_wobj_remove) ||
+                        !session.send_static_released(host_static_rel))
+                        return 1;
+                    host_stage8_sent = true;
+                }
+                for (const auto& [owner, hit] : session.take_peer_destroyable_hits())
+                {
+                    if (owner != 2u || hit.sender_id != 2u || hit != g1_dest_hit) return 1;
+                    host_saw_dest_hit = true;
+                }
+                for (const auto& [owner, imp] : session.take_phys_impulses())
+                {
+                    if (owner != 2u || imp != g1_phys_imp) return 1;
+                    if (!session.send_phys_impulse(imp, owner)) return 1;
+                    host_saw_phys_imp = true;
+                }
+                for (const auto& [owner, drag] : session.take_corpse_drags())
+                {
+                    if (owner != 2u || drag.sender_id != 2u || drag != g1_corpse_drag) return 1;
+                    host_drag_book.claim(owner, drag.corpse_id);
+                    host_saw_corpse_drag = true;
+                }
+                for (const auto& [owner, req] : session.take_despawn_requests())
+                {
+                    if (owner != 3u || req != g2_despawn_req) return 1;
+                    host_saw_despawn = true;
+                }
+                for (const auto& [owner, mine] : session.take_peer_mine_plants())
+                {
+                    if (owner != 3u || mine != g2_mine_plant) return 1;
+                    host_saw_mine = true;
+                }
+                for (const auto& [owner, timed] : session.take_host_voice_packets())
+                {
+                    if (owner != 2u || timed.packet.speaker_id != 2u)
+                        return 1;
+                    if (timed.packet == g1_voice_pkt)
+                    {
+                        host_saw_g1_voice = true;
+                        if (!session.send_voice_to(3u, timed.packet))
+                            return 1;
+                    }
+                }
+                if (session.voice_invalid_count() >= 2u)
+                    host_saw_voice_invalid = true;
+                if (session.voice_capped_count() >= 1u)
+                    host_saw_voice_capped = true;
+                if (sent_roster3 && !host_sent_voice)
+                {
+                    if (!session.send_voice_to(2u, host_voice_pkt) ||
+                        !session.send_voice_to(3u, host_voice_pkt))
+                        return 1;
+                    host_sent_voice = true;
+                }
+                for (const auto& [owner, req] : session.take_time_advance_requests())
+                {
+                    if (owner != 2u || req != g1_time_req) return 1;
+                    host_saw_time_adv = true;
+                }
+                for (const auto& [owner, req] : session.take_sleep_requests())
+                {
+                    const std::array<std::uint64_t, 2> sleep_req_peers{2u, 3u};
+                    const auto res = host_sleep_book.set_vote(owner, req.hours, req.ready, sleep_req_peers);
+                    if (res)
+                    {
+                        if (*res != 6u || !session.send_sleep_begin(host_sleep_begin))
+                            return 1;
+                        host_saw_sleep_done = true;
+                    }
+                }
+                for (const auto& [owner, ev] : session.take_pulse_anomalies())
+                {
+                    if (owner != 2u || ev != g1_pulse) return 1;
+                    if (!session.send_pulse_anomaly(ev, owner)) return 1;
+                    host_saw_pulse = true;
+                }
+                for (const auto& [owner, ev] : session.take_artifact_reveals())
+                {
+                    if (owner != 2u || ev != g1_art_rev) return 1;
+                    if (!session.send_artifact_reveal(ev, owner)) return 1;
+                    host_saw_art_rev = true;
+                }
+                for (const auto& [owner, ev] : session.take_detector_beeps())
+                {
+                    if (owner != 2u || ev != g1_beep) return 1;
+                    if (!session.send_detector_beep(ev, owner)) return 1;
+                    host_saw_beep = true;
+                }
+                for (const auto& [owner, req] : session.take_peer_teleport_requests())
+                {
+                    if (owner != 3u || req != g2_tp_req) return 1;
+                    host_saw_tp_req = true;
+                }
+                for (const auto& [owner, ev] : session.take_alife_teleports())
+                {
+                    if (owner != 3u || ev != g2_alife_tp) return 1;
+                    if (!session.send_alife_teleport(ev, owner)) return 1;
+                    host_saw_alife_tp = true;
+                }
+                for (const auto& [owner, rp] : session.take_route_openeds())
+                {
+                    if (owner != 2u || rp != g1_route) return 1;
+                    if (!session.send_route_opened(rp, owner)) return 1;
+                    host_saw_route = true;
+                }
+                for (const auto& [owner, disg] : session.take_peer_disguises())
+                {
+                    if (owner != 2u || disg != g1_disg)
+                        return 1;
+                    if (!host_disguise.set_disguise(owner, disg.active, disg.community) ||
+                        !session.send_disguise_mirror(disg, owner) ||
+                        !host_disguise.expose(owner) ||
+                        !session.send_disguise_expose_to(owner, g1_expose) ||
+                        !session.send_disguise_mirror({owner, {}, false}, owner))
+                        return 1;
+                    host_saw_disguise = true;
+                }
+                for (const auto& [owner, fac] : session.take_peer_faction_changes())
+                {
+                    if (owner != 2u || fac != g1_faction)
+                        return 1;
+                    host_disguise.set_faction(owner, fac.faction);
+                    session.set_peer_faction(owner, fac.faction);
+                    if (host_disguise.effective_community(owner) != "dolg")
+                        return 1;
+                    bool found_updated = false;
+                    for (const auto& snap : session.connected_peers())
+                        if (snap.peer_id == owner && snap.faction == "dolg")
+                            found_updated = true;
+                    if (!found_updated)
+                        return 1;
+                    host_saw_faction = true;
+                }
                 for (const auto& st : session.take_player_states())
                     session.send_player_state(st, true, st.player_id);
+                for (const auto& [owner, event] : session.take_npc_lock_events())
+                {
+                    if (event.type == xrr::MessageType::NPC_UNLOCK)
+                    {
+                        if (owner != 3 || !locks.release(owner, event.lock))
+                            return 1;
+                    }
+                    else if (owner == 2 && event.lock == talk)
+                        talk_requested = true;
+                    else if (owner == 3 && event.lock == trade && !host_saw_g1_disc)
+                        trade_requested = true;
+                    else if (owner == 3 && event.lock == trade && host_saw_g1_disc)
+                    {
+                        if (!locks.acquire(3, trade) ||
+                            !session.send_npc_lock_event({xrr::MessageType::NPC_LOCK_RESULT, trade, true}, 3))
+                            return 1;
+                    }
+                    else
+                        return 1;
+                }
+                if (talk_requested && trade_requested && !replied)
+                {
+                    if (!locks.acquire(2, talk) || locks.acquire(3, trade) || locks.release(3, talk) ||
+                        !session.send_npc_lock_event({xrr::MessageType::NPC_LOCK_RESULT, talk, true}, 2) ||
+                        !session.send_npc_lock_event({xrr::MessageType::NPC_LOCK_RESULT, trade, false}, 3))
+                        return 1;
+                    replied = true;
+                }
                 for (const auto& act : session.take_player_actions())
                 {
                     if (const auto* eq = std::get_if<xrr::PlayerEquipped>(&act))
@@ -194,16 +735,141 @@ int main(int argc, char** argv)
                 }
                 while (const auto* intent = session.next_peer_item_intent())
                 {
+                    if (intent->value.op == xrr::ItemIntentOp::buy)
+                    {
+                        if (intent->value.item_id != 501 || intent->value.container_id != 500)
+                            return 1;
+                        if (const auto cached = trade_ledger.find(intent->peer_id, intent->value.request_id))
+                        {
+                            ++host_replays_count;
+                            if (!session.send_money_transfer_to(intent->peer_id, {
+                                    intent->value.request_id, intent->peer_id, cached->price,
+                                    xrr::MoneyTransferKind::transfer_result, cached->accepted}))
+                                return 1;
+                        }
+                        else
+                        {
+                            const bool sold = last_item_available;
+                            if (sold)
+                            {
+                                last_item_available = false;
+                                last_item_winner = intent->peer_id;
+                                ++host_sales_count;
+                            }
+                            const xrr::TradeOutcome out{
+                                sold, sold ? intent->value.price : 0u, xrr::ItemRemoveCause::denied};
+                            trade_ledger.record(intent->peer_id, intent->value.request_id, out);
+                            if (!session.send_money_transfer_to(intent->peer_id, {
+                                    intent->value.request_id, intent->peer_id, out.price,
+                                    xrr::MoneyTransferKind::transfer_result, out.accepted}))
+                                return 1;
+                        }
+                        session.pop_item_intent();
+                        continue;
+                    }
                     if (intent->value.item_id != 500)
                         return 1;
                     if (intent->peer_id == 2u) host_intent_2 = true;
                     if (intent->peer_id == 3u) host_intent_3 = true;
                     session.pop_item_intent();
                 }
+                for (const auto& [owner, req] : session.take_container_opens())
+                {
+                    if (req != open_npc)
+                        return 1;
+                    const bool ok = locks.holds_npc(owner, req.id);
+                    const xrr::ContainerReady reply{
+                        req.kind, ok ? xrr::container_ready_nonempty : xrr::container_ready_denied,
+                        req.id, ok ? 7500u : 0u, {}};
+                    if (!session.send_container_ready_to(owner, reply))
+                        return 1;
+                }
+                for (const auto& [owner, xfer] : session.take_money_transfers())
+                {
+                    if (owner != 3u || xfer != xfer_req)
+                        return 1;
+                    host_saw_money = true;
+                    if (!session.send_money_transfer_to(owner, {
+                            xfer.request_id, xfer.target_player_id, xfer.amount,
+                            xrr::MoneyTransferKind::trade_debit, false}) ||
+                        !session.send_money_transfer_to(owner, {
+                            xfer.request_id, xfer.target_player_id, xfer.amount,
+                            xrr::MoneyTransferKind::transfer_result, true}))
+                        return 1;
+                }
+                for (const auto& [owner, req] : session.take_quest_list_requests())
+                {
+                    if (owner != 3u || req != q_list_req)
+                        return 1;
+                    host_saw_q_list = true;
+                    if (!session.send_quest_list_response_to(owner, q_list_rsp))
+                        return 1;
+                }
+                for (const auto& [owner, req] : session.take_quest_accepts())
+                {
+                    if (owner != 3u || req != q_accept_req)
+                        return 1;
+                    host_saw_q_accept = true;
+                    if (!session.send_quest_reward(q_reward) ||
+                        !session.send_quest_reward(q_reward))
+                        return 1;
+                }
+                for (const auto& [owner, req] : session.take_quest_skips())
+                {
+                    if (owner != 3u || req != q_skip_req)
+                        return 1;
+                    host_saw_q_skip = true;
+                }
+                for (const auto& [owner, shots] : session.take_actor_shots())
+                {
+                    if (owner != 2u || shots != g1_shots)
+                        return 1;
+                    host_saw_shots = true;
+                }
+                for (const auto& [owner, gren] : session.take_player_grenade_throws())
+                {
+                    if (owner != 2u || gren != g1_gren)
+                        return 1;
+                    host_saw_gren = true;
+                }
+                for (const auto& [owner, hit] : session.take_peer_actor_hits())
+                {
+                    if (owner != 2u || hit != g1_hit)
+                        return 1;
+                    host_saw_ff = true;
+                    if (!session.send_peer_actor_hit_to(hit.victim_id, hit))
+                        return 1;
+                }
+                for (const auto& [owner, ev] : session.take_wounded_state_events())
+                {
+                    if (ev.sub == xrr::WoundedSub::enter && owner == 2u)
+                    {
+                        if (!host_arbiter.enter_downed(ev.target_id, ev.bleedout_ms) ||
+                            !session.send_wounded_state(ev, owner))
+                            return 1;
+                    }
+                    else if (ev.sub == xrr::WoundedSub::rescue_request && owner == 3u)
+                    {
+                        const bool g_ok = host_arbiter.request_rescue(ev.target_id, 3u, ev.medkit_section);
+                        const bool second_denied = !host_arbiter.request_rescue(ev.target_id, 1u, ev.medkit_section);
+                        if (!g_ok || !second_denied)
+                            return 1;
+                        host_rescue_ok = true;
+                        xrr::WoundedStateEvent res = ev;
+                        res.sub = xrr::WoundedSub::rescue_result;
+                        res.granted = true;
+                        if (!session.send_wounded_state_to(3u, res))
+                            return 1;
+                    }
+                    else
+                        return 1;
+                }
                 for (const auto dropped : session.take_disconnected_peers())
                 {
                     if (dropped == 2u)
                     {
+                        locks.disconnect(dropped);
+                        host_drag_book.on_peer_disconnected(dropped);
                         host_saw_g1_disc = true;
                         if (session.connected_peer_count() == 1 && !sent_roster2)
                         {
@@ -214,7 +880,22 @@ int main(int argc, char** argv)
                         }
                     }
                     else if (dropped == 3u && host_saw_g1_disc && sent_roster2 &&
-                             host_intent_2 && host_intent_3 && host_chat_2 && host_chat_3)
+                             host_intent_2 && host_intent_3 && host_chat_2 && host_chat_3 &&
+                             host_saw_money && host_sales_count == 1 && host_replays_count == 1 &&
+                             last_item_winner != 0 && host_saw_q_list && host_saw_q_accept && host_saw_q_skip &&
+                             host_saw_shots && host_saw_gren && host_saw_ff && host_rescue_ok &&
+                             host_stage5_sent && host_saw_disguise && host_saw_faction &&
+                             host_stage6_sent && host_saw_time_adv && host_saw_sleep_done &&
+                             host_saw_pulse && host_saw_art_rev && host_saw_beep &&
+                             host_saw_tp_req && host_saw_alife_tp && host_saw_route &&
+                             host_stage7_sent && host_saw_stash_rev && host_saw_mark_upsert &&
+                             host_saw_mark_remove && host_saw_tag && host_saw_rank_req &&
+                             host_saw_ach && host_saw_enc &&
+                             host_stage8_sent && host_saw_dest_hit && host_saw_phys_imp &&
+                             host_saw_corpse_drag && host_saw_despawn && host_saw_mine &&
+                             host_drag_book.size() == 0 &&
+                             host_saw_g1_voice && host_sent_voice &&
+                             host_saw_voice_invalid && host_saw_voice_capped)
                     {
                         return session.connected_peer_count() == 0 ? 0 : 1;
                     }
@@ -232,7 +913,16 @@ int main(int argc, char** argv)
                     selected_local = true;
                 if (session.take_load_level()) got_load = true;
                 if (session.take_world_rows()) got_rows = true;
-                if (session.take_world_create()) got_create = true;
+                if (session.take_world_create())
+                {
+                    if (session.rules() != xrr::HostRules{false, false, false} ||
+                        session.send_peer_quicksave_request({"blocked"}) ||
+                        session.send_peer_load_last_save_request({"blocked"}) ||
+                        session.send_peer_level_request({.gvid = 10, .lvid = 100}) ||
+                        session.send_peer_actor_hit(g1_hit))
+                        return 1;
+                    got_create = true;
+                }
                 if (selected_local && got_load && got_rows && got_create && !sent_g1 && is_g1)
                 {
                     if (!session.send_peer_live())
@@ -249,26 +939,87 @@ int main(int argc, char** argv)
                 {
                     if (*r == expected_roster3 && !got_roster3)
                     {
+                        if (session.rules() != xrr::HostRules{true, false, true, false, false, 55})
+                            return 1;
                         got_roster3 = true;
+                        if (!session.send_npc_lock_event({xrr::MessageType::NPC_LOCK, is_g1 ? talk : trade}))
+                            return 1;
                         if (is_g1)
                         {
                             if (!session.send_player_state(g1_state, true) ||
                                 !session.send_player_equipped(g1_eq) ||
                                 !session.send_player_chat(g1_chat) ||
-                                !session.send_item_intent(shared_intent))
+                                !session.send_item_intent(shared_intent) ||
+                                !session.send_item_intent(buy_last_g1) ||
+                                !session.send_item_intent(buy_last_g1) ||
+                                !session.send_actor_shots(g1_shots) ||
+                                !session.send_player_grenade_throw(g1_gren) ||
+                                !session.send_peer_actor_hit(g1_hit) ||
+                                !session.send_wounded_state(g1_enter) ||
+                                !session.send_peer_disguise(g1_disg) ||
+                                !session.send_peer_faction_change(g1_faction) ||
+                                !session.send_time_advance_request(g1_time_req) ||
+                                !session.send_sleep_request(g1_sleep_req) ||
+                                !session.send_pulse_anomaly(g1_pulse) ||
+                                !session.send_artifact_reveal(g1_art_rev) ||
+                                !session.send_detector_beep(g1_beep) ||
+                                !session.send_route_opened(g1_route) ||
+                                !session.send_pda_stash_reveal(g1_stash_reveal) ||
+                                !session.send_map_mark(g1_mark_upsert) ||
+                                !session.send_map_mark(g1_mark_remove) ||
+                                !session.send_player_tag(g1_tag_place) ||
+                                !session.send_achievement_earned(g1_ach_earned) ||
+                                !session.send_encyclopedia_unlocked(g1_enc_unlocked) ||
+                                !session.send_peer_destroyable_hit(g1_dest_hit) ||
+                                !session.send_phys_impulse(g1_phys_imp) ||
+                                !session.send_corpse_drag(g1_corpse_drag) ||
+                                !session.send_voice(g1_voice_pkt))
                                 return 1;
+                            // Anti-spoof checks: mismatched speaker_id & reserved 0 must be dropped without disconnecting.
+                            xrr::VoicePacket spoof_peer = g1_voice_pkt;
+                            spoof_peer.speaker_id = 3u;
+                            spoof_peer.seq = 2u;
+                            xrr::VoicePacket spoof_zero = g1_voice_pkt;
+                            spoof_zero.speaker_id = 0u;
+                            spoof_zero.seq = 3u;
+                            if (!session.send_voice(spoof_peer) || !session.send_voice(spoof_zero))
+                                return 1;
+                            // Rate-limit burst check: >60 packets inside 1 second must cap without disconnecting.
+                            for (std::uint16_t s = 10u; s < 75u; ++s)
+                            {
+                                xrr::VoicePacket burst = g1_voice_pkt;
+                                burst.seq = s;
+                                if (!session.send_voice(burst))
+                                    return 1;
+                            }
+                            g1_buy_sent = true;
                         }
                         else
                         {
                             if (!session.send_player_state(g2_state, true) ||
                                 !session.send_player_chat(g2_chat) ||
-                                !session.send_item_intent(shared_intent))
+                                !session.send_item_intent(shared_intent) ||
+                                !session.send_item_intent(buy_last_g2) ||
+                                !session.send_container_open(open_npc) ||
+                                !session.send_money_transfer(xfer_req) ||
+                                !session.send_quest_list_request(q_list_req) ||
+                                !session.send_quest_accept(q_accept_req) ||
+                                !session.send_quest_skip(q_skip_req) ||
+                                !session.send_sleep_request(g2_sleep_req) ||
+                                !session.send_peer_teleport_request(g2_tp_req) ||
+                                !session.send_alife_teleport(g2_alife_tp) ||
+                                !session.send_ranking_request(g2_rank_req) ||
+                                !session.send_despawn_request(g2_despawn_req) ||
+                                !session.send_peer_mine_plant(g2_mine_plant))
                                 return 1;
+                            g2_buy_sent = true;
                         }
                     }
                     else if (!is_g1 && *r == expected_roster2)
                     {
                         got_roster2 = true;
+                        if (!session.send_npc_lock_event({xrr::MessageType::NPC_LOCK, trade}))
+                            return 1;
                     }
                 }
                 for (const auto& st : session.take_player_states())
@@ -288,7 +1039,365 @@ int main(int argc, char** argv)
                     if (!is_g1 && chat == g1_chat) got_peer_chat = true;
                     if (!is_g1 && chat == h_final_chat) got_final_chat = true;
                 }
-                if (is_g1 && got_roster3 && got_peer_state && got_peer_chat)
+                for (const auto& [sender, event] : session.take_npc_lock_events())
+                {
+                    if (sender != 1 || event.type != xrr::MessageType::NPC_LOCK_RESULT ||
+                        event.lock != (is_g1 ? talk : trade))
+                        return 1;
+                    if (!got_lock_result && event.granted == is_g1)
+                        got_lock_result = true;
+                    else if (!is_g1 && got_lock_result && got_roster2 && event.granted)
+                    {
+                        got_retry = session.send_container_open(open_npc);
+                    }
+                    else
+                        return 1;
+                }
+                for (const auto& ready : session.take_container_readies())
+                {
+                    if (is_g1 || ready.id != 500 || ready.kind != xrr::ContainerKind::npc)
+                        return 1;
+                    if (ready.flags == xrr::container_ready_denied)
+                        got_cont_denied = true;
+                    else if (ready.flags == xrr::container_ready_nonempty && ready.money == 7500u)
+                        got_cont_ready = session.send_npc_lock_event({xrr::MessageType::NPC_UNLOCK, trade});
+                    else
+                        return 1;
+                }
+                for (const auto& [sender, xfer] : session.take_money_transfers())
+                {
+                    if (sender != 1u)
+                        return 1;
+                    if (xfer.request_id == 77u && xfer.kind == xrr::MoneyTransferKind::transfer_result)
+                    {
+                        if (is_g1 && g1_buy_sent)
+                            g1_buy_result = true;
+                        if (!is_g1 && g2_buy_sent)
+                            g2_buy_result = true;
+                        continue;
+                    }
+                    if (is_g1 || xfer.request_id != 9u || xfer.amount != 250u)
+                        return 1;
+                    if (xfer.kind == xrr::MoneyTransferKind::transfer_result && xfer.accepted)
+                        got_money_ok = true;
+                }
+                for (const auto& v : session.take_npc_script_anims())
+                {
+                    if (v != npc_anim) return 1;
+                    got_npc_anim = true;
+                }
+                for (const auto& v : session.take_npc_shots())
+                {
+                    if (v != npc_shots) return 1;
+                    got_npc_shots = true;
+                }
+                for (const auto& v : session.take_npc_grenade_throws())
+                {
+                    if (v != npc_gren) return 1;
+                    got_npc_gren = true;
+                }
+                for (const auto& v : session.take_npc_state_edges())
+                {
+                    if (v != npc_edge) return 1;
+                    got_npc_edge = true;
+                }
+                for (const auto& v : session.take_monster_abilities())
+                {
+                    if (is_g1 || v != ctrl_psy) return 1; // G1 must NOT receive G2's controller psy hit
+                    got_ctrl_psy = true;
+                }
+                for (const auto& v : session.take_npc_sounds())
+                {
+                    if (v != npc_snd) return 1;
+                    got_npc_snd = true;
+                }
+                for (const auto& v : session.take_npc_flags())
+                {
+                    if (v != npc_flg) return 1;
+                    got_npc_flg = true;
+                }
+                for (const auto& v : session.take_npc_info_portions())
+                {
+                    if (v != npc_info) return 1;
+                    got_npc_info = true;
+                }
+                for (const auto& v : session.take_community_relations())
+                {
+                    if (v != comm_rels) return 1;
+                    got_comm_rels = true;
+                }
+                for (const auto& v : session.take_npc_community_changes())
+                {
+                    if (v != npc_comm) return 1;
+                    got_npc_comm = true;
+                }
+                for (const auto& v : session.take_disguise_mirrors())
+                {
+                    if (is_g1) return 1;
+                    if (v == g1_disg) got_disg_mirror_on = true;
+                    else if (v == xrr::PeerDisguise{2u, {}, false}) got_disg_mirror_off = true;
+                    else return 1;
+                }
+                for (const auto& v : session.take_disguise_exposes())
+                {
+                    if (!is_g1 || v != g1_expose) return 1;
+                    got_g1_expose = true;
+                }
+                for (const auto& v : session.take_tele_events())
+                {
+                    if (v == tele_rel)
+                    {
+                        if (is_g1) got_g1_tele_release = true;
+                        else got_g2_tele_release = true;
+                    }
+                    else if (v != tele_grab)
+                    {
+                        return 1;
+                    }
+                }
+                for (const auto& v : session.take_sleep_begins())
+                {
+                    if (v != host_sleep_begin) return 1;
+                    got_sleep_begin = true;
+                }
+                for (const auto& v : session.take_emissions())
+                {
+                    if (v != host_em) return 1;
+                    got_em = true;
+                }
+                for (const auto& v : session.take_emission_syncs())
+                {
+                    if (is_g1 || v != host_em_sync) return 1;
+                    got_em_sync = true;
+                }
+                for (const auto& v : session.take_anomaly_zones_syncs())
+                {
+                    if (v != host_anom) return 1;
+                    got_anom_sync = true;
+                }
+                for (const auto& v : session.take_zone_states())
+                {
+                    if (v != host_zone_st) return 1;
+                    got_zone_st = true;
+                }
+                for (const auto& [sender, v] : session.take_pulse_anomalies())
+                {
+                    if (is_g1 || sender != 1u || v != g1_pulse) return 1;
+                    got_pulse = true;
+                }
+                for (const auto& v : session.take_world_effectors())
+                {
+                    if (v != host_eff) return 1;
+                    got_eff = true;
+                }
+                for (const auto& v : session.take_level_musics())
+                {
+                    if (v != host_music) return 1;
+                    got_music = true;
+                }
+                for (const auto& v : session.take_join_torrid_zones())
+                {
+                    if (is_g1 || v != host_torrid) return 1;
+                    got_torrid = true;
+                }
+                for (const auto& v : session.take_join_artifact_paths())
+                {
+                    if (is_g1 || v != host_art_paths) return 1;
+                    got_art_paths = true;
+                }
+                for (const auto& v : session.take_artifact_positions())
+                {
+                    if (v != host_art_pos) return 1;
+                    got_art_pos = true;
+                }
+                for (const auto& [sender, v] : session.take_artifact_reveals())
+                {
+                    if (is_g1 || sender != 1u || v != g1_art_rev) return 1;
+                    got_art_rev = true;
+                }
+                for (const auto& [sender, v] : session.take_detector_beeps())
+                {
+                    if (is_g1 || sender != 1u || v != g1_beep) return 1;
+                    got_beep = true;
+                }
+                for (const auto& v : session.take_teleport_alls())
+                {
+                    if (v != host_tp_all) return 1;
+                    got_tp_all = true;
+                }
+                for (const auto& [sender, v] : session.take_alife_teleports())
+                {
+                    if (!is_g1 || sender != 1u || v != g2_alife_tp) return 1;
+                    got_alife_tp = true;
+                }
+                for (const auto& v : session.take_restrictor_effects())
+                {
+                    if (v != host_restr) return 1;
+                    got_restr = true;
+                }
+                for (const auto& v : session.take_join_routes())
+                {
+                    if (is_g1 || v != host_join_routes) return 1;
+                    got_join_routes = true;
+                }
+                for (const auto& [sender, v] : session.take_route_openeds())
+                {
+                    if (is_g1 || sender != 1u || v != g1_route) return 1;
+                    got_route = true;
+                }
+                for (const auto& v : session.take_join_map_spots())
+                {
+                    if (is_g1 || v != host_join_spots) return 1;
+                    got_join_spots = true;
+                }
+                for (const auto& [sender, v] : session.take_map_spot_deltas())
+                {
+                    if (sender != 1u || v != host_spot_delta) return 1;
+                    got_spot_delta = true;
+                }
+                for (const auto& v : session.take_join_stash_spots())
+                {
+                    if (is_g1 || v != host_join_stashes) return 1;
+                    got_join_stashes = true;
+                }
+                for (const auto& v : session.take_join_squad_registries())
+                {
+                    if (is_g1 || v != host_join_squads) return 1;
+                    got_join_squads = true;
+                }
+                for (const auto& v : session.take_squad_deltas())
+                {
+                    if (v != host_squad_delta) return 1;
+                    got_squad_delta = true;
+                }
+                for (const auto& [sender, v] : session.take_map_marks())
+                {
+                    if (sender != 1u) return 1;
+                    if (v.op == xrr::MapMarkOp::upsert && v.mark.owner == 2u && v.mark.text == "Camp")
+                        got_mark_upsert = true;
+                    else if (v.op == xrr::MapMarkOp::remove && v.mark.id == 1u)
+                        got_mark_remove = true;
+                    else
+                        return 1;
+                }
+                for (const auto& [sender, v] : session.take_player_tags())
+                {
+                    if (is_g1 || sender != 1u || v.owner != 2u || !v.hostile) return 1;
+                    got_tag = true;
+                }
+                for (const auto& v : session.take_game_news())
+                {
+                    if (v != host_news) return 1;
+                    got_news = true;
+                }
+                for (const auto& v : session.take_peer_screen_msgs())
+                {
+                    if (is_g1 || v != host_screen_msg) return 1;
+                    got_screen_msg = true;
+                }
+                for (const auto& v : session.take_stat_increments())
+                {
+                    if (v != host_stat) return 1;
+                    got_stat = true;
+                }
+                for (const auto& v : session.take_ranking_responses())
+                {
+                    if (is_g1 || v != host_rank_rsp) return 1;
+                    got_rank_rsp = true;
+                }
+                for (const auto& v : session.take_join_achievements())
+                {
+                    if (is_g1 || v != host_join_ach) return 1;
+                    got_join_ach = true;
+                }
+                for (const auto& [sender, name] : session.take_achievement_earneds())
+                {
+                    if (is_g1 || sender != 1u || name != g1_ach_earned) return 1;
+                    got_ach = true;
+                }
+                for (const auto& v : session.take_join_encyclopedias())
+                {
+                    if (is_g1 || v != host_join_enc) return 1;
+                    got_join_enc = true;
+                }
+                for (const auto& [sender, section] : session.take_encyclopedia_unlockeds())
+                {
+                    if (is_g1 || sender != 1u || section != g1_enc_unlocked) return 1;
+                    got_enc = true;
+                }
+                for (const auto& v : session.take_rf_binds())
+                {
+                    if (v != host_rf_bind) return 1;
+                    got_rf_bind = true;
+                }
+                for (const auto& v : session.take_radio_channel_states())
+                {
+                    if (v != host_radio) return 1;
+                    got_radio = true;
+                }
+                for (const auto& v : session.take_join_destroyed_objects())
+                {
+                    if (is_g1 || v != host_join_dest) return 1;
+                    got_join_dest = true;
+                }
+                for (const auto& v : session.take_destroyable_destroys())
+                {
+                    if (v != host_dest_ev) return 1;
+                    got_dest_ev = true;
+                }
+                for (const auto& v : session.take_explosive_explodes())
+                {
+                    if (v != host_expl_ev) return 1;
+                    got_expl_ev = true;
+                }
+                for (const auto& v : session.take_phys_state_bulks())
+                {
+                    if (v.server_ms != host_phys_bulk.server_ms || v.entries.size() != 1 ||
+                        v.entries[0].object_id != 2510u) return 1;
+                    got_phys_bulk = true;
+                }
+                for (const auto& [sender, v] : session.take_phys_impulses())
+                {
+                    if (is_g1 || sender != 1u || v != g1_phys_imp) return 1;
+                    got_phys_imp = true;
+                }
+                for (const auto& v : session.take_corpse_poses())
+                {
+                    if (v.corpses.size() != 1 || v.corpses[0].corpse_id != 2520u) return 1;
+                    if (v.corpses[0].flags == xrr::corpse_flag_settled) got_corpse_settled = true;
+                    else got_corpse_awake = true;
+                }
+                for (const auto& v : session.take_world_object_spawns())
+                {
+                    if (v != host_wobj_spawn) return 1;
+                    got_wobj_spawn = true;
+                }
+                for (const auto& v : session.take_world_object_removes())
+                {
+                    if (v != host_wobj_remove) return 1;
+                    got_wobj_remove = true;
+                }
+                for (const auto& v : session.take_static_releaseds())
+                {
+                    if (v != host_static_rel) return 1;
+                    got_static_rel = true;
+                }
+                for (const auto& timed : session.take_peer_voice_packets())
+                {
+                    if (timed.packet == host_voice_pkt)
+                        got_host_voice = true;
+                    else if (!is_g1 && timed.packet == g1_voice_pkt)
+                        got_g1_voice_relay = true;
+                }
+                if (is_g1 && got_lock_result && got_roster3 && got_peer_state && got_peer_chat && g1_buy_result &&
+                    got_g1_expose && got_g1_tele_release && got_npc_anim && got_npc_shots && got_npc_gren &&
+                    got_npc_edge && got_npc_snd && got_npc_flg && got_npc_info && got_comm_rels && got_npc_comm &&
+                    got_sleep_begin && got_em && got_anom_sync && got_zone_st && got_eff && got_music &&
+                    got_art_pos && got_tp_all && got_alife_tp && got_restr &&
+                    got_spot_delta && got_squad_delta && got_mark_upsert && got_mark_remove &&
+                    got_news && got_stat && got_rf_bind && got_radio &&
+                    got_dest_ev && got_expl_ev && got_phys_bulk && got_corpse_awake && got_corpse_settled &&
+                    got_wobj_spawn && got_wobj_remove && got_static_rel && got_host_voice)
                 {
                     const auto flush_until = std::chrono::steady_clock::now() + 150ms;
                     while (std::chrono::steady_clock::now() < flush_until)
@@ -298,8 +1407,63 @@ int main(int argc, char** argv)
                     }
                     return 0;
                 }
-                if (!is_g1 && got_roster3 && got_roster2 && got_peer_state && got_g1_eq && got_peer_chat && got_final_chat)
-                    return 0;
+                for (const auto& rsp : session.take_quest_list_responses())
+                {
+                    if (is_g1 || rsp != q_list_rsp)
+                        return 1;
+                    got_q_list = true;
+                }
+                for (const auto& rew : session.take_quest_rewards())
+                {
+                    if (rew != q_reward)
+                        return 1;
+                    if (!is_g1 && guest_q_ledger.claim(rew.task_id, rew.run_id, rew.part_index))
+                        ++guest_q_rewards_paid;
+                }
+                for (const auto& [sender, hit] : session.take_peer_actor_hits())
+                {
+                    if (is_g1 || sender != 1u || hit != g1_hit)
+                        return 1;
+                    got_ff_hit = true;
+                }
+                for (const auto& [sender, ev] : session.take_wounded_state_events())
+                {
+                    if (is_g1 || sender != 1u)
+                        return 1;
+                    if (ev.sub == xrr::WoundedSub::enter && ev == g1_enter)
+                    {
+                        if (!session.send_wounded_state(g2_rescue))
+                            return 1;
+                    }
+                    else if (ev.sub == xrr::WoundedSub::rescue_result && ev.granted)
+                    {
+                        got_rescue_res = true;
+                    }
+                    else
+                    {
+                        return 1;
+                    }
+                }
+                if (!is_g1 && got_retry && got_cont_denied && got_cont_ready && got_money_ok &&
+                    g2_buy_result && got_q_list && guest_q_rewards_paid == 1 && got_ff_hit && got_rescue_res &&
+                    got_roster3 && got_roster2 && got_peer_state && got_g1_eq && got_peer_chat && got_final_chat &&
+                    got_npc_anim && got_npc_shots && got_npc_gren && got_npc_edge && got_ctrl_psy && got_npc_snd &&
+                    got_npc_flg && got_npc_info && got_comm_rels && got_npc_comm &&
+                    got_disg_mirror_on && got_disg_mirror_off && got_g2_tele_release &&
+                    got_sleep_begin && got_em && got_em_sync && got_anom_sync && got_zone_st && got_pulse &&
+                    got_eff && got_music && got_torrid && got_art_paths && got_art_pos && got_art_rev &&
+                    got_beep && got_tp_all && got_restr && got_join_routes && got_route &&
+                    got_join_spots && got_spot_delta && got_join_stashes && got_join_squads && got_squad_delta &&
+                    got_mark_upsert && got_mark_remove && got_tag && got_news && got_screen_msg &&
+                    got_stat && got_rank_rsp && got_join_ach && got_ach && got_join_enc && got_enc &&
+                    got_rf_bind && got_radio &&
+                    got_join_dest && got_dest_ev && got_expl_ev && got_phys_bulk && got_phys_imp &&
+                    got_corpse_awake && got_corpse_settled && got_wobj_spawn && got_wobj_remove && got_static_rel &&
+                    got_host_voice && got_g1_voice_relay)
+                {
+                    session.stop();
+                    return session.rules() == xrr::HostRules{} ? 0 : 1;
+                }
             }
             std::this_thread::sleep_for(2ms);
         }
@@ -477,7 +1641,12 @@ int main(int argc, char** argv)
     };
     std::size_t next_creature_weapon = 0;
     bool guest_got_creature_bulk = false;
-    const xrr::PeerProgress expected_peer_prog{54321, 777, 333};
+    xrr::PeerProgress expected_peer_prog{54321, 777, 333};
+    auto& personal = expected_peer_prog.personal.emplace();
+    personal.quick_slots[0] = "medkit";
+    personal.wounds.push_back({2, {0.25f}});
+    personal.boosters.push_back({1, 120.f, 0.2f});
+    personal.script_state = "c:killed_monsters:15\n";
     const xrr::PeerInventorySnapshot expected_peer_inv{
         .faction = "stalker",
         .visual = "actors\\stalker_neutral\\stalker_neutral_1",
@@ -575,6 +1744,28 @@ int main(int argc, char** argv)
     };
     const xrr::ForcedTaskEvent guest_forced_task{"xrr_smoke_task_a", xrr::ForcedTaskStatus::cancelled};
     const xrr::ForcedTaskEvent transition_task{"xrr_smoke_task_a", xrr::ForcedTaskStatus::completed};
+    const xrr::AnomalyZonesSync transition_anom_world{5u, true, {{1205u, "zone_gravi", 2u, true}}};
+    const xrr::AlifeTeleportEvent transition_alife_tp{1405u, "wpn_ak74", 300u, 99999u, {5.f, 1.f, -12.f}};
+    const xrr::MapSpotDelta transition_spot_delta{xrr::MapSpotDeltaOp::add, xrr::MapSpotFamily::custom, 2105u, "xrr_test", "Survives reset", ""};
+    const xrr::SquadDelta transition_squad_delta{9u, xrr::SquadDeltaOp::upsert, {2305u, 2306u, "stalker", 300u, 99999u, {5.f, 1.f, -12.f}, {2306u}}};
+    const xrr::StatIncrementEvent transition_stat{"killed_mutants", 2u, 20, 0};
+    const std::string transition_ach{"transition_hero"};
+    const xrr::DestroyableDestroy transition_dest{2590u, {0.f, 1.f, 0.f}};
+    const xrr::ExplosiveExplode transition_expl{2591u, 1u, {1.f, 2.f, 3.f}, {0.f, 1.f, 0.f}};
+    const xrr::WorldObjectSpawn transition_wobj_sp{2592u, "ph_skeleton_object", "", {1.f, 2.f, 3.f}, {0.f, 0.f, 0.f, 1.f}, 1u, 1u, 0xffffu, 0xffffu};
+    const xrr::WorldObjectRemove transition_wobj_rm{2592u, "ph_skeleton_object"};
+    const xrr::StaticReleasedBulk transition_static_rel{{{2593u, "physic_object"}}};
+    bool guest_got_transition_anom = false;
+    bool guest_got_transition_alife_tp = false;
+    bool guest_got_transition_spot = false;
+    bool guest_got_transition_squad = false;
+    bool guest_got_transition_stat = false;
+    bool guest_got_transition_ach = false;
+    bool guest_got_transition_dest = false;
+    bool guest_got_transition_expl = false;
+    bool guest_got_transition_wobj_sp = false;
+    bool guest_got_transition_wobj_rm = false;
+    bool guest_got_transition_static_rel = false;
     const xrr::PlayerChat host_chat{1u, "Хост", "Здоров, йдемо на Звалище!"};
     const xrr::PlayerChat guest_chat{2u, "Гість", "Привіт, брате! Як справи?"};
     bool host_sent_chat = false;
@@ -916,6 +2107,73 @@ int main(int argc, char** argv)
                     ev != expected_guest_tasks[next_guest_task++])
                     return 1;
             }
+            for (const auto& sync : session.take_anomaly_zones_syncs())
+            {
+                if (!guest_got_reset || guest_got_transition_anom || sync != transition_anom_world)
+                    return 1;
+                guest_got_transition_anom = true;
+            }
+            for (const auto& [sender, tp] : session.take_alife_teleports())
+            {
+                if (hosting || sender != 1u || !guest_got_reset || guest_got_transition_alife_tp ||
+                    tp != transition_alife_tp)
+                    return 1;
+                guest_got_transition_alife_tp = true;
+            }
+            for (const auto& [sender, d] : session.take_map_spot_deltas())
+            {
+                if (hosting || sender != 1u || !guest_got_reset || guest_got_transition_spot || d != transition_spot_delta)
+                    return 1;
+                guest_got_transition_spot = true;
+            }
+            for (const auto& d : session.take_squad_deltas())
+            {
+                if (hosting || !guest_got_reset || guest_got_transition_squad || d != transition_squad_delta)
+                    return 1;
+                guest_got_transition_squad = true;
+            }
+            for (const auto& st : session.take_stat_increments())
+            {
+                if (hosting || !guest_got_reset || guest_got_transition_stat || st != transition_stat)
+                    return 1;
+                guest_got_transition_stat = true;
+            }
+            for (const auto& [sender, a] : session.take_achievement_earneds())
+            {
+                if (hosting || sender != 1u || !guest_got_reset || guest_got_transition_ach || a != transition_ach)
+                    return 1;
+                guest_got_transition_ach = true;
+            }
+            for (const auto& d : session.take_destroyable_destroys())
+            {
+                if (hosting || !guest_got_reset || guest_got_transition_dest || d != transition_dest)
+                    return 1;
+                guest_got_transition_dest = true;
+            }
+            for (const auto& ex : session.take_explosive_explodes())
+            {
+                if (hosting || !guest_got_reset || guest_got_transition_expl || ex != transition_expl)
+                    return 1;
+                guest_got_transition_expl = true;
+            }
+            for (const auto& sp : session.take_world_object_spawns())
+            {
+                if (hosting || !guest_got_reset || guest_got_transition_wobj_sp || sp != transition_wobj_sp)
+                    return 1;
+                guest_got_transition_wobj_sp = true;
+            }
+            for (const auto& rm : session.take_world_object_removes())
+            {
+                if (hosting || !guest_got_reset || guest_got_transition_wobj_rm || rm != transition_wobj_rm)
+                    return 1;
+                guest_got_transition_wobj_rm = true;
+            }
+            for (const auto& rel : session.take_static_releaseds())
+            {
+                if (hosting || !guest_got_reset || guest_got_transition_static_rel || rel != transition_static_rel)
+                    return 1;
+                guest_got_transition_static_rel = true;
+            }
         }
         for (const auto& hit : session.take_peer_npc_hits())
         {
@@ -1095,6 +2353,17 @@ int main(int argc, char** argv)
         {
             if (!session.send_task_update(xrr::TaskUpdate{smoke_task_a}) ||
                 !session.send_forced_task(transition_task) ||
+                !session.send_anomaly_zones_sync(transition_anom_world) ||
+                !session.send_alife_teleport(transition_alife_tp) ||
+                !session.send_map_spot_delta(transition_spot_delta) ||
+                !session.send_squad_registry(transition_squad_delta) ||
+                !session.send_stat_increment(transition_stat) ||
+                !session.send_achievement_earned(transition_ach) ||
+                !session.send_destroyable_destroy(transition_dest) ||
+                !session.send_explosive_explode(transition_expl) ||
+                !session.send_world_object_spawn(transition_wobj_sp) ||
+                !session.send_world_object_remove(transition_wobj_rm) ||
+                !session.send_static_released(transition_static_rel) ||
                 !session.send_session_reset(xrr::SessionResetKind::level_transition))
                 return 1;
             host_sent_reset = true;
@@ -1126,7 +2395,11 @@ int main(int argc, char** argv)
                 return 1;
             guest_sent_stage6b = true;
         }
-        if (!hosting && guest_sent_stage6b && guest_got_game_saved && guest_got_chat && guest_got_reset && guest_got_transition_task &&
+        if (!hosting && guest_sent_stage6b && guest_got_game_saved && guest_got_chat && guest_got_reset &&
+            guest_got_transition_task && guest_got_transition_anom && guest_got_transition_alife_tp &&
+            guest_got_transition_spot && guest_got_transition_squad && guest_got_transition_stat && guest_got_transition_ach &&
+            guest_got_transition_dest && guest_got_transition_expl && guest_got_transition_wobj_sp &&
+            guest_got_transition_wobj_rm && guest_got_transition_static_rel &&
             guest_got_second_load_level && guest_got_world2 && guest_got_second_world_create)
         {
             // Give the host a brief moment to finish pumping the second world join before disconnect.

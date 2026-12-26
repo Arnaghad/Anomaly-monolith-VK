@@ -412,4 +412,128 @@ void apply_remote_task_event(const TaskSyncEvent& event, bool is_host)
         lua_settop(L, top);
     }
 }
+
+namespace
+{
+void read_lua_string_list(lua_State* L, int idx, std::vector<std::string>& out, std::size_t max_count, std::size_t max_len)
+{
+    if (!lua_istable(L, idx))
+        return;
+    const int n = static_cast<int>(lua_objlen(L, idx));
+    for (int i = 1; i <= n && out.size() < max_count; ++i)
+    {
+        lua_rawgeti(L, idx, i);
+        if (lua_isstring(L, -1))
+        {
+            std::size_t len = 0;
+            const char* s = lua_tolstring(L, -1, &len);
+            if (s && valid_text(std::string_view(s, len), max_len, false))
+                out.emplace_back(s, len);
+        }
+        lua_pop(L, 1);
+    }
+}
+}
+
+QuestListResponse capture_host_quest_list(std::uint16_t npc_id)
+{
+    QuestListResponse rsp;
+    rsp.npc_id = npc_id;
+    int top = 0;
+    lua_State* L = push_world_sync_fn("capture_quest_list", top);
+    if (!L)
+        return rsp;
+    lua_pushinteger(L, npc_id);
+    if (lua_pcall(L, 1, 2, 0) != 0)
+    {
+        Msg("![xrRazom] xrr_world_sync.capture_quest_list error: %s", lua_tostring(L, -1));
+        lua_settop(L, top);
+        return rsp;
+    }
+    read_lua_string_list(L, -2, rsp.available_task_ids, max_quest_list_ids, max_task_id_len);
+    read_lua_string_list(L, -1, rsp.ongoing_task_ids, max_quest_list_ids, max_task_id_len);
+    lua_settop(L, top);
+    return rsp;
+}
+
+bool apply_host_quest_accept(std::uint16_t npc_id, std::string_view task_id)
+{
+    if (!valid_text(task_id, max_task_id_len, false))
+        return false;
+    int top = 0;
+    lua_State* L = push_world_sync_fn("host_accept_quest", top);
+    if (!L)
+        return false;
+    lua_pushinteger(L, npc_id);
+    lua_pushlstring(L, task_id.data(), task_id.size());
+    bool ok = false;
+    if (lua_pcall(L, 2, 1, 0) != 0)
+        Msg("![xrRazom] xrr_world_sync.host_accept_quest error: %s", lua_tostring(L, -1));
+    else
+        ok = lua_toboolean(L, -1) != 0;
+    lua_settop(L, top);
+    return ok;
+}
+
+bool apply_host_quest_skip(std::uint16_t npc_id, std::string_view task_id)
+{
+    if (!valid_text(task_id, max_task_id_len, false))
+        return false;
+    int top = 0;
+    lua_State* L = push_world_sync_fn("host_skip_quest", top);
+    if (!L)
+        return false;
+    lua_pushinteger(L, npc_id);
+    lua_pushlstring(L, task_id.data(), task_id.size());
+    bool ok = false;
+    if (lua_pcall(L, 2, 1, 0) != 0)
+        Msg("![xrRazom] xrr_world_sync.host_skip_quest error: %s", lua_tostring(L, -1));
+    else
+        ok = lua_toboolean(L, -1) != 0;
+    lua_settop(L, top);
+    return ok;
+}
+
+void apply_guest_quest_list(const QuestListResponse& rsp)
+{
+    int top = 0;
+    lua_State* L = push_world_sync_fn("apply_quest_list", top);
+    if (!L)
+        return;
+    lua_pushinteger(L, rsp.npc_id);
+    lua_createtable(L, static_cast<int>(rsp.available_task_ids.size()), 0);
+    for (std::size_t i = 0; i < rsp.available_task_ids.size(); ++i)
+    {
+        lua_pushlstring(L, rsp.available_task_ids[i].data(), rsp.available_task_ids[i].size());
+        lua_rawseti(L, -2, static_cast<int>(i + 1));
+    }
+    lua_createtable(L, static_cast<int>(rsp.ongoing_task_ids.size()), 0);
+    for (std::size_t i = 0; i < rsp.ongoing_task_ids.size(); ++i)
+    {
+        lua_pushlstring(L, rsp.ongoing_task_ids[i].data(), rsp.ongoing_task_ids[i].size());
+        lua_rawseti(L, -2, static_cast<int>(i + 1));
+    }
+    if (lua_pcall(L, 3, 0, 0) != 0)
+        Msg("![xrRazom] xrr_world_sync.apply_quest_list error: %s", lua_tostring(L, -1));
+    lua_settop(L, top);
+}
+
+void apply_guest_quest_reward(const QuestReward& reward)
+{
+    int top = 0;
+    lua_State* L = push_world_sync_fn("apply_quest_reward", top);
+    if (!L)
+        return;
+    lua_pushlstring(L, reward.task_id.data(), reward.task_id.size());
+    lua_pushinteger(L, reward.money);
+    lua_createtable(L, static_cast<int>(reward.items.size()), 0);
+    for (std::size_t i = 0; i < reward.items.size(); ++i)
+    {
+        lua_pushlstring(L, reward.items[i].data(), reward.items[i].size());
+        lua_rawseti(L, -2, static_cast<int>(i + 1));
+    }
+    if (lua_pcall(L, 3, 0, 0) != 0)
+        Msg("![xrRazom] xrr_world_sync.apply_quest_reward error: %s", lua_tostring(L, -1));
+    lua_settop(L, top);
+}
 }

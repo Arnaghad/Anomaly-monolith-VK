@@ -15,7 +15,7 @@ option(XRAY_USE_SYSTEM_BULLET "Prefer system Bullet via pkg-config when availabl
 option(XRAY_PHYSICS_BULLET_MT "Enable multithreaded Bullet (BT_THREADSAFE=1, btDiscreteDynamicsWorldMt)" ON)
 option(XRAY_BUILD_LINUX_FULL_ENGINE "Build the native Linux engine layers" OFF)
 option(XRAY_BUILD_WINDOWS_R5_ONLY "Build the Windows engine with only the Vulkan R5 renderer" OFF)
-set(_anomaly_default "C:/Anomaly")
+set(_anomaly_default "${CMAKE_CURRENT_SOURCE_DIR}/../Anomaly")
 if(WIN32 AND NOT CMAKE_CROSSCOMPILING AND NOT EXISTS "${_anomaly_default}/fsgame.ltx"
    AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../Anomaly-Monolith-VK-Windows/fsgame.ltx")
     set(_anomaly_default "${CMAKE_CURRENT_SOURCE_DIR}/../Anomaly-Monolith-VK-Windows")
@@ -88,10 +88,27 @@ target_link_libraries(monolith_pal PUBLIC
 
 if(XRAY_ENABLE_TESTS)
     enable_testing()
-    set(_test_anomaly_dir "${XRAY_ANOMALY_DIR}")
-    if(NOT WIN32 AND XRAY_ANOMALY_DIR STREQUAL "C:/Anomaly")
-        set(_test_anomaly_dir "${CMAKE_CURRENT_SOURCE_DIR}/../Anomaly")
+    if(XRAY_ENABLE_XRRAZOM)
+        find_program(XRAY_TEST_LUA NAMES luajit lua NO_CMAKE_FIND_ROOT_PATH)
+        if(XRAY_TEST_LUA)
+            add_test(NAME xrr_lan_menu_contract
+                COMMAND "${XRAY_TEST_LUA}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/xrr_lan_menu_contract.lua"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/gamedata/scripts/modxml_xrr_lan_menu.script")
+            add_test(NAME xrr_lan_character_contract
+                COMMAND "${XRAY_TEST_LUA}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/xrr_lan_character_contract.lua"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/gamedata/scripts")
+            add_test(NAME xrr_peer_state_contract
+                COMMAND "${XRAY_TEST_LUA}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/xrr_peer_state_contract.lua"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/gamedata/scripts")
+            add_test(NAME xrr_world_sync_contract
+                COMMAND "${XRAY_TEST_LUA}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/xrr_world_sync_contract.lua"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/gamedata/scripts")
+            add_test(NAME xrr_stage7_10_scripts_contract
+                COMMAND "${XRAY_TEST_LUA}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/xrr_stage7_10_scripts_contract.lua"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/gamedata/scripts")
+        endif()
     endif()
+    set(_test_anomaly_dir "${XRAY_ANOMALY_DIR}")
     string(REPLACE "\\" "/" _test_anomaly_dir "${_test_anomaly_dir}")
 
     add_executable(h1_pal_core_contract tests/h1_pal_core_contract.cpp)
@@ -226,7 +243,7 @@ endif()
 add_subdirectory("src/3rd party/luajit-2")
 
 if(XRAY_ENABLE_TESTS OR XRAY_BUILD_XRRAZOM_TRANSPORT_TESTS OR XRAY_ENABLE_XRRAZOM)
-    set(XRAY_XRRAZOM_BUILD_TAG "-mvk.24" CACHE STRING "Build tag advertised in the xrRazom handshake")
+    set(XRAY_XRRAZOM_BUILD_TAG "-mvk.29" CACHE STRING "Build tag advertised in the xrRazom handshake")
     if(NOT XRAY_XRRAZOM_BUILD_TAG MATCHES "^[-.A-Za-z0-9_]+$")
         message(FATAL_ERROR "XRAY_XRRAZOM_BUILD_TAG must be a non-empty version suffix using letters, digits, dot, hyphen or underscore")
     endif()
@@ -247,6 +264,65 @@ if(XRAY_ENABLE_TESTS OR XRAY_BUILD_XRRAZOM_TRANSPORT_TESTS OR XRAY_ENABLE_XRRAZO
     target_compile_features(xrr_protocol PUBLIC cxx_std_23)
     target_compile_definitions(xrr_protocol PRIVATE "XRR_BUILD_TAG=\"${XRAY_XRRAZOM_BUILD_TAG}\"")
     target_include_directories(xrr_protocol PUBLIC "${MONOLITH_SRC_ROOT}/xrGame/xrRazom")
+
+    # Stage 10: Opus + RNNoise voice codec and radio DSP (static archives preferred on Windows).
+    find_path(XRAY_OPUS_INCLUDE_DIR NAMES opus/opus.h opus.h
+        HINTS "${CMAKE_CURRENT_SOURCE_DIR}/build/xrr-deps/opus-win/include"
+              "${CMAKE_CURRENT_SOURCE_DIR}/build/xrr-deps/opus-linux/include")
+    if(WIN32)
+        find_library(XRAY_OPUS_LIBRARY NAMES libopus.a opus
+            HINTS "${CMAKE_CURRENT_SOURCE_DIR}/build/xrr-deps/opus-win/lib"
+                  "${CMAKE_CURRENT_SOURCE_DIR}/build/xrr-deps/opus-win/lib64")
+    else()
+        find_library(XRAY_OPUS_LIBRARY NAMES opus libopus.so.0
+            HINTS "${CMAKE_CURRENT_SOURCE_DIR}/build/xrr-deps/opus-linux/lib64"
+                  "${CMAKE_CURRENT_SOURCE_DIR}/build/xrr-deps/opus-linux/lib")
+    endif()
+    find_path(XRAY_RNNOISE_INCLUDE_DIR NAMES rnnoise.h
+        HINTS "${CMAKE_CURRENT_SOURCE_DIR}/build/xrr-deps/rnnoise-win/include"
+              "${CMAKE_CURRENT_SOURCE_DIR}/build/xrr-deps/rnnoise-linux/include"
+        NO_CMAKE_FIND_ROOT_PATH)
+    if(WIN32)
+        find_library(XRAY_RNNOISE_LIBRARY NAMES librnnoise.a rnnoise
+            HINTS "${CMAKE_CURRENT_SOURCE_DIR}/build/xrr-deps/rnnoise-win/lib"
+                  "${CMAKE_CURRENT_SOURCE_DIR}/build/xrr-deps/rnnoise-win/lib64"
+            NO_CMAKE_FIND_ROOT_PATH)
+    else()
+        find_library(XRAY_RNNOISE_LIBRARY NAMES rnnoise librnnoise.so.0
+            HINTS "${CMAKE_CURRENT_SOURCE_DIR}/build/xrr-deps/rnnoise-linux/lib64"
+                  "${CMAKE_CURRENT_SOURCE_DIR}/build/xrr-deps/rnnoise-linux/lib")
+    endif()
+    if(XRAY_ENABLE_XRRAZOM AND (NOT XRAY_OPUS_LIBRARY OR NOT XRAY_OPUS_INCLUDE_DIR))
+        message(FATAL_ERROR "XRAY_ENABLE_XRRAZOM requires libopus (install mingw-w64-x86_64-opus or libopus-dev)")
+    endif()
+    if(XRAY_OPUS_LIBRARY AND XRAY_OPUS_INCLUDE_DIR)
+        add_library(xrr_voice_core STATIC
+            src/xrGame/xrRazom/voice/xrr_voice_radio.cpp
+            src/xrGame/xrRazom/voice/xrr_voice_codec.cpp
+        )
+        target_compile_features(xrr_voice_core PUBLIC cxx_std_23)
+        target_include_directories(xrr_voice_core PUBLIC "${MONOLITH_SRC_ROOT}/xrGame/xrRazom")
+        target_include_directories(xrr_voice_core PRIVATE "${XRAY_OPUS_INCLUDE_DIR}")
+        target_link_libraries(xrr_voice_core PUBLIC xrr_protocol PRIVATE "${XRAY_OPUS_LIBRARY}")
+        target_compile_definitions(xrr_voice_core PUBLIC XRAY_HAS_OPUS=1)
+        if(XRAY_RNNOISE_LIBRARY AND XRAY_RNNOISE_INCLUDE_DIR)
+            target_include_directories(xrr_voice_core PRIVATE "${XRAY_RNNOISE_INCLUDE_DIR}")
+            target_link_libraries(xrr_voice_core PRIVATE "${XRAY_RNNOISE_LIBRARY}")
+            target_compile_definitions(xrr_voice_core PUBLIC XRAY_HAS_RNNOISE=1)
+            message(STATUS "xrRazom voice codec enabled: Opus (${XRAY_OPUS_LIBRARY}) + RNNoise (${XRAY_RNNOISE_LIBRARY})")
+        else()
+            message(STATUS "xrRazom voice codec enabled: Opus (${XRAY_OPUS_LIBRARY}), RNNoise unavailable (VAD fallback)")
+        endif()
+        if(UNIX)
+            target_link_libraries(xrr_voice_core PRIVATE m)
+        endif()
+        if(XRAY_ENABLE_TESTS)
+            add_executable(xrr_voice_contract tests/xrr_voice_contract.cpp)
+            target_link_libraries(xrr_voice_contract PRIVATE xrr_voice_core)
+            add_test(NAME xrr_voice_contract COMMAND xrr_voice_contract)
+            set_tests_properties(xrr_voice_contract PROPERTIES TIMEOUT 60)
+        endif()
+    endif()
 endif()
 
 if(XRAY_ENABLE_TESTS)
@@ -423,7 +499,7 @@ if(XRAY_ENABLE_TESTS OR XRAY_ENABLE_XRRAZOM)
 endif()
 
 if(XRAY_ENABLE_TESTS)
-    add_executable(xrr_world_rows_contract tests/xrr_world_rows_contract.cpp)
+    add_executable(xrr_world_rows_contract tests/xrr_world_rows_contract.cpp tests/xrcore_test_hooks.cpp)
     target_link_libraries(xrr_world_rows_contract PRIVATE xrr_content xrCore)
     add_test(NAME xrr_world_rows_contract COMMAND xrr_world_rows_contract)
 
@@ -433,7 +509,7 @@ if(XRAY_ENABLE_TESTS)
     target_link_libraries(id_generator_contract PRIVATE xrCore)
     add_test(NAME id_generator_contract COMMAND id_generator_contract)
 
-    add_executable(xrr_id_space_contract tests/xrr_id_space_contract.cpp)
+    add_executable(xrr_id_space_contract tests/xrr_id_space_contract.cpp tests/xrcore_test_hooks.cpp)
     target_compile_features(xrr_id_space_contract PRIVATE cxx_std_23)
     target_include_directories(xrr_id_space_contract PRIVATE "${MONOLITH_SRC_ROOT}/xrGame")
     target_link_libraries(xrr_id_space_contract PRIVATE xrr_protocol xrCore)
@@ -786,7 +862,7 @@ if(XRAY_ENABLE_TESTS)
     else()
         set(_H0_TEST_WORK_DIR "${CMAKE_BINARY_DIR}/test_work")
     endif()
-    add_executable(h0_xrcore_smoke tests/h0_xrcore_smoke.cpp)
+    add_executable(h0_xrcore_smoke tests/h0_xrcore_smoke.cpp tests/xrcore_test_hooks.cpp)
     target_link_libraries(h0_xrcore_smoke PRIVATE xrCore xrr_content)
     target_compile_definitions(h0_xrcore_smoke PRIVATE
         "ANOMALY_GAME_DIR=\"${XRAY_ANOMALY_DIR}\""
@@ -812,7 +888,7 @@ if(XRAY_ENABLE_TESTS)
     add_test(NAME h0_lfs_directory COMMAND h0_lfs_directory)
     set_tests_properties(h0_lfs_directory PROPERTIES TIMEOUT 60)
 
-    add_executable(xrr_crc32_contract tests/xrr_crc32_contract.cpp)
+    add_executable(xrr_crc32_contract tests/xrr_crc32_contract.cpp tests/xrcore_test_hooks.cpp)
     target_link_libraries(xrr_crc32_contract PRIVATE xrCore)
     add_test(NAME xrr_crc32_contract COMMAND xrr_crc32_contract)
 

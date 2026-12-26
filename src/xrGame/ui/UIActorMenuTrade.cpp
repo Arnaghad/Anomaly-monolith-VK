@@ -25,6 +25,9 @@
 #include "../UIGameSP.h"
 #include "UITalkWnd.h"
 #include "eatable_item.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "../xrRazom/bridge/xrr_bridge_npc.h"
+#endif
 
 // -------------------------------------------------
 
@@ -33,6 +36,9 @@ void CUIActorMenu::InitTradeMode()
 	m_pInventoryBagList->Show(false);
 	m_PartnerCharacterInfo->Show(true);
 	m_PartnerMoney->Show(true);
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr::on_guest_trade_open(m_pPartnerInvOwner);
+#endif
 	m_pQuickSlot->Show(true);
 
 	m_pTradeActorBagList->Show(true);
@@ -561,6 +567,34 @@ void CUIActorMenu::OnBtnPerformTradeBuy(CUIWindow* w, void* d)
 
 	if ((actor_money >= 0) /*&& ( partner_money >= 0 )*/ && (actor_price >= 0 || partner_price > 0))
 	{
+#ifdef XRAY_ENABLE_XRRAZOM
+		bool xrr_forwarded = false;
+		for (u32 i = 0; i < m_pTradePartnerList->ItemsCount(); ++i)
+		{
+			CUICellItem* itm = m_pTradePartnerList->GetItemIdx(i);
+			PIItem iitem = static_cast<PIItem>(itm->m_pData);
+			if (xrr::intercept_guest_trade_item(
+				m_pPartnerInvOwner, iitem, true, false, m_partner_trade->GetItemPrice(iitem, false)))
+			{
+				xrr_forwarded = true;
+				for (u32 j = 0; j < itm->ChildsCount(); ++j)
+				{
+					PIItem jitem = static_cast<PIItem>(itm->Child(j)->m_pData);
+					xrr::intercept_guest_trade_item(
+						m_pPartnerInvOwner, jitem, true, false, m_partner_trade->GetItemPrice(jitem, false));
+				}
+			}
+		}
+		if (xrr_forwarded)
+		{
+			while (m_pTradePartnerList->ItemsCount())
+				if (!ToPartnerTradeBag(m_pTradePartnerList->GetItemIdx(0), false))
+					break;
+			SetCurrentItem(NULL);
+			UpdateItemsPlace();
+			return;
+		}
+#endif
 		m_partner_trade->OnPerformTrade(partner_price, actor_price);
 
 		//		TransferItems( m_pTradeActorList,   m_pTradePartnerBagList, m_partner_trade, true );
@@ -623,6 +657,34 @@ void CUIActorMenu::OnBtnPerformTradeSell(CUIWindow* w, void* d)
 
 	if ((actor_money >= 0) && (partner_money >= 0) && (actor_price >= 0 || partner_price > 0))
 	{
+#ifdef XRAY_ENABLE_XRRAZOM
+		bool xrr_forwarded = false;
+		for (u32 i = 0; i < m_pTradeActorList->ItemsCount(); ++i)
+		{
+			CUICellItem* itm = m_pTradeActorList->GetItemIdx(i);
+			PIItem iitem = static_cast<PIItem>(itm->m_pData);
+			if (xrr::intercept_guest_trade_item(
+				m_pPartnerInvOwner, iitem, false, false, m_partner_trade->GetItemPrice(iitem, true)))
+			{
+				xrr_forwarded = true;
+				for (u32 j = 0; j < itm->ChildsCount(); ++j)
+				{
+					PIItem jitem = static_cast<PIItem>(itm->Child(j)->m_pData);
+					xrr::intercept_guest_trade_item(
+						m_pPartnerInvOwner, jitem, false, false, m_partner_trade->GetItemPrice(jitem, true));
+				}
+			}
+		}
+		if (xrr_forwarded)
+		{
+			while (m_pTradeActorList->ItemsCount())
+				if (!ToBag(m_pTradeActorList->GetItemIdx(0), false))
+					break;
+			SetCurrentItem(NULL);
+			UpdateItemsPlace();
+			return;
+		}
+#endif
 		m_partner_trade->OnPerformTrade(partner_price, actor_price);
 
 		TransferItems(m_pTradeActorList, m_pTradePartnerBagList, m_partner_trade, true);
@@ -716,6 +778,15 @@ void CUIActorMenu::DonateCurrentItem(CUICellItem* cell_item)
 			return;
 	}
 	//-Alundaio
+
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (xrr::intercept_guest_trade_item(m_pPartnerInvOwner, item, false, true, 0))
+	{
+		SetCurrentItem(NULL);
+		UpdateItemsPlace();
+		return;
+	}
+#endif
 
 	CUICellItem* itm = invlist->RemoveItem(cell_item, false);
 

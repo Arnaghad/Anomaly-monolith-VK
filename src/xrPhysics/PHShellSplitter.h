@@ -58,6 +58,7 @@ public:
 	void AddSplitter(CPHShellSplitter::EType type, u16 element, u16 joint);
 	void AddSplitter(CPHShellSplitter::EType type, u16 element, u16 joint, u16 position);
 	void SplitProcess(PHSHELL_PAIR_VECTOR& out_shels);
+	bool ForceBreak(u16 bone);
 	void AddToGeomMap(const id_geom& id_rootgeom);
 	u16 FindRootGeom(u16 bone_id);
 	IC bool Breaked() { return m_has_breaks; }

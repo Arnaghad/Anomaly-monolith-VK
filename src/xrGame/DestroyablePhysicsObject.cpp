@@ -13,6 +13,9 @@
 #include "script_callback_ex.h"
 #include "script_game_object.h"
 #include "../xrPhysics/PhysicsShell.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_physics.h"
+#endif
 #ifdef DEBUG
 #include "../xrPhysics/IPHWorld.h"
 //#include "PHWorld.h"
@@ -93,6 +96,10 @@ void CDestroyablePhysicsObject::Hit(SHit* pHDS)
 	HDS.power *= hit_scale;
 	//	inherited::Hit(P,dir,who,element,p_in_object_space,impulse,hit_type);
 	inherited::Hit(&HDS);
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (xrr::send_peer_destroyable_hit(ID(), *pHDS))
+		return;
+#endif
 	m_fHealth -= HDS.power;
 	if (m_fHealth <= 0.f)
 	{
@@ -111,6 +118,9 @@ void CDestroyablePhysicsObject::Destroy()
 	const CGameObject* who_object = smart_cast<const CGameObject*>(FatalHit().initiator());
 	callback(GameObject::eDeath)(lua_game_object(), who_object ? who_object->lua_game_object() : 0);
 	CPHDestroyable::Destroy(ID(), "physic_destroyable_object");
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr::on_destroyable_destroyed(ID(), CPHDestroyable::FatalHit().direction());
+#endif
 	if (m_destroy_sound._handle())
 	{
 		m_destroy_sound.play_at_pos(this, Position());
@@ -172,3 +182,33 @@ DLL_Pure* CDestroyablePhysicsObject::_construct()
 	CDamageManager::_construct();
 	return inherited::_construct();
 }
+
+void CDestroyablePhysicsObject::ForceDestroy(const Fvector& hit_dir)
+{
+	if (m_fHealth <= 0.f)
+		return;
+	m_fHealth = 0.f;
+	SHit fake;
+	fake.dir = hit_dir;
+	fake.impulse = 0.f;
+	fake.power = 0.f;
+	fake.who = nullptr;
+	fake.boneID = BI_NONE;
+	fake.hit_type = ALife::eHitTypeExplosion;
+	CPHDestroyable::SetFatalHit(fake);
+	Destroy();
+}
+
+#ifdef XRAY_ENABLE_XRRAZOM
+namespace xrr
+{
+bool force_destroy_object(CObject* obj, const Fvector& hit_dir)
+{
+	CDestroyablePhysicsObject* dpo = smart_cast<CDestroyablePhysicsObject*>(obj);
+	if (!dpo)
+		return false;
+	dpo->ForceDestroy(hit_dir);
+	return true;
+}
+}
+#endif

@@ -17,6 +17,10 @@
 #include "../xrEngine/IGame_Persistent.h"
 #include "../xrServerEntities/ai_sounds.h"
 #include "player_hud.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_creatures.h"
+#include "xrRazom/bridge/xrr_bridge_player.h"
+#endif
 #ifdef DEBUG
 #	include "PHDebug.h"
 #endif
@@ -568,6 +572,17 @@ void CMissile::Throw()
 		m_fake_missile->m_fThrowForce = inventory_owner->missile_throw_force();
 
 	m_fThrowForce = m_fMinForce;
+
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (Local() && H_Parent() && m_fake_missile)
+	{
+		if (H_Parent() == g_actor)
+			xrr::on_local_grenade_throw(cNameSect().c_str(), m_throw_matrix.c, m_throw_direction, m_fake_missile->m_fThrowForce);
+		else
+			xrr::on_host_npc_grenade_throw(
+				H_Parent()->ID(), cNameSect().c_str(), m_throw_matrix.c, m_throw_direction, m_fake_missile->m_fThrowForce);
+	}
+#endif
 
 	if (Local() && H_Parent())
 	{

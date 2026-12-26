@@ -2,6 +2,7 @@
 
 #include "xrCore/xrCore.h"
 #include "effects/vk_detail_grass.h"
+#include "effects/grass_window.h"
 #include "scene/vk_scene_renderer.h"
 #include "shadows/vk_lru_shadow_atlas.h"
 #include "shadows/vk_sun_shadow_grid.h"
@@ -279,11 +280,10 @@ private:
         std::vector<u32>& out_batch_indices);
     void cull_level(CFrustum const& frustum, occ_visible_fn const& occ_visible = {}, float const* cam_pos = nullptr);
     void update_grass_window(float const cam_pos[3], grass_snap_fn const& snap_y, float spacing, float height_scale, float radius);
-    void compute_grass_window_instances(float const cam_pos[3], grass_snap_fn const& snap_y,
+    float compute_grass_window_instances(float const cam_pos[3], grass_snap_fn const& snap_y,
         float spacing, float height_scale, float clamped_radius,
         std::array<grass_cell_bound, 256>& out_cells,
         float (&out_cell_grid)[4],
-        float& out_effective_radius,
         std::vector<grass_instance_desc>& out_active);
     u32 compute_visible_grass_cells(CFrustum const& frustum, occ_visible_fn const& occ_visible,
         float const cam_pos[3], std::array<grass_cell_bound, 256> const& cells, u32 (&out_mask)[8]) const;
@@ -306,8 +306,7 @@ private:
     managed_texture m_clouds0;
     managed_texture m_clouds1;
     grass_level_data m_grass_level;
-    float m_grass_center[3] = {1e9f, 1e9f, 1e9f};
-    float m_grass_spacing = 0.0f, m_grass_height = 0.0f, m_grass_radius = 0.0f, m_grass_effective_radius = 0.0f;
+    grass_window m_grass_window;
     bool m_has_grass = false;
     struct grass_snap_cache_entry
     {
@@ -402,11 +401,7 @@ private:
     std::vector<std::vector<std::pair<float, u32>>> m_capture_worker_opaque;
     std::vector<std::vector<u32>> m_capture_worker_other;
 
-    float m_capture_grass_center[3] = {1e9f, 1e9f, 1e9f};
-    float m_capture_grass_spacing = 0.0f;
-    float m_capture_grass_height = 0.0f;
-    float m_capture_grass_radius = 0.0f;
-    float m_capture_grass_effective_radius = 0.0f;
+    grass_window m_capture_grass_window;
     std::array<grass_cell_bound, 256> m_capture_grass_cells = {};
     float m_capture_grass_cell_grid[4] = {};
 

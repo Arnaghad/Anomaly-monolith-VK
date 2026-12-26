@@ -11,7 +11,7 @@
 
 // constants
 STATIC const u32 buffer_size = 512 * 1024;
-STATIC LPCSTR output_folder = "d:/memory_monitor_stats/";
+STATIC LPCSTR output_folder = "memory_monitor_stats/";
 STATIC LPCSTR output_extension = ".bin";
 
 // for internal use only

@@ -1,71 +1,113 @@
 <?xml version="1.0" encoding="utf-8"?>
 <w>
-    <panel x="202" y="164" width="620" height="440" stretch="1">
+    <panel x="202" y="128" width="620" height="512" stretch="1">
         <texture>ui_inGame2_message_box</texture>
 
-        <title x="30" y="24" width="560" height="30">
+        <title x="30" y="22" width="560" height="30">
             <text r="245" g="220" b="160" font="graffiti22" align="c" vert_align="c">ui_xrr_lan_title</text>
         </title>
 
-        <status x="36" y="56" width="548" height="22">
+        <status x="36" y="54" width="548" height="22">
             <text r="220" g="220" b="220" font="letterica18" align="c" vert_align="c">ui_xrr_lan_status_idle</text>
         </status>
 
-        <transport_status x="36" y="78" width="548" height="20">
+        <transport_status x="36" y="76" width="548" height="20">
             <text r="170" g="215" b="170" font="letterica16" align="c" vert_align="c"/>
         </transport_status>
 
-        <error_text x="36" y="98" width="548" height="36">
+        <overlay_status x="36" y="96" width="548" height="20">
+            <text r="215" g="200" b="130" font="letterica16" align="c" vert_align="c"/>
+        </overlay_status>
+
+        <error_text x="36" y="116" width="548" height="34">
             <text r="255" g="120" b="110" font="letterica16" align="c" vert_align="c" complex_mode="1"/>
         </error_text>
 
-        <nick_label x="38" y="142" width="190" height="26">
+        <nick_label x="38" y="158" width="190" height="26">
             <text r="215" g="215" b="215" font="letterica16" align="l" vert_align="c">ui_xrr_lan_nick_label</text>
         </nick_label>
-        <edit_nick x="230" y="140" width="195" height="28" max_symb_count="32">
+        <edit_nick x="230" y="156" width="195" height="28" max_symb_count="32">
             <text x="6" font="letterica16" vert_align="c"/>
             <texture>ui_inGame2_edit_box_1</texture>
         </edit_nick>
-        <btn_nick x="435" y="138" width="148" height="32">
+        <btn_nick x="435" y="154" width="148" height="32">
             <texture>ui_button_ordinary</texture>
             <text font="letterica16" align="c">ui_xrr_lan_btn_nick</text>
         </btn_nick>
 
-        <port_label x="38" y="192" width="190" height="26">
+        <port_label x="38" y="206" width="190" height="26">
             <text r="215" g="215" b="215" font="letterica16" align="l" vert_align="c">ui_xrr_lan_port_label</text>
         </port_label>
-        <edit_port x="230" y="190" width="195" height="28" max_symb_count="6">
+        <edit_port x="230" y="204" width="195" height="28" max_symb_count="6">
             <text x="6" font="letterica16" vert_align="c"/>
             <texture>ui_inGame2_edit_box_1</texture>
         </edit_port>
-        <btn_host x="435" y="188" width="148" height="32">
+        <btn_host x="435" y="202" width="148" height="32">
             <texture>ui_button_ordinary</texture>
             <text font="letterica16" align="c">ui_xrr_lan_btn_host</text>
         </btn_host>
 
-        <addr_label x="38" y="242" width="190" height="26">
+        <addr_label x="38" y="254" width="190" height="26">
             <text r="215" g="215" b="215" font="letterica16" align="l" vert_align="c">ui_xrr_lan_addr_label</text>
         </addr_label>
-        <edit_addr x="230" y="240" width="195" height="28" max_symb_count="32">
+        <edit_addr x="230" y="252" width="195" height="28" max_symb_count="32">
             <text x="6" font="letterica16" vert_align="c"/>
             <texture>ui_inGame2_edit_box_1</texture>
         </edit_addr>
-        <btn_join x="435" y="238" width="148" height="32">
+        <btn_join x="435" y="250" width="148" height="32">
             <texture>ui_button_ordinary</texture>
             <text font="letterica16" align="c">ui_xrr_lan_btn_join</text>
         </btn_join>
 
-        <hint x="36" y="294" width="548" height="32">
+        <btn_steam_invite x="38" y="306" width="264" height="34">
+            <texture>ui_button_ordinary</texture>
+            <text font="letterica16" align="c">ui_xrr_lan_btn_steam_invite</text>
+        </btn_steam_invite>
+        <btn_steam_overlay x="318" y="306" width="265" height="34">
+            <texture>ui_button_ordinary</texture>
+            <text font="letterica16" align="c">ui_xrr_lan_btn_steam_overlay</text>
+        </btn_steam_overlay>
+
+        <hint x="36" y="354" width="548" height="44">
             <text r="180" g="180" b="170" font="letterica16" align="c" vert_align="c" complex_mode="1">ui_xrr_lan_hint</text>
         </hint>
 
-        <btn_leave x="116" y="362" width="180" height="34">
+        <btn_leave x="116" y="436" width="180" height="34">
             <texture>ui_button_ordinary</texture>
             <text font="letterica18" align="c">ui_xrr_lan_btn_leave</text>
         </btn_leave>
-        <btn_back x="324" y="362" width="180" height="34">
+        <btn_back x="324" y="436" width="180" height="34">
             <texture>ui_button_ordinary</texture>
             <text font="letterica18" align="c">ui_xrr_lan_btn_back</text>
         </btn_back>
     </panel>
+
+    <steam_invite_panel x="252" y="154" width="520" height="460" stretch="1">
+        <texture>ui_inGame2_message_box</texture>
+
+        <title x="26" y="20" width="468" height="28">
+            <text r="245" g="220" b="160" font="graffiti22" align="c" vert_align="c">ui_xrr_steam_invite_title</text>
+        </title>
+
+        <status x="26" y="54" width="468" height="32">
+            <text r="215" g="215" b="215" font="letterica16" align="c" vert_align="c" complex_mode="1"/>
+        </status>
+
+        <friend_list x="32" y="96" width="456" height="270" item_height="22" always_show_scroll="1" can_select="1">
+            <font font="letterica16" r="225" g="225" b="225"/>
+        </friend_list>
+
+        <btn_invite x="32" y="392" width="144" height="34">
+            <texture>ui_button_ordinary</texture>
+            <text font="letterica16" align="c">ui_xrr_steam_invite_btn_send</text>
+        </btn_invite>
+        <btn_refresh x="188" y="392" width="144" height="34">
+            <texture>ui_button_ordinary</texture>
+            <text font="letterica16" align="c">ui_xrr_steam_invite_btn_refresh</text>
+        </btn_refresh>
+        <btn_close x="344" y="392" width="144" height="34">
+            <texture>ui_button_ordinary</texture>
+            <text font="letterica16" align="c">ui_xrr_lan_btn_back</text>
+        </btn_close>
+    </steam_invite_panel>
 </w>

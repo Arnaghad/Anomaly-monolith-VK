@@ -4,7 +4,7 @@ set -euo pipefail
 PLATFORM=""
 EDITION="unified"
 TARGET=""
-SOURCE_ANOMALY="/home/hturuta/Stalker/Anomaly"
+SOURCE_ANOMALY=""
 REPO="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 LEGACY_SOURCE="monolith"
 LEGACY_SOURCE_SET=0
@@ -24,7 +24,7 @@ Options:
   --platform <linux|windows>          Target platform (required)
   --edition <unified|lan|solo>        Build edition to stage (default: unified single exe)
   --target <path>                     Target Anomaly directory path (required)
-  --source-anomaly <path>             Original Anomaly directory (default: /home/hturuta/Stalker/Anomaly)
+  --source-anomaly <path>             Original Anomaly directory (default: ../Anomaly relative to the repo)
   --repo <path>                       anomaly-monolith-vk repo path (default: script's repository)
   --legacy-source <monolith|vanilla>  Source for DX8-DX10 EXEs (default: monolith for solo, vanilla for lan)
   --linux-bin-dir <path>              Linux bin dir override
@@ -104,6 +104,8 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
+
+SOURCE_ANOMALY="${SOURCE_ANOMALY:-$REPO/../Anomaly}"
 
 if [[ "$PLATFORM" != "linux" && "$PLATFORM" != "windows" ]]; then
     echo "Error: --platform must be 'linux' or 'windows'." >&2
@@ -287,6 +289,27 @@ else
     fi
 fi
 
+# Check the inputs before modifying an existing installation. Prebuilt
+# static dependencies can retain paths from a different builder.
+if [[ "$PLATFORM" == "linux" ]]; then
+    portable_files=("$LINUX_BIN_DIR/xrEngine" "$LINUX_BIN_DIR/AnomalyVK")
+else
+    portable_files=("$WIN_BIN_DIR/xrEngine.exe" "$WIN_BIN_DIR/AnomalyLauncher.exe")
+    if [[ -n "$WIN_R5_EXE" ]]; then portable_files+=("$WIN_R5_EXE"); fi
+    if [[ "$LEGACY_SOURCE" == "monolith" ]]; then
+        if [[ -f "$LEGACY_BASELINE_BIN_DIR/xrEngine.exe" ]]; then
+            portable_files+=("$LEGACY_BASELINE_BIN_DIR/xrEngine.exe")
+        fi
+        for r in 1 2 3; do
+            portable_files+=("$WIN_BIN_DIR/xrEngine_R$r.exe" "$LEGACY_BASELINE_BIN_DIR/xrEngine_R$r.exe")
+        done
+    fi
+fi
+if [[ "$SYNC_ONLY" -eq 0 && -f "$SOURCE_ANOMALY/fsgame.ltx" ]]; then
+    portable_files+=("$SOURCE_ANOMALY/fsgame.ltx")
+fi
+python3 "$REPO/tools/check_portable_paths.py" "${portable_files[@]}"
+
 mkdir -p "$TARGET" "$TARGET/bin"
 
 if [[ "$SYNC_ONLY" -eq 0 ]]; then
@@ -400,8 +423,8 @@ if [[ "$PLATFORM" == "linux" ]]; then
         echo "platform=linux"
         echo "edition=$EDITION"
         echo "revision=$GIT_REV"
-        echo "dxcompiler_src=$LINUX_DXC_SRC"
-        echo "xrEngine sha256=$(sha256sum "$TARGET/bin/xrEngine" | awk '{print $1}') src=$LINUX_BIN_DIR/xrEngine"
+        echo "dxcompiler_src=libdxcompiler.so"
+        echo "xrEngine sha256=$(sha256sum < "$TARGET/bin/xrEngine" | awk '{print $1}') src=xrEngine"
     } > "$TARGET/bin/staging_manifest.txt"
 else
     rm -f "$TARGET/run_anomaly_vk.bat"
@@ -440,7 +463,7 @@ else
         echo "edition=$EDITION"
         echo "revision=$GIT_REV"
         echo "legacy_source=$LEGACY_SOURCE"
-        echo "dxcompiler_src=$WIN_DXC_SRC"
+        echo "dxcompiler_src=dxcompiler.dll"
     } > "$MANIFEST"
 
     verify_and_record_exe() {
@@ -457,7 +480,8 @@ else
             echo "Error: post-copy SHA-256 mismatch for $dst_name ($dst_hash != $src_hash)" >&2
             exit 1
         fi
-        echo "$dst_name target=$cmake_target profile=$cpu_profile sha256=$dst_hash src=$src_path" >> "$MANIFEST"
+        local src_name="${src_path//\\//}"
+        echo "$dst_name target=$cmake_target profile=$cpu_profile sha256=$dst_hash src=${src_name##*/}" >> "$MANIFEST"
     }
 
     verify_and_record_exe "AnomalyVK.exe" "$R5_SRC" "xrEngine" "x86-64-v3"

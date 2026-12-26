@@ -11,10 +11,17 @@ protected:
 	TELE_OBJECTS objects;
 	xr_vector<CObject*> m_nearest;
 	bool active;
+#ifdef XRAY_ENABLE_XRRAZOM
+	u16 m_xrr_caster_id = 0xffff;
+#endif
 
 public:
 	CTelekinesis();
 	virtual ~CTelekinesis();
+
+#ifdef XRAY_ENABLE_XRRAZOM
+	void set_xrr_caster(u16 id) { m_xrr_caster_id = id; }
+#endif
 
 	// allocates relevant TelekineticObject
 

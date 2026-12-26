@@ -53,7 +53,7 @@
         "rhs": "Linux"
       },
       "binaryDir": "${sourceDir}/build/windows-x64-cross-release",
-      "toolchainFile": "/usr/share/mingw/toolchain-mingw64.cmake",
+      "toolchainFile": "${sourceDir}/cmake/FindMinGW64Toolchain.cmake",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
@@ -63,7 +63,7 @@
         "XRAY_ENABLE_TESTS": "ON",
         "XRAY_ENABLE_XRRAZOM": "ON",
         "XRAY_BUILD_LEGACY_R1_R3": "OFF",
-        "XRAY_ANOMALY_DIR": "C:/Anomaly"
+        "XRAY_ANOMALY_DIR": "${sourceDir}/../Anomaly"
       }
     },
     {
@@ -158,7 +158,7 @@
         "XRAY_ENABLE_XRRAZOM": "ON",
         "XRAY_BUILD_LEGACY_R1_R3": "OFF",
         "XRAY_BUILD_LINUX_FULL_ENGINE": "ON",
-        "XRAY_ANOMALY_DIR": "/home/hturuta/Stalker/Anomaly"
+        "XRAY_ANOMALY_DIR": "${sourceDir}/../Anomaly"
       }
     },
     {

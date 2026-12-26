@@ -3,6 +3,8 @@
 #include "WeaponCustomPistol.h"
 #include "script_export_space.h"
 
+extern int g_shotgun_finish_shell_on_cancel;
+
 class CWeaponShotgun : public CWeaponCustomPistol
 {
 	typedef CWeaponCustomPistol inherited;
@@ -41,6 +43,8 @@ protected:
 	ESoundTypes m_eSoundOpen;
 	ESoundTypes m_eSoundAddCartridge;
 	ESoundTypes m_eSoundClose;
+
+	bool m_reloadCancelRequested = false;
 
 DECLARE_SCRIPT_REGISTER_FUNCTION
 };

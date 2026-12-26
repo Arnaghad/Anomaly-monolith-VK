@@ -6,6 +6,7 @@
 #include "StdAfx.h"
 #include "Weapon.h"
 #ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_creatures.h"
 #include "xrRazom/bridge/xrr_bridge_player.h"
 #include "xrRazom/player/xrr_player_wire.h"
 #endif
@@ -1976,6 +1977,9 @@ void CWeapon::HUD_VisualBulletUpdate(bool force, int force_idx)
 
 bool CWeapon::IsGrenadeLauncherAttached() const
 {
+	if (!m_bUseEngineAttachments)
+		return false;
+
 	return (ALife::eAddonAttachable == m_eGrenadeLauncherStatus &&
 			0 != (m_flagsAddOnState & CSE_ALifeItemWeapon::eWeaponAddonGrenadeLauncher)) ||
 		ALife::eAddonPermanent == m_eGrenadeLauncherStatus;
@@ -1983,6 +1987,9 @@ bool CWeapon::IsGrenadeLauncherAttached() const
 
 bool CWeapon::IsScopeAttached() const
 {
+	if (!m_bUseEngineAttachments)
+		return false;
+
 	return (ALife::eAddonAttachable == m_eScopeStatus &&
 		0 != (m_flagsAddOnState & CSE_ALifeItemWeapon::eWeaponAddonScope)) ||
 		ALife::eAddonPermanent == m_eScopeStatus;
@@ -1990,6 +1997,9 @@ bool CWeapon::IsScopeAttached() const
 
 bool CWeapon::IsSilencerAttached() const
 {
+	if (!m_bUseEngineAttachments)
+		return false;
+
 	return (ALife::eAddonAttachable == m_eSilencerStatus &&
 		0 != (m_flagsAddOnState & CSE_ALifeItemWeapon::eWeaponAddonSilencer)) ||
 		ALife::eAddonPermanent == m_eSilencerStatus;
@@ -1997,16 +2007,25 @@ bool CWeapon::IsSilencerAttached() const
 
 bool CWeapon::GrenadeLauncherAttachable()
 {
+	if (!m_bUseEngineAttachments)
+		return false;
+
 	return (ALife::eAddonAttachable == m_eGrenadeLauncherStatus);
 }
 
 bool CWeapon::ScopeAttachable()
 {
+	if (!m_bUseEngineAttachments)
+		return false;
+
 	return (ALife::eAddonAttachable == m_eScopeStatus);
 }
 
 bool CWeapon::SilencerAttachable()
 {
+	if (!m_bUseEngineAttachments)
+		return false;
+
 	return (ALife::eAddonAttachable == m_eSilencerStatus);
 }
 
@@ -2276,6 +2295,15 @@ void CWeapon::OnZoomIn()
 	}
 
 	g_player_hud->updateMovementLayerState();
+}
+
+void CWeapon::SetScopeAliveDetector(LPCSTR s)
+{
+	m_zoom_params.m_sUseBinocularVision = s;
+	xr_delete(m_zoom_params.m_pVision);
+
+	if (m_zoom_params.m_sUseBinocularVision.size())
+		m_zoom_params.m_pVision = xr_new<CUIBinocularsVision>(m_zoom_params.m_sUseBinocularVision);
 }
 
 void CWeapon::OnZoomOut()
@@ -3374,15 +3402,22 @@ void CWeapon::OnStateSwitch(u32 S, u32 oldState)
 #ifdef XRAY_ENABLE_XRRAZOM
 	static_assert(static_cast<u8>(xrr::WeaponEdgeState::idle) == eIdle);
 	static_assert(static_cast<u8>(xrr::WeaponEdgeState::reload) == eReload);
-	if ((S == eReload || oldState == eReload) && H_Parent() && H_Parent() == g_actor)
+	if ((S == eReload || oldState == eReload) && H_Parent())
 	{
-		xrr::on_local_weapon_reload(*this, {
-			.state = S == eReload ? xrr::WeaponEdgeState::reload : xrr::WeaponEdgeState::idle,
-			.reload_substate = m_sub_state,
-			.ammo_type = m_ammoType,
-			.ammo_elapsed = static_cast<u8>(iAmmoElapsed),
-			.next_ammo_type = m_set_next_ammoType_on_reload,
-		});
+		if (H_Parent() == g_actor)
+		{
+			xrr::on_local_weapon_reload(*this, {
+				.state = S == eReload ? xrr::WeaponEdgeState::reload : xrr::WeaponEdgeState::idle,
+				.reload_substate = m_sub_state,
+				.ammo_type = m_ammoType,
+				.ammo_elapsed = static_cast<u8>(iAmmoElapsed),
+				.next_ammo_type = m_set_next_ammoType_on_reload,
+			});
+		}
+		else
+		{
+			xrr::on_host_npc_state_edge(H_Parent()->ID(), S == eReload ? 1u : 0u, static_cast<std::uint8_t>(m_sub_state));
+		}
 	}
 #endif
 

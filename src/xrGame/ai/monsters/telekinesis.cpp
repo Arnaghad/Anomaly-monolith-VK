@@ -2,6 +2,27 @@
 #include "telekinesis.h"
 #include "../../entity_alive.h"
 #include "../../../xrPhysics/PhysicsShell.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "../../xrRazom/bridge/xrr_bridge_creatures.h"
+#endif
+
+namespace
+{
+#ifdef XRAY_ENABLE_XRRAZOM
+void xrr_emit_tele_release(u16 caster_id, CTelekineticObject* tele_obj)
+{
+	if (caster_id == 0xffff || !tele_obj)
+		return;
+	CPhysicsShellHolder* holder = tele_obj->get_object();
+	if (!holder)
+		return;
+	Fvector vel{};
+	if (holder->PPhysicsShell() && holder->PPhysicsShell()->isActive())
+		holder->PPhysicsShell()->get_LinearVel(vel);
+	xrr::on_host_tele_release(caster_id, holder->ID(), holder->Position(), vel);
+}
+#endif
+}
 
 CTelekinesis::CTelekinesis()
 {
@@ -28,6 +49,21 @@ CTelekineticObject* CTelekinesis::activate(CPhysicsShellHolder* obj, float stren
 		xr_delete(tele_object);
 		return nullptr;
 	}
+
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (m_xrr_caster_id != 0xffff && obj)
+	{
+		Fvector vel{};
+		if (obj->PPhysicsShell() && obj->PPhysicsShell()->isActive())
+			obj->PPhysicsShell()->get_LinearVel(vel);
+		if (!xrr::on_host_tele_grab(m_xrr_caster_id, obj->ID(), obj->Position(), vel))
+		{
+			tele_object->release();
+			xr_delete(tele_object);
+			return nullptr;
+		}
+	}
+#endif
 
 	// добавить объект
 	objects.push_back(tele_object);
@@ -63,6 +99,9 @@ void CTelekinesis::deactivate()
 	for (CTelekineticObject* obj : objects)
 	{
 		obj->release();
+#ifdef XRAY_ENABLE_XRRAZOM
+		xrr_emit_tele_release(m_xrr_caster_id, obj);
+#endif
 		xr_delete(obj);
 	}
 
@@ -79,6 +118,9 @@ void CTelekinesis::clear_deactivate()
 	for (u32 i = 0; i < objects.size(); i++)
 	{
 		objects[i]->switch_state(TS_None);
+#ifdef XRAY_ENABLE_XRRAZOM
+		xrr_emit_tele_release(m_xrr_caster_id, objects[i]);
+#endif
 		xr_delete(objects[i]);
 	}
 	clear();
@@ -122,6 +164,9 @@ void CTelekinesis::remove_object(CPhysicsShellHolder* obj)
 
 void CTelekinesis::remove_object(TELE_OBJECTS_IT it)
 {
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr_emit_tele_release(m_xrr_caster_id, *it);
+#endif
 	// release memory
 	xr_delete(*it);
 

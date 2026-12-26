@@ -142,9 +142,154 @@ bool read_inventory_body(WireReader& reader, PeerInventorySnapshot& snap)
     return true;
 }
 
+bool valid_personal(const PeerPersonalState& state)
+{
+    const auto unit = [](float v) { return v >= 0.f && v <= 1.f; };
+    if (!unit(state.satiety) || !unit(state.radiation) || !unit(state.psy_health) ||
+        !unit(state.power) || !unit(state.max_power) || state.max_power < 0.1f ||
+        !valid_text_len(state.script_state, PeerPersonalState::max_script_size, true) ||
+        state.wounds.size() > 65 || state.boosters.size() > state.booster_count)
+        return false;
+    for (const auto& slot : state.quick_slots)
+        if (!valid_text_len(slot, 31, true) || slot.find_first_of("\r\n") != std::string::npos)
+            return false;
+    std::array<bool, 65> bones{};
+    for (const auto& wound : state.wounds)
+    {
+        const auto bone = wound.bone == 0xffff ? 64 : wound.bone;
+        if ((wound.bone >= 64 && wound.bone != 0xffff) || std::exchange(bones[bone], true))
+            return false;
+        for (const float v : wound.damage)
+            if (!(v >= 0.f && v <= 10.f))
+                return false;
+    }
+    std::array<bool, PeerPersonalState::booster_count> types{};
+    for (const auto& b : state.boosters)
+        if (b.type >= types.size() || std::exchange(types[b.type], true) ||
+            !(b.time > 0.f && b.time <= 604800.f && b.value > 0.f && b.value <= 10000.f))
+            return false;
+    return true;
+}
+
+void write_personal(WireWriter& out, const std::optional<PeerPersonalState>& personal)
+{
+    out.u8(personal.has_value());
+    if (!personal)
+        return;
+    const auto& s = *personal;
+    for (const auto& slot : s.quick_slots)
+        out.string(slot);
+    out.f32(s.satiety);
+    out.f32(s.radiation);
+    out.f32(s.psy_health);
+    out.f32(s.power);
+    out.f32(s.max_power);
+    out.u8(static_cast<std::uint8_t>(s.wounds.size()));
+    for (const auto& wound : s.wounds)
+    {
+        out.u16(wound.bone);
+        for (float v : wound.damage)
+            out.f32(v);
+    }
+    out.u8(static_cast<std::uint8_t>(s.boosters.size()));
+    for (const auto& b : s.boosters)
+    {
+        out.u8(b.type);
+        out.f32(b.time);
+        out.f32(b.value);
+    }
+    out.string(s.script_state);
+}
+
+bool read_personal(WireReader& in, std::optional<PeerPersonalState>& personal)
+{
+    const auto present = in.u8();
+    if (!in.good() || present > 1)
+        return false;
+    if (!present)
+        return true;
+    auto& s = personal.emplace();
+    for (auto& slot : s.quick_slots)
+        slot = in.string();
+    s.satiety = in.f32();
+    s.radiation = in.f32();
+    s.psy_health = in.f32();
+    s.power = in.f32();
+    s.max_power = in.f32();
+    const auto wound_count = in.u8();
+    if (!in.good() || wound_count > 65)
+        return false;
+    s.wounds.resize(wound_count);
+    for (auto& wound : s.wounds)
+    {
+        wound.bone = in.u16();
+        for (auto& v : wound.damage)
+            v = in.f32();
+    }
+    const auto booster_count = in.u8();
+    if (!in.good() || booster_count > s.booster_count)
+        return false;
+    s.boosters.resize(booster_count);
+    for (auto& b : s.boosters)
+    {
+        b.type = in.u8();
+        b.time = in.f32();
+        b.value = in.f32();
+    }
+    s.script_state = in.string();
+    return in.good() && valid_personal(s);
+}
+
+bool valid_claimed_rewards(const std::vector<std::string>& keys)
+{
+    if (keys.size() > max_peer_claimed_rewards)
+        return false;
+    std::unordered_set<std::string_view> seen;
+    seen.reserve(keys.size());
+    for (const auto& key : keys)
+    {
+        if (!valid_text_len(key, max_peer_reward_key_len, false) || !seen.insert(key).second)
+            return false;
+    }
+    return true;
+}
+
+void write_claimed_rewards(WireWriter& out, const std::vector<std::string>& keys, bool always_write_count)
+{
+    if (!always_write_count && keys.empty())
+        return;
+    out.u16(static_cast<std::uint16_t>(keys.size()));
+    for (const auto& key : keys)
+        out.string(key);
+}
+
+bool read_claimed_rewards(WireReader& in, std::vector<std::string>& keys, bool allow_empty_count)
+{
+    const auto count = in.u16();
+    if (!in.good() || count > max_peer_claimed_rewards || (!allow_empty_count && count == 0))
+        return false;
+    keys.clear();
+    keys.reserve(count);
+    std::unordered_set<std::string> seen;
+    seen.reserve(count);
+    for (std::uint16_t i = 0; i < count; ++i)
+    {
+        const auto key = in.string();
+        if (!in.good() || !valid_text_len(key, max_peer_reward_key_len, false))
+            return false;
+        std::string key_str(key);
+        if (!seen.insert(key_str).second)
+            return false;
+        keys.push_back(std::move(key_str));
+    }
+    return true;
+}
+
 bool valid_record(const PeerRecord& rec)
 {
-    if (!valid_peer_nickname(rec.nickname) ||
+    if ((rec.progress.personal && !valid_personal(*rec.progress.personal)) ||
+        !valid_claimed_rewards(rec.progress.claimed_rewards) ||
+        !valid_peer_nickname(rec.nickname) ||
         !valid_text_len(rec.faction, max_faction_len, true) ||
         !valid_text_len(rec.visual, max_visual_len, true) ||
         !valid_text_len(rec.level_name, max_level_len, true) ||
@@ -399,11 +544,18 @@ std::vector<std::uint16_t> PeerDb::all_reserved_item_ids(std::string_view exclud
 
 WireBytes encode_peer_progress(const PeerProgress& progress)
 {
+    if ((progress.personal && !valid_personal(*progress.personal)) ||
+        !valid_claimed_rewards(progress.claimed_rewards))
+        return {};
     WireWriter writer;
     writer.u8(static_cast<std::uint8_t>(MessageType::PEER_PROGRESS));
     writer.s32(progress.money);
     writer.s32(progress.rank);
     writer.s32(progress.reputation);
+    write_personal(writer, progress.personal);
+    write_claimed_rewards(writer, progress.claimed_rewards, false);
+    if (!writer.good())
+        return {};
     return std::move(writer).take();
 }
 
@@ -416,6 +568,10 @@ std::expected<PeerProgress, const char*> decode_peer_progress(std::span<const st
     progress.money = reader.s32();
     progress.rank = reader.s32();
     progress.reputation = reader.s32();
+    if (!read_personal(reader, progress.personal))
+        return std::unexpected("Invalid PEER_PROGRESS packet");
+    if (reader.remaining() > 0 && !read_claimed_rewards(reader, progress.claimed_rewards, false))
+        return std::unexpected("Invalid PEER_PROGRESS claimed rewards");
     if (!reader.finished())
         return std::unexpected("Invalid PEER_PROGRESS packet");
     return progress;
@@ -549,6 +705,8 @@ std::expected<WireBytes, const char*> encode_peer_db(const PeerDb& db)
         payload.s32(rec.progress.money);
         payload.s32(rec.progress.rank);
         payload.s32(rec.progress.reputation);
+        write_personal(payload, rec.progress.personal);
+        write_claimed_rewards(payload, rec.progress.claimed_rewards, true);
         payload.u8(rec.active_slot);
         payload.u16(static_cast<std::uint16_t>(rec.items.size()));
         for (const auto& item : rec.items)
@@ -585,7 +743,7 @@ std::expected<PeerDb, const char*> decode_peer_db(
     const std::uint32_t expected_crc = header.u32();
     if (!header.finished() || magic != peer_db_magic)
         return std::unexpected("PeerDb magic mismatch");
-    if (version != peer_db_version)
+    if (version != 20 && version != 21 && version != peer_db_version)
         return std::unexpected("PeerDb version mismatch");
 
     const auto payload = bytes.subspan(peer_db_header_size);
@@ -624,6 +782,10 @@ std::expected<PeerDb, const char*> decode_peer_db(
         rec.progress.money = reader.s32();
         rec.progress.rank = reader.s32();
         rec.progress.reputation = reader.s32();
+        if (version >= 21 && !read_personal(reader, rec.progress.personal))
+            return std::unexpected("Invalid PeerDb personal state");
+        if (version >= 22 && !read_claimed_rewards(reader, rec.progress.claimed_rewards, true))
+            return std::unexpected("Invalid PeerDb claimed rewards");
         rec.active_slot = reader.u8();
         const std::uint16_t item_count = reader.u16();
         if (!reader.good() || item_count > max_peer_saved_items)

@@ -33,6 +33,9 @@
 
 #include "../../../Inventory.h"
 #include "../../../monster_community.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "../../../xrRazom/bridge/xrr_bridge_creatures.h"
+#endif
 #include "../../../character_community.h"
 #include "../../../InventoryOwner.h"
 #include "../../../../xrServerEntities/character_info.h"
@@ -422,6 +425,18 @@ void CController::reinit()
 void CController::control_hit()
 {
 	Hit_Psy(const_cast<CEntityAlive*>(EnemyMan.get_enemy()), 30.f);
+
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (const auto* enemy = EnemyMan.get_enemy())
+	{
+		if (xrr::on_host_controller_psy_hit(
+			    ID(), enemy->ID(), 1.f, static_cast<u32>(m_control_effector.time * 1000.f)))
+		{
+			play_control_sound_hit();
+			return;
+		}
+	}
+#endif
 
 	// start postprocess
 	CActor* pA = const_cast<CActor *>(smart_cast<const CActor *>(EnemyMan.get_enemy()));

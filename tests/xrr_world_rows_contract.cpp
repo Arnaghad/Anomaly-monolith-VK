@@ -3,6 +3,8 @@
 #include "sync/xrr_creation_rows.h"
 #include "sync/xrr_env_wire.h"
 #include "sync/xrr_item_wire.h"
+#include "sync/xrr_npc_lock.h"
+#include "sync/xrr_trade_ledger.h"
 #include "sync/xrr_world_sync_wire.h"
 #include "mirror/xrr_creature_wire.h"
 #include "xrCore/xrCore.h"
@@ -459,10 +461,170 @@ bool item_sync_wire_contract()
 
     const ItemState st{333, 0.55f};
     const auto st_wire = encode_item_state(st);
-    if (!st_wire || decode_item_state(*st_wire) != st)
+    if (!st_wire || st_wire->size() != 7 || decode_item_state(*st_wire) != st)
         return false;
     if (encode_item_state({333, -0.1f}) || encode_item_state({333, 1.1f}) ||
         encode_item_state({333, std::numeric_limits<float>::quiet_NaN()}))
+        return false;
+
+    const ItemState full_st{
+        .item_id = 333,
+        .condition = 0.72f,
+        .field_mask = item_state_ammo | item_state_addons | item_state_uses |
+            item_state_upgrades | item_state_se_data,
+        .ammo_elapsed = 27,
+        .ammo_type = 2,
+        .addons_state = 0x05,
+        .remaining_uses = 3,
+        .upgrades = {"up_firsta_ak74", "up_secona_ak74"},
+        .se_data = {0xaa, 0xbb, 0xcc},
+    };
+    const auto full_wire = encode_item_state(full_st);
+    if (!full_wire || decode_item_state(*full_wire) != full_st)
+        return false;
+    for (std::size_t len = 8; len < full_wire->size(); ++len)
+        if (decode_item_state(std::span{*full_wire}.first(len)))
+            return false;
+    auto zero_mask = *st_wire;
+    zero_mask.push_back(0x00);
+    if (decode_item_state(zero_mask))
+        return false;
+    auto bad_mask = *st_wire;
+    bad_mask.push_back(0x80);
+    if (decode_item_state(bad_mask))
+        return false;
+
+    // Trade price bounds (anti-spoof)
+    if (validate_trade_price(true, 1000, 1.f, 0) ||
+        validate_trade_price(true, 1000, 1.f, 50) ||
+        !validate_trade_price(true, 1000, 1.f, 100) ||
+        !validate_trade_price(true, 1000, 0.f, 10) ||
+        !validate_trade_price(false, 1000, 1.f, 2500) ||
+        validate_trade_price(false, 1000, 1.f, 2501) ||
+        !validate_trade_price(true, 0, 1.f, 0))
+        return false;
+
+    // Trade ItemIntent variants (buy / sell / gift)
+    const ItemIntent buy_intent{ItemIntentOp::buy, 333, 555, {}, 42u, 1500u};
+    const ItemIntent sell_intent{ItemIntentOp::sell, 333, 555, item_row, 43u, 800u};
+    const ItemIntent gift_intent{ItemIntentOp::gift, 333, 555, item_row, 44u, 0u};
+    for (const auto& intent : {buy_intent, sell_intent, gift_intent})
+    {
+        const auto wire = encode_item_intent(intent);
+        if (!wire || decode_item_intent(*wire) != intent)
+            return false;
+        const std::size_t min_valid = intent.op == ItemIntentOp::buy ? wire->size() : 15;
+        for (std::size_t len = 0; len < min_valid; ++len)
+            if (decode_item_intent(std::span{*wire}.first(len)))
+                return false;
+    }
+    if (encode_item_intent({ItemIntentOp::buy, 333, no_entity_id, {}, 1u, 100u}) ||
+        encode_item_intent({ItemIntentOp::buy, 333, 555, {}, 0u, 100u}) ||
+        encode_item_intent({ItemIntentOp::buy, 333, 555, item_row, 1u, 100u}) ||
+        encode_item_intent({ItemIntentOp::sell, 333, 555, {}, 1u, 100u}) ||
+        encode_item_intent({ItemIntentOp::gift, 333, 555, item_row, 1u, 10u}) ||
+        encode_item_intent({ItemIntentOp::take, 333, 555, {}, 1u, 0u}))
+        return false;
+
+    // CONTAINER_OPEN & CONTAINER_READY
+    for (const auto kind : {ContainerKind::box, ContainerKind::corpse, ContainerKind::npc})
+    {
+        const ContainerOpen open{kind, 555};
+        const auto wire = encode_container_open(open);
+        if (!wire || decode_container_open(*wire) != open)
+            return false;
+        for (std::size_t len = 0; len < wire->size(); ++len)
+            if (decode_container_open(std::span{*wire}.first(len)))
+                return false;
+        auto trailing = *wire;
+        trailing.push_back(0);
+        if (decode_container_open(trailing))
+            return false;
+    }
+    if (encode_container_open({ContainerKind::box, 0}) ||
+        encode_container_open({ContainerKind::npc, no_entity_id}) ||
+        encode_container_open({static_cast<ContainerKind>(9), 555}))
+        return false;
+
+    const ContainerReady box_ready{ContainerKind::box, container_ready_nonempty | container_ready_treasure, 555, 0, {}};
+    const ContainerReady corpse_ready{ContainerKind::corpse, container_ready_nonempty, 556, 2500, {}};
+    const ContainerReady npc_ready{ContainerKind::npc, container_ready_nonempty, 557, 9000, "[trader]"};
+    for (const auto& ready : {box_ready, corpse_ready, npc_ready})
+    {
+        const auto wire = encode_container_ready(ready);
+        if (!wire || decode_container_ready(*wire) != ready)
+            return false;
+        for (std::size_t len = 0; len < wire->size(); ++len)
+            if (decode_container_ready(std::span{*wire}.first(len)))
+                return false;
+    }
+    if (encode_container_ready({ContainerKind::box, 0, 555, 10, {}}) ||
+        encode_container_ready({ContainerKind::box, 0, 555, 0, "cfg"}) ||
+        encode_container_ready({ContainerKind::corpse, 0, 555, 0, "cfg"}) ||
+        encode_container_ready({ContainerKind::npc, 0x80, 555, 0, {}}))
+        return false;
+
+    // MONEY_TRANSFER
+    const std::array transfers{
+        MoneyTransfer{1u, 22u, 500u, MoneyTransferKind::transfer_request, false},
+        MoneyTransfer{2u, 22u, 300u, MoneyTransferKind::trade_debit, false},
+        MoneyTransfer{3u, 33u, 450u, MoneyTransferKind::trade_credit, false},
+        MoneyTransfer{1u, 22u, 500u, MoneyTransferKind::transfer_result, true},
+        MoneyTransfer{4u, 22u, 0u, MoneyTransferKind::transfer_result, false},
+    };
+    for (const auto& xfer : transfers)
+    {
+        const auto wire = encode_money_transfer(xfer);
+        if (!wire || decode_money_transfer(*wire) != xfer)
+            return false;
+        for (std::size_t len = 0; len < wire->size(); ++len)
+            if (decode_money_transfer(std::span{*wire}.first(len)))
+                return false;
+    }
+    if (encode_money_transfer({0u, 22u, 100u, MoneyTransferKind::transfer_request, false}) ||
+        encode_money_transfer({1u, 22u, 0u, MoneyTransferKind::transfer_request, false}) ||
+        encode_money_transfer({1u, 22u, 100u, MoneyTransferKind::transfer_request, true}) ||
+        encode_money_transfer({1u, 22u, max_money_transfer_amount + 1u, MoneyTransferKind::transfer_request, false}) ||
+        encode_money_transfer({1u, 22u, 100u, static_cast<MoneyTransferKind>(9), false}))
+        return false;
+
+    // Balance checks & idempotent ledgers
+    if (!check_trade_balance(true, 1000, 0, false, 1000) ||
+        check_trade_balance(true, 999, 5000, true, 1000) ||
+        !check_trade_balance(false, 0, 500, false, 500) ||
+        check_trade_balance(false, 5000, 499, false, 500) ||
+        !check_trade_balance(false, 0, 0, true, 50000) ||
+        check_trade_balance(true, 0x7fffffffu, 0, false, max_money_transfer_amount + 1u))
+        return false;
+    if (clamp_money_add(0x7ffffff0u, 100u) != 0x7fffffffu ||
+        clamp_money_sub(100u, 500u) != 0u)
+        return false;
+
+    TradeRequestLedger ledger;
+    ledger.record(2u, 7u, {true, 1500u, ItemRemoveCause::taken});
+    if (ledger.find(2u, 7u) != TradeOutcome{true, 1500u, ItemRemoveCause::taken} ||
+        ledger.find(3u, 7u).has_value())
+        return false;
+    ledger.clear_peer(2u);
+    if (ledger.find(2u, 7u).has_value())
+        return false;
+
+    RequestLedger<MoneyOutcome, 2> bounded;
+    bounded.record(1u, 1u, {true, 10u});
+    bounded.record(1u, 2u, {false, 20u});
+    bounded.record(1u, 3u, {true, 30u});
+    if (bounded.size() != 2 || bounded.find(1u, 1u).has_value() ||
+        bounded.find(1u, 2u) != MoneyOutcome{false, 20u} ||
+        bounded.find(1u, 3u) != MoneyOutcome{true, 30u})
+        return false;
+
+    NpcLockBook book;
+    const NpcLock talk_lock{555, NpcPurpose::talk, 1};
+    if (!book.acquire(2u, talk_lock) ||
+        !book.holds(2u, 555, NpcPurpose::talk) ||
+        book.holds(2u, 555, NpcPurpose::trade) ||
+        !book.holds_npc(2u, 555) ||
+        book.holds_npc(3u, 555))
         return false;
 
     return true;
@@ -630,6 +792,68 @@ bool world_sync_wire_contract()
     }
     if (encode_forced_task({"", ForcedTaskStatus::completed}) ||
         encode_forced_task({"t", static_cast<ForcedTaskStatus>(4)}))
+        return false;
+
+    const QuestListRequest ql_req{500};
+    const auto ql_req_wire = encode_quest_list_request(ql_req);
+    if (!ql_req_wire || decode_quest_list_request(*ql_req_wire) != ql_req)
+        return false;
+    if (encode_quest_list_request({0}) || decode_quest_list_request(std::span{*ql_req_wire}.first(2)))
+        return false;
+
+    const QuestListResponse ql_rsp{500, {"esc_m_task_1", "esc_m_task_2"}, {"esc_main_1"}};
+    const auto ql_rsp_wire = encode_quest_list_response(ql_rsp);
+    if (!ql_rsp_wire || decode_quest_list_response(*ql_rsp_wire) != ql_rsp)
+        return false;
+    for (std::size_t n = 0; n < ql_rsp_wire->size(); ++n)
+        if (decode_quest_list_response(std::span{*ql_rsp_wire}.first(n)))
+            return false;
+
+    const QuestAccept q_acc{500, "esc_m_task_1", 11u};
+    const auto q_acc_wire = encode_quest_accept(q_acc);
+    if (!q_acc_wire || decode_quest_accept(*q_acc_wire) != q_acc)
+        return false;
+    if (encode_quest_accept({500, "", 11u}) || encode_quest_accept({500, "esc_m_task_1", 0u}))
+        return false;
+
+    const QuestSkip q_skip{500, "esc_m_task_2", 12u};
+    const auto q_skip_wire = encode_quest_skip(q_skip);
+    if (!q_skip_wire || decode_quest_skip(*q_skip_wire) != q_skip)
+        return false;
+
+    const QuestReward q_rew{1u, 0u, "esc_m_task_1", 2500, {"medkit", "bandage"}};
+    const auto q_rew_wire = encode_quest_reward(q_rew);
+    if (!q_rew_wire || decode_quest_reward(*q_rew_wire) != q_rew)
+        return false;
+    for (std::size_t n = 0; n < q_rew_wire->size(); ++n)
+        if (decode_quest_reward(std::span{*q_rew_wire}.first(n)))
+            return false;
+    if (encode_quest_reward({0u, 0u, "esc_m_task_1", 100, {}}) ||
+        encode_quest_reward({1u, 0u, "", 100, {}}) ||
+        encode_quest_reward({1u, 0u, "esc_m_task_1", max_quest_reward_money + 1, {}}))
+        return false;
+
+    QuestRewardLedger rew_ledger;
+    if (!rew_ledger.claim("esc_m_task_1", 1u, 0u) ||
+        rew_ledger.claim("esc_m_task_1", 1u, 0u) ||
+        !rew_ledger.claim("esc_m_task_1", 1u, 1u) ||
+        !rew_ledger.claim("esc_m_task_1", 2u, 0u))
+        return false;
+    const auto exported = rew_ledger.export_keys();
+    if (exported.size() != 3)
+        return false;
+    QuestRewardLedger seeded;
+    seeded.seed(exported);
+    if (seeded.claim("esc_m_task_1", 1u, 0u) ||
+        seeded.claim("esc_m_task_1", 2u, 0u) ||
+        !seeded.claim("esc_m_task_1", 3u, 0u))
+        return false;
+    std::string parsed_task;
+    std::uint32_t parsed_run = 0;
+    if (!QuestRewardLedger::parse_key_run("esc_m_task_1#42#0", parsed_task, parsed_run) ||
+        parsed_task != "esc_m_task_1" || parsed_run != 42u ||
+        QuestRewardLedger::parse_key_run("bad_key", parsed_task, parsed_run) ||
+        QuestRewardLedger::parse_key_run("esc#0#0", parsed_task, parsed_run))
         return false;
 
     return true;

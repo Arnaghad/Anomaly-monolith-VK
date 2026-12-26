@@ -25,6 +25,9 @@ public:
     void apply_weapon_state(const xrr::WeaponStateEdge& edge);
     bool reconcile_equipped_weapon();
     void apply_death();
+    void set_xrr_player_id(u64 id) { m_xrr_player_id = id; }
+    u64 xrr_player_id() const { return m_xrr_player_id; }
+    MotionID xrr_head_motion() override;
 
     void OnItemTake(CInventoryItem* inventory_item) override;
 
@@ -74,4 +77,9 @@ private:
     u8 m_xrr_want_gl_mode{0};
     u16 m_xrr_want_weapon_id{xrr::xrr_no_item_id};
     std::optional<xrr::WeaponStateEdge> m_xrr_pending_weapon_state;
+    u64 m_xrr_player_id{0};
+    IRenderVisual* m_xrr_head_visual{nullptr};
+    MotionID m_xrr_head_talk;
+    MotionID m_xrr_head_idle;
+    bool m_xrr_was_talking{false};
 };

@@ -403,6 +403,7 @@ void CSoundRender_CoreA::switch_device(LPCSTR device_name)
 	}
 
 	LoadEffect();
+	m_device_generation.fetch_add(1, std::memory_order_release);
 
 	restart_emitters();
 	pause_emitters(false);
@@ -471,6 +472,7 @@ void CSoundRender_CoreA::_initialize(int stage)
 
 	// Set active context
 	AC_CHK(alcMakeContextCurrent(pContext));
+	m_device_generation.fetch_add(1, std::memory_order_release);
 
 	// initialize listener
 	A_CHK(alListener3f (AL_POSITION,0.f,0.f,0.f));
@@ -556,6 +558,35 @@ void CSoundRender_CoreA::_initialize(int stage)
 				break;
 			}
 		}
+
+		// Reserve 9 OpenAL sources for Stage 10 proximity/radio voice + selftest.
+		constexpr u32 kVoiceReservedSources = 9;
+		ALuint probe[kVoiceReservedSources] = {};
+		u32 free_count = 0;
+		for (; free_count < kVoiceReservedSources; ++free_count)
+		{
+			alGetError();
+			alGenSources(1, &probe[free_count]);
+			if (alGetError() != AL_NO_ERROR || probe[free_count] == 0)
+			{
+				probe[free_count] = 0;
+				break;
+			}
+		}
+		while (free_count < kVoiceReservedSources && !s_targets.empty())
+		{
+			CSoundRender_Target* back = s_targets.back();
+			s_targets.pop_back();
+			back->_destroy();
+			xr_delete(back);
+			++free_count;
+		}
+		for (ALuint src : probe)
+		{
+			if (src != 0)
+				alDeleteSources(1, &src);
+		}
+		alGetError();
 	}
 }
 
@@ -582,6 +613,7 @@ void CSoundRender_CoreA::_clear()
 	DestroyEffect();
 #endif
 	// Reset the current context to NULL.
+	m_device_generation.store(0, std::memory_order_release);
 	alcMakeContextCurrent(NULL);
 	// Release the context and the device.
 	alcDestroyContext(pContext);

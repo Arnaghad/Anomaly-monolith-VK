@@ -8,6 +8,9 @@
 //#include "Physics.h"
 #include "../xrEngine/xr_collide_form.h"
 #include "../Include/xrRender/Kinematics.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_physics.h"
+#endif
 
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction
@@ -82,6 +85,10 @@ void CBreakableObject::enable_notificate()
 //					   Fvector p_in_object_space, float impulse, ALife::EHitType hit_type)
 void CBreakableObject::Hit(SHit* pHDS)
 {
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (xrr::send_peer_destroyable_hit(ID(), *pHDS))
+		return;
+#endif
 	CheckHitBreak(pHDS->damage(), pHDS->hit_type);
 	if (m_pPhysicsShell)
 	{
@@ -235,17 +242,37 @@ void CBreakableObject::Break()
 	}
 	m_break_time = Device.dwTimeGlobal;
 	SheduleRegister();
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr::on_destroyable_destroyed(ID(), Fvector().set(0.f, 1.f, 0.f));
+#endif
 }
 
 void CBreakableObject::SendDestroy()
 {
 	if (Local()) DestroyObject();
-	//	NET_Packet		P;
-	//	u_EventGen		(P,GE_DESTROY,ID());
-	//	Msg				("ge_destroy: [%d] - %s",ID(),*cName());
-	//	if (Local())	u_EventSend			(P);
 	bRemoved = true;
 }
+
+void CBreakableObject::ForceBreak()
+{
+	if (m_pPhysicsShell)
+		return;
+	Break();
+}
+
+#ifdef XRAY_ENABLE_XRRAZOM
+namespace xrr
+{
+bool force_break_object(CObject* obj)
+{
+	CBreakableObject* bo = smart_cast<CBreakableObject*>(obj);
+	if (!bo)
+		return false;
+	bo->ForceBreak();
+	return true;
+}
+}
+#endif
 
 
 void CBreakableObject::CollisionHit(u16 source_id, u16 bone_id, float c_damage, const Fvector& dir, Fvector& pos)

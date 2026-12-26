@@ -1529,6 +1529,65 @@ int main()
         check(biased_solid == 1 && biased_trans == 1, "bucketed path emits depth bias for both def_aref decal and wallmarkblend");
 
         scene.destroy_level(gpu_wm);
+
+        // A ground overlay whose lower mips carry less than 200/255
+        // coverage must still be visible over asphalt when stepping back.
+        wm_lvl.visuals.erase(wm_lvl.visuals.begin() + 1);
+        wm_lvl.shaders[2].texture = "lfo\\lfo_new_details\\decail_glass";
+        for (auto& vertex : wm_lvl.geom.vertex_buffers[2])
+            for (float& uv : vertex.uv)
+                uv *= 12.f;
+        rhi::texture_desc desc;
+        desc.width = desc.height = 4;
+        desc.mip_levels = 3;
+        std::array<std::array<u8, 4>, 16> base;
+        std::array<std::array<u8, 4>, 4> mid;
+        base.fill({0, 0, 235, 255});
+        mid.fill({0, 0, 235, 150});
+        u8 const far_pixel[] = {0, 0, 235, 107};
+        vulkan::managed_texture overlay;
+        overlay.handle = backend.create_texture(desc, {{0, 0, base.data(), sizeof(base), 16},
+            {1, 0, mid.data(), sizeof(mid), 8}, {2, 0, far_pixel, 4, 4}});
+        check(overlay.handle != RHI_INVALID_HANDLE, "create decal mip chain");
+        auto ground = scene.upload_level(wm_lvl, {{"terrain\\terrain_bar", tex_green}, {wm_lvl.shaders[2].texture, overlay}});
+        check(ground.transparent_batches == 1 && ground.opaque_batches == 1, "ground cutout uses coverage blending");
+        auto eye = cam;
+        eye.position[0] = eye.target[0] = -1.75f;
+        auto sunlight = light;
+        sunlight.exposure = 1.f;
+        std::fill_n(sunlight.ambient_color, 3, 1.f);
+        vulkan::vk_secondary_recorder decal_recorder;
+        check(decal_recorder.initialize(backend), "initialize decal recorder");
+        for (bool secondary : {false, true})
+        {
+            for (float distance : {5.f, 45.f})
+            {
+                eye.position[2] = -distance;
+                check(backend.begin_frame(), "decal mip begin_frame");
+                if (secondary)
+                {
+                    backend.end_render_pass();
+                    backend.begin_presentation_pass_secondary(false);
+                    for (auto& bucket : buckets)
+                        bucket.clear();
+                    scene.build_frame_buckets(eye, sunlight, {}, {}, &ground, {}, buckets);
+                    std::vector<VkCommandBuffer> commands;
+                    decal_recorder.record_buckets_parallel(backend, vulkan::secondary_pass_inheritance::from_backend(backend),
+                        buckets, commands);
+                    backend.execute_secondary_commands(commands);
+                }
+                else
+                    scene.render_direct(eye, sunlight, {}, {}, &ground, {});
+                check(backend.end_frame() && backend.present(), "decal mip present");
+                read_rgb(backend.capture_frame(), 128, 128, r, g, b);
+                // Subtract the neutral lighting contribution using the unused red channel.
+                check(b > r + 35 && (distance < 10.f ? g < r + 20 : g > r + 35),
+                    "near decal is solid and distant decal preserves both layers");
+            }
+        }
+        decal_recorder.shutdown();
+        scene.destroy_level(ground);
+        backend.destroy_texture(overlay.handle);
     }
 
     // Round 13: Clustered Forward+ Light Culling (32x18x16 compute -> r32_uint texture) +

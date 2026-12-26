@@ -20,27 +20,130 @@ constexpr int item_sync_failed = failure + 5;
 constexpr int env_sync_failed = failure + 6;
 constexpr int first_hello_error = failure + 16;
 
-WireBytes encode_hello_accepted(std::uint64_t host_id, std::string_view host_nickname)
+WireBytes encode_hello_accepted(std::uint64_t host_id, std::string_view host_nickname, HostRules rules)
 {
     WireWriter writer;
     writer.u8(static_cast<std::uint8_t>(MessageType::HELLO_ACCEPTED));
     writer.u64(host_id);
     writer.string(host_nickname);
+    writer.u8(rules.flags());
+    writer.u8(rules.clamped_voice_range());
     return std::move(writer).take();
 }
 
-constexpr std::array character_accepted{static_cast<std::uint8_t>(MessageType::PEER_CHARACTER_ACCEPTED)};
-constexpr std::array<std::uint8_t, 25> lobby_show_start{
-    static_cast<std::uint8_t>(MessageType::SHOW_START),
-    0, 0, // No level name while preparing a character in the lobby.
-    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, // Level and game vertex IDs.
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // Spawn position.
-    0, 1, // Story flags and economy tier.
-};
+std::uint64_t voice_steady_ms()
+{
+    return static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+
+constexpr std::size_t max_buffered_voice_packets = 256u;
 
 bool valid_faction(std::string_view faction)
 {
     return std::ranges::find(lobby_factions, faction) != std::end(lobby_factions);
+}
+
+bool valid_section_name(std::string_view section)
+{
+    if (section.empty() || section.size() > max_character_item_section_len)
+        return false;
+    for (unsigned char c : section)
+    {
+        const bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+            (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-';
+        if (!ok)
+            return false;
+    }
+    return true;
+}
+
+bool valid_icon_name(std::string_view icon)
+{
+    if (icon.size() > max_character_icon_len)
+        return false;
+    for (unsigned char c : icon)
+    {
+        const bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+            (c >= '0' && c <= '9') || c == '_' || c == '\\' || c == '/' || c == '-';
+        if (!ok)
+            return false;
+    }
+    return true;
+}
+
+bool valid_show_start(const ShowStartInfo& info)
+{
+    return info.level_name.size() <= 128 &&
+        info.level_name.find('\0') == std::string::npos &&
+        (info.faction.empty() || valid_faction(info.faction)) &&
+        info.difficulty >= 1 && info.difficulty <= 3 &&
+        info.economy >= 1 && info.economy <= 3 &&
+        info.mode_flags <= show_start_mode_mask;
+}
+
+WireBytes encode_show_start(const ShowStartInfo& info)
+{
+    WireWriter w;
+    w.u8(static_cast<std::uint8_t>(MessageType::SHOW_START));
+    w.string(info.level_name);
+    w.string(info.faction);
+    w.u8(info.difficulty);
+    w.u8(info.economy);
+    w.u16(info.mode_flags);
+    w.u8(info.hardcore_lives);
+    w.u16(info.hardcore_regen_hrs);
+    w.u16(info.timer_minutes);
+    return std::move(w).take();
+}
+
+std::optional<ShowStartInfo> decode_show_start(std::span<const std::uint8_t> packet)
+{
+    WireReader r(packet);
+    if (r.u8() != static_cast<std::uint8_t>(MessageType::SHOW_START))
+        return std::nullopt;
+    ShowStartInfo info;
+    info.level_name = r.string();
+    info.faction = r.string();
+    info.difficulty = r.u8();
+    info.economy = r.u8();
+    info.mode_flags = r.u16();
+    info.hardcore_lives = r.u8();
+    info.hardcore_regen_hrs = r.u16();
+    info.timer_minutes = r.u16();
+    if (!r.finished() || !valid_show_start(info))
+        return std::nullopt;
+    return info;
+}
+
+WireBytes encode_character_accepted(std::uint8_t status, std::string_view error_key)
+{
+    WireWriter w;
+    w.u8(static_cast<std::uint8_t>(MessageType::PEER_CHARACTER_ACCEPTED));
+    w.u8(status);
+    w.string(error_key);
+    return std::move(w).take();
+}
+
+struct CharacterAcceptedMsg
+{
+    std::uint8_t status = 0;
+    std::string error_key;
+};
+
+std::optional<CharacterAcceptedMsg> decode_character_accepted(std::span<const std::uint8_t> packet)
+{
+    WireReader r(packet);
+    if (r.u8() != static_cast<std::uint8_t>(MessageType::PEER_CHARACTER_ACCEPTED))
+        return std::nullopt;
+    CharacterAcceptedMsg msg;
+    msg.status = r.u8();
+    msg.error_key = r.string();
+    if (!r.finished() || msg.status > 1 || msg.error_key.size() > 128 ||
+        msg.error_key.find('\0') != std::string::npos)
+        return std::nullopt;
+    return msg;
 }
 
 int reason_code(HelloError error)
@@ -145,6 +248,34 @@ void LanSession::attach_external_transport(ITransport* transport)
         return;
     stop();
     external_transport_ = transport;
+}
+
+void LanSession::set_local_rules(HostRules rules)
+{
+    if (local_rules_ == rules)
+        return;
+    local_rules_ = rules;
+    if (!is_host())
+        return;
+    // Cancel pending actions too, even if the host re-enables them before the next tick.
+    if (!rules.allow_save_load)
+    {
+        peer_save_request_in_.reset();
+        peer_load_request_in_.reset();
+    }
+    if (!rules.allow_level_change)
+        peer_level_request_in_.reset();
+    const std::array packet{
+        static_cast<std::uint8_t>(MessageType::HOST_RULES),
+        rules.flags(),
+        rules.clamped_voice_range(),
+    };
+    std::vector<ConnHandle> failed;
+    for (const auto& peer : host_peers_)
+        if (peer.state == State::connected && !send_reliable(peer.connection, packet))
+            failed.push_back(peer.connection);
+    for (auto conn : failed)
+        drop_host_peer(conn, "Cannot sync xrRazom host rules", failure);
 }
 
 void LanSession::set_max_peers(std::size_t max_peers)
@@ -362,6 +493,17 @@ void LanSession::set_peer_nickname(std::uint64_t peer_id, std::string_view nickn
         return;
     }
     peer_nickname_ = std::string(nickname);
+}
+
+void LanSession::set_peer_faction(std::uint64_t peer_id, std::string_view faction)
+{
+    if (is_host())
+    {
+        if (auto* slot = find_peer(peer_id))
+            slot->faction = std::string(faction);
+        return;
+    }
+    faction_ = std::string(faction);
 }
 
 void LanSession::set_peer_nickname(std::string_view nickname)
@@ -588,6 +730,7 @@ bool LanSession::start_p2p(std::uint64_t host_steam64, const Hello& hello, bool 
 
 void LanSession::release_transport()
 {
+    remote_rules_.reset();
     if (auto* transport = active_transport())
     {
         for (auto& slot : host_peers_)
@@ -621,6 +764,10 @@ void LanSession::stop()
     peer_nickname_.clear();
     returning_peer_ = false;
     faction_.clear();
+    show_start_in_.reset();
+    pending_character_choice_.reset();
+    confirmed_character_choice_.reset();
+    character_error_key_.clear();
     disconnected_peers_in_.clear();
     player_roster_in_.reset();
     reset_world_rows();
@@ -650,6 +797,10 @@ void LanSession::drop(std::string reason, int close_reason, bool linger, std::st
     peer_nickname_.clear();
     returning_peer_ = false;
     faction_.clear();
+    show_start_in_.reset();
+    pending_character_choice_.reset();
+    confirmed_character_choice_.reset();
+    character_error_key_.clear();
     player_roster_in_.reset();
     reset_world_rows();
     error_ = std::move(reason);
@@ -668,6 +819,37 @@ void LanSession::drop_host_peer(ConnHandle conn, std::string reason, int close_r
     if (auto* transport = active_transport(); transport && it->connection != invalid_conn_handle)
         transport->close_connection(it->connection, close_reason, linger);
     host_peers_.erase(it);
+    std::erase_if(npc_lock_events_, [dropped_id](const auto& e) { return e.peer_id == dropped_id; });
+    std::erase_if(container_opens_in_, [dropped_id](const auto& e) { return e.peer_id == dropped_id; });
+    std::erase_if(money_transfers_in_, [dropped_id](const auto& e) { return e.peer_id == dropped_id; });
+    std::erase_if(quest_list_requests_in_, [dropped_id](const auto& e) { return e.peer_id == dropped_id; });
+    std::erase_if(quest_accepts_in_, [dropped_id](const auto& e) { return e.peer_id == dropped_id; });
+    std::erase_if(quest_skips_in_, [dropped_id](const auto& e) { return e.peer_id == dropped_id; });
+    std::erase_if(actor_shots_in_, [dropped_id](const auto& e) { return e.peer_id == dropped_id; });
+    std::erase_if(player_grenades_in_, [dropped_id](const auto& e) { return e.peer_id == dropped_id; });
+    std::erase_if(peer_actor_hits_in_, [dropped_id](const auto& e) { return e.peer_id == dropped_id; });
+    std::erase_if(peer_anims_in_, [dropped_id](const auto& e) { return e.peer_id == dropped_id; });
+    std::erase_if(peer_pushes_in_, [dropped_id](const auto& e) { return e.peer_id == dropped_id; });
+    std::erase_if(wounded_events_in_, [dropped_id](const auto& e) { return e.peer_id == dropped_id; });
+    std::erase_if(peer_disguises_in_, [dropped_id](const auto& e) { return e.peer_id == dropped_id; });
+    std::erase_if(peer_faction_changes_in_, [dropped_id](const auto& e) { return e.peer_id == dropped_id; });
+    std::erase_if(time_advance_reqs_in_, [dropped_id](const auto& e) { return e.peer_id == dropped_id; });
+    std::erase_if(sleep_reqs_in_, [dropped_id](const auto& e) { return e.peer_id == dropped_id; });
+    std::erase_if(pulse_anomalies_in_, [dropped_id](const auto& e) { return e.peer_id == dropped_id; });
+    std::erase_if(artifact_reveals_in_, [dropped_id](const auto& e) { return e.peer_id == dropped_id; });
+    std::erase_if(detector_beeps_in_, [dropped_id](const auto& e) { return e.peer_id == dropped_id; });
+    std::erase_if(peer_teleport_reqs_in_, [dropped_id](const auto& e) { return e.peer_id == dropped_id; });
+    std::erase_if(alife_teleports_in_, [dropped_id](const auto& e) { return e.peer_id == dropped_id; });
+    std::erase_if(route_openeds_in_, [dropped_id](const auto& e) { return e.peer_id == dropped_id; });
+    std::erase_if(map_spot_deltas_in_, [dropped_id](const auto& e) { return e.peer_id == dropped_id; });
+    std::erase_if(map_marks_in_, [dropped_id](const auto& e) { return e.peer_id == dropped_id; });
+    std::erase_if(player_tags_in_, [dropped_id](const auto& e) { return e.peer_id == dropped_id; });
+    std::erase_if(ranking_requests_in_, [dropped_id](const auto& e) { return e.peer_id == dropped_id; });
+    std::erase_if(pda_stash_reveals_in_, [dropped_id](const auto& e) { return e.peer_id == dropped_id; });
+    std::erase_if(achievement_earneds_in_, [dropped_id](const auto& e) { return e.peer_id == dropped_id; });
+    std::erase_if(encyclopedia_unlockeds_in_, [dropped_id](const auto& e) { return e.peer_id == dropped_id; });
+    std::erase_if(host_voice_packets_in_, [dropped_id](const auto& e) { return e.peer_id == dropped_id; });
+    voice_rate_limiter_.drop_peer(dropped_id);
     if (was_connected && dropped_id != 0)
         disconnected_peers_in_.push_back(dropped_id);
     error_ = std::move(reason);
@@ -679,6 +861,82 @@ void LanSession::drop_host_peer(ConnHandle conn, std::string reason, int close_r
 
 void LanSession::clear_level_scoped_queues()
 {
+    npc_lock_events_.clear();
+    container_opens_in_.clear();
+    container_readies_in_.clear();
+    quest_list_requests_in_.clear();
+    quest_list_responses_in_.clear();
+    quest_accepts_in_.clear();
+    quest_skips_in_.clear();
+    actor_shots_in_.clear();
+    player_grenades_in_.clear();
+    peer_actor_hits_in_.clear();
+    peer_anims_in_.clear();
+    peer_pushes_in_.clear();
+    wounded_events_in_.clear();
+    npc_script_anims_in_.clear();
+    npc_shots_in_.clear();
+    npc_grenades_in_.clear();
+    npc_state_edges_in_.clear();
+    monster_abilities_in_.clear();
+    npc_sounds_in_.clear();
+    npc_flags_in_.clear();
+    npc_info_portions_in_.clear();
+    community_relations_in_.clear();
+    npc_community_changes_in_.clear();
+    peer_disguises_in_.clear();
+    disguise_mirrors_in_.clear();
+    disguise_exposes_in_.clear();
+    peer_faction_changes_in_.clear();
+    tele_events_in_.clear();
+    time_advance_reqs_in_.clear();
+    sleep_reqs_in_.clear();
+    sleep_begins_in_.clear();
+    emissions_in_.clear();
+    emission_syncs_in_.clear();
+    // ANOMALY_ZONES_SYNC is Scope::WORLD and survives cross-level queue clears.
+    zone_states_in_.clear();
+    pulse_anomalies_in_.clear();
+    world_effectors_in_.clear();
+    level_musics_in_.clear();
+    join_torrid_zones_in_.clear();
+    join_artifact_paths_in_.clear();
+    artifact_positions_in_.clear();
+    artifact_reveals_in_.clear();
+    detector_beeps_in_.clear();
+    peer_teleport_reqs_in_.clear();
+    teleport_alls_in_.clear();
+    // ALIFE_TELEPORT is jf=1 and must survive level transition queue clears.
+    restrictor_effects_in_.clear();
+    join_routes_in_.clear();
+    route_openeds_in_.clear();
+    join_map_spots_in_.clear();
+    join_stash_spots_in_.clear();
+    join_achievements_in_.clear();
+    join_encyclopedia_in_.clear();
+    join_squad_registry_in_.clear();
+    player_tags_in_.clear();
+    map_marks_in_.clear();
+    game_news_in_.clear();
+    peer_screen_msgs_in_.clear();
+    ranking_requests_in_.clear();
+    ranking_responses_in_.clear();
+    pda_stash_reveals_in_.clear();
+    rf_binds_in_.clear();
+    radio_channel_states_in_.clear();
+    encyclopedia_unlockeds_in_.clear();
+    join_destroyed_objects_in_.clear();
+    peer_destroyable_hits_in_.clear();
+    phys_state_bulks_in_.clear();
+    phys_impulses_in_.clear();
+    corpse_poses_in_.clear();
+    corpse_drags_in_.clear();
+    despawn_requests_in_.clear();
+    peer_mine_plants_in_.clear();
+    host_voice_packets_in_.clear();
+    peer_voice_packets_in_.clear();
+    // Scope::WORLD queues survive cross-level clears: MAP_SPOT_DELTA, SQUAD_REGISTRY, STAT_INCREMENT, ACHIEVEMENT_EARNED,
+    // DESTROYABLE_DESTROY, EXPLOSIVE_EXPLODE, WORLD_OBJECT_SPAWN, WORLD_OBJECT_REMOVE, STATIC_RELEASED.
     auto is_level = [](MessageType type)
     {
         const auto* info = message_info(static_cast<std::uint8_t>(type));
@@ -763,6 +1021,19 @@ void LanSession::clear_level_scoped_queues()
 void LanSession::clear_all_world_queues()
 {
     clear_level_scoped_queues();
+    money_transfers_in_.clear();
+    quest_rewards_in_.clear();
+    anomaly_zones_in_.clear();
+    alife_teleports_in_.clear();
+    map_spot_deltas_in_.clear();
+    squad_deltas_in_.clear();
+    stat_increments_in_.clear();
+    achievement_earneds_in_.clear();
+    destroyable_destroys_in_.clear();
+    explosive_explodes_in_.clear();
+    world_object_spawns_in_.clear();
+    world_object_removes_in_.clear();
+    static_releaseds_in_.clear();
     fixture_deltas_in_.clear();
     fixture_bytes_in_ = 0;
     item_events_in_.clear();
@@ -785,6 +1056,7 @@ void LanSession::reset_world_rows()
     peer_save_request_in_.reset();
     peer_load_request_in_.reset();
     host_game_saved_in_.reset();
+    voice_rate_limiter_.clear();
     load_level_seen_ = false;
     world_create_seen_ = false;
 }
@@ -988,7 +1260,7 @@ bool LanSession::send_player_died_to(std::uint64_t peer_id, std::uint64_t dead_p
 bool LanSession::send_peer_progress_to(std::uint64_t peer_id, const PeerProgress& progress)
 {
     const auto wire = encode_peer_progress(progress);
-    return send_to_peer(peer_id, wire, true);
+    return !wire.empty() && send_to_peer(peer_id, wire, true);
 }
 
 bool LanSession::send_fixture_delta(const WorldFixtureDelta& delta)
@@ -1623,9 +1895,23 @@ void LanSession::set_returning_peer_lookup(
     returning_peer_lookup_ = std::move(lookup);
 }
 
+void LanSession::set_show_start_provider(std::function<ShowStartInfo()> provider)
+{
+    show_start_provider_ = std::move(provider);
+}
+
+void LanSession::set_character_validator(
+    std::function<std::string(std::uint64_t player_id, std::string_view current_nick,
+                              const ShowStartInfo& start, const PeerCharacterChoice& choice)> validator)
+{
+    character_validator_ = std::move(validator);
+}
+
 bool LanSession::send_peer_progress(const PeerProgress& progress)
 {
     const auto bytes = encode_peer_progress(progress);
+    if (bytes.empty())
+        return false;
     if (is_host())
         return broadcast_ready(bytes, true);
     return state_ == State::connected && world_create_seen_ && send_reliable(connection_, bytes);
@@ -1684,9 +1970,868 @@ bool LanSession::send_session_reset(SessionResetKind kind)
     return true;
 }
 
-bool LanSession::send_peer_level_request(const PeerLevelRequest& req)
+bool LanSession::send_npc_lock_event(NpcLockEvent event, std::uint64_t recipient)
+{
+    const auto bytes = encode_npc_lock(event);
+    if (is_host())
+        return (event.type == MessageType::NPC_LOCK_RESULT || event.type == MessageType::NPC_UNLOCK) &&
+            send_to_peer(recipient, bytes, true);
+    return state_ == State::connected && world_create_seen_ &&
+        (event.type == MessageType::NPC_LOCK || event.type == MessageType::NPC_UNLOCK) &&
+        send_reliable(connection_, bytes);
+}
+
+std::vector<FromPeer<NpcLockEvent>> LanSession::take_npc_lock_events()
+{
+    return std::exchange(npc_lock_events_, {});
+}
+
+bool LanSession::send_container_open(const ContainerOpen& open)
 {
     if (is_host() || state_ != State::connected || !world_create_seen_)
+        return false;
+    const auto bytes = encode_container_open(open);
+    return bytes && send_reliable(connection_, *bytes);
+}
+
+bool LanSession::send_container_ready_to(std::uint64_t peer_id, const ContainerReady& ready)
+{
+    if (!is_host())
+        return false;
+    const auto bytes = encode_container_ready(ready);
+    return bytes && send_to_peer(peer_id, *bytes, true);
+}
+
+std::vector<FromPeer<ContainerOpen>> LanSession::take_container_opens()
+{
+    return std::exchange(container_opens_in_, {});
+}
+
+std::vector<ContainerReady> LanSession::take_container_readies()
+{
+    return std::exchange(container_readies_in_, {});
+}
+
+bool LanSession::send_money_transfer(const MoneyTransfer& transfer)
+{
+    if (is_host() || state_ != State::connected || !world_create_seen_)
+        return false;
+    if (transfer.kind != MoneyTransferKind::transfer_request)
+        return false;
+    const auto bytes = encode_money_transfer(transfer);
+    return bytes && send_reliable(connection_, *bytes);
+}
+
+bool LanSession::send_money_transfer_to(std::uint64_t peer_id, const MoneyTransfer& transfer)
+{
+    if (!is_host())
+        return false;
+    if (transfer.kind == MoneyTransferKind::transfer_request)
+        return false;
+    const auto bytes = encode_money_transfer(transfer);
+    return bytes && send_to_peer(peer_id, *bytes, true);
+}
+
+std::vector<FromPeer<MoneyTransfer>> LanSession::take_money_transfers()
+{
+    return std::exchange(money_transfers_in_, {});
+}
+
+bool LanSession::send_quest_list_request(const QuestListRequest& req)
+{
+    if (is_host() || state_ != State::connected || !world_create_seen_)
+        return false;
+    const auto bytes = encode_quest_list_request(req);
+    return bytes && send_reliable(connection_, *bytes);
+}
+
+bool LanSession::send_quest_list_response_to(std::uint64_t peer_id, const QuestListResponse& rsp)
+{
+    if (!is_host())
+        return false;
+    const auto bytes = encode_quest_list_response(rsp);
+    return bytes && send_to_peer(peer_id, *bytes, true);
+}
+
+bool LanSession::send_quest_accept(const QuestAccept& req)
+{
+    if (is_host() || state_ != State::connected || !world_create_seen_)
+        return false;
+    const auto bytes = encode_quest_accept(req);
+    return bytes && send_reliable(connection_, *bytes);
+}
+
+bool LanSession::send_quest_skip(const QuestSkip& req)
+{
+    if (is_host() || state_ != State::connected || !world_create_seen_)
+        return false;
+    const auto bytes = encode_quest_skip(req);
+    return bytes && send_reliable(connection_, *bytes);
+}
+
+bool LanSession::send_quest_reward(const QuestReward& reward, std::uint64_t exclude_peer_id)
+{
+    if (!is_host())
+        return false;
+    const auto bytes = encode_quest_reward(reward);
+    return bytes && broadcast_ready(*bytes, true, exclude_peer_id);
+}
+
+bool LanSession::send_quest_reward_to(std::uint64_t peer_id, const QuestReward& reward)
+{
+    if (!is_host())
+        return false;
+    const auto bytes = encode_quest_reward(reward);
+    return bytes && send_to_peer(peer_id, *bytes, true);
+}
+
+std::vector<FromPeer<QuestListRequest>> LanSession::take_quest_list_requests()
+{
+    return std::exchange(quest_list_requests_in_, {});
+}
+
+std::vector<QuestListResponse> LanSession::take_quest_list_responses()
+{
+    return std::exchange(quest_list_responses_in_, {});
+}
+
+std::vector<FromPeer<QuestAccept>> LanSession::take_quest_accepts()
+{
+    return std::exchange(quest_accepts_in_, {});
+}
+
+std::vector<FromPeer<QuestSkip>> LanSession::take_quest_skips()
+{
+    return std::exchange(quest_skips_in_, {});
+}
+
+std::vector<QuestReward> LanSession::take_quest_rewards()
+{
+    return std::exchange(quest_rewards_in_, {});
+}
+
+bool LanSession::send_actor_shots(const ActorShots& shots, std::uint64_t exclude_peer_id)
+{
+    const auto bytes = encode_actor_shots(shots);
+    if (!bytes)
+        return false;
+    if (is_host())
+        return broadcast_ready(*bytes, true, exclude_peer_id);
+    return state_ == State::connected && world_create_seen_ && send_reliable(connection_, *bytes);
+}
+
+bool LanSession::send_player_grenade_throw(const PlayerGrenadeThrow& grenade, std::uint64_t exclude_peer_id)
+{
+    const auto bytes = encode_player_grenade_throw(grenade);
+    if (!bytes)
+        return false;
+    if (is_host())
+        return broadcast_ready(*bytes, true, exclude_peer_id);
+    return state_ == State::connected && world_create_seen_ && send_reliable(connection_, *bytes);
+}
+
+bool LanSession::send_peer_actor_hit(const PeerActorHit& hit)
+{
+    if (is_host() || state_ != State::connected || !world_create_seen_ || !rules().friendly_fire)
+        return false;
+    const auto bytes = encode_peer_actor_hit(hit);
+    return bytes && send_reliable(connection_, *bytes);
+}
+
+bool LanSession::send_peer_actor_hit_to(std::uint64_t peer_id, const PeerActorHit& hit)
+{
+    if (!is_host() || !local_rules_.friendly_fire)
+        return false;
+    const auto bytes = encode_peer_actor_hit(hit);
+    return bytes && send_to_peer(peer_id, *bytes, true);
+}
+
+bool LanSession::send_peer_anim(const PeerAnim& anim, std::uint64_t exclude_peer_id)
+{
+    const auto bytes = encode_peer_anim(anim);
+    if (!bytes)
+        return false;
+    if (is_host())
+        return broadcast_ready(*bytes, true, exclude_peer_id);
+    return state_ == State::connected && world_create_seen_ && send_reliable(connection_, *bytes);
+}
+
+bool LanSession::send_peer_push(const PeerPush& push)
+{
+    if (is_host() || state_ != State::connected || !world_create_seen_)
+        return false;
+    const auto bytes = encode_peer_push(push);
+    return bytes && send_reliable(connection_, *bytes);
+}
+
+bool LanSession::send_peer_push_to(std::uint64_t peer_id, const PeerPush& push)
+{
+    if (!is_host())
+        return false;
+    const auto bytes = encode_peer_push(push);
+    return bytes && send_to_peer(peer_id, *bytes, true);
+}
+
+bool LanSession::send_wounded_state(const WoundedStateEvent& event, std::uint64_t exclude_peer_id)
+{
+    const auto bytes = encode_wounded_state(event);
+    if (!bytes)
+        return false;
+    if (is_host())
+        return broadcast_ready(*bytes, true, exclude_peer_id);
+    return state_ == State::connected && world_create_seen_ && send_reliable(connection_, *bytes);
+}
+
+bool LanSession::send_wounded_state_to(std::uint64_t peer_id, const WoundedStateEvent& event)
+{
+    if (!is_host())
+        return false;
+    const auto bytes = encode_wounded_state(event);
+    return bytes && send_to_peer(peer_id, *bytes, true);
+}
+
+std::vector<FromPeer<ActorShots>> LanSession::take_actor_shots()
+{
+    return std::exchange(actor_shots_in_, {});
+}
+
+std::vector<FromPeer<PlayerGrenadeThrow>> LanSession::take_player_grenade_throws()
+{
+    return std::exchange(player_grenades_in_, {});
+}
+
+std::vector<FromPeer<PeerActorHit>> LanSession::take_peer_actor_hits()
+{
+    return std::exchange(peer_actor_hits_in_, {});
+}
+
+std::vector<FromPeer<PeerAnim>> LanSession::take_peer_anims()
+{
+    return std::exchange(peer_anims_in_, {});
+}
+
+std::vector<FromPeer<PeerPush>> LanSession::take_peer_pushes()
+{
+    return std::exchange(peer_pushes_in_, {});
+}
+
+std::vector<FromPeer<WoundedStateEvent>> LanSession::take_wounded_state_events()
+{
+    return std::exchange(wounded_events_in_, {});
+}
+
+bool LanSession::send_npc_script_anim(const NpcScriptAnim& anim, std::uint64_t exclude_peer_id)
+{
+    const auto b = is_host() ? encode_npc_script_anim(anim) : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && broadcast_ready(*b, true, exclude_peer_id);
+}
+bool LanSession::send_npc_shots(const NpcShots& shots, std::uint64_t exclude_peer_id)
+{
+    const auto b = is_host() ? encode_npc_shots(shots) : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && broadcast_ready(*b, true, exclude_peer_id);
+}
+bool LanSession::send_npc_grenade_throw(const NpcGrenadeThrow& grenade, std::uint64_t exclude_peer_id)
+{
+    const auto b = is_host() ? encode_npc_grenade_throw(grenade) : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && broadcast_ready(*b, true, exclude_peer_id);
+}
+bool LanSession::send_npc_state_edge(const NpcStateEdge& edge, std::uint64_t exclude_peer_id)
+{
+    const auto b = is_host() ? encode_npc_state_edge(edge) : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && broadcast_ready(*b, true, exclude_peer_id);
+}
+bool LanSession::send_monster_ability(const MonsterAbilityEffect& effect)
+{
+    const auto b = is_host() ? encode_monster_ability(effect) : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && broadcast_ready(*b, true, 0);
+}
+bool LanSession::send_monster_ability_to(std::uint64_t peer_id, const MonsterAbilityEffect& effect)
+{
+    const auto b = is_host() ? encode_monster_ability(effect) : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && send_to_peer(peer_id, *b, true);
+}
+bool LanSession::send_npc_sound(const NpcSound& sound, std::uint64_t exclude_peer_id)
+{
+    const auto b = is_host() ? encode_npc_sound(sound) : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && broadcast_ready(*b, true, exclude_peer_id);
+}
+bool LanSession::send_npc_flags(const NpcFlags& flags, std::uint64_t exclude_peer_id)
+{
+    const auto b = is_host() ? encode_npc_flags(flags) : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && broadcast_ready(*b, true, exclude_peer_id);
+}
+bool LanSession::send_npc_flags_to(std::uint64_t peer_id, const NpcFlags& flags)
+{
+    const auto b = is_host() ? encode_npc_flags(flags) : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && send_to_peer(peer_id, *b, true);
+}
+bool LanSession::send_npc_info_portion(const NpcInfoPortion& portion, std::uint64_t exclude_peer_id)
+{
+    const auto b = is_host() ? encode_npc_info_portion(portion) : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && broadcast_connected(*b, true, exclude_peer_id);
+}
+bool LanSession::send_community_relations(const CommunityRelations& rels, std::uint64_t exclude_peer_id)
+{
+    const auto b = is_host() ? encode_community_relations(rels) : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && broadcast_ready(*b, true, exclude_peer_id);
+}
+bool LanSession::send_community_relations_to(std::uint64_t peer_id, const CommunityRelations& rels)
+{
+    const auto b = is_host() ? encode_community_relations(rels) : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && send_to_peer(peer_id, *b, true);
+}
+bool LanSession::send_npc_community_change(const NpcCommunityChange& change, std::uint64_t exclude_peer_id)
+{
+    const auto b = is_host() ? encode_npc_community_change(change) : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && broadcast_ready(*b, true, exclude_peer_id);
+}
+bool LanSession::send_npc_community_change_to(std::uint64_t peer_id, const NpcCommunityChange& change)
+{
+    const auto b = is_host() ? encode_npc_community_change(change) : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && send_to_peer(peer_id, *b, true);
+}
+bool LanSession::send_peer_disguise(const PeerDisguise& disguise)
+{
+    if (is_host() || state_ != State::connected || !world_create_seen_)
+        return false;
+    const auto b = encode_peer_disguise(MessageType::PEER_DISGUISE, disguise);
+    return b && send_reliable(connection_, *b);
+}
+bool LanSession::send_disguise_mirror(const PeerDisguise& disguise, std::uint64_t exclude_peer_id)
+{
+    const auto b = is_host() ? encode_peer_disguise(MessageType::DISGUISE_MIRROR, disguise)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && broadcast_ready(*b, true, exclude_peer_id);
+}
+bool LanSession::send_disguise_expose_to(std::uint64_t peer_id, const DisguiseExpose& expose)
+{
+    const auto b = is_host() ? encode_disguise_expose(expose)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && send_to_peer(peer_id, *b, true);
+}
+bool LanSession::send_peer_faction_change(const PeerFactionChange& change)
+{
+    if (is_host() || state_ != State::connected || !world_create_seen_)
+        return false;
+    const auto b = encode_peer_faction_change(change);
+    return b && send_reliable(connection_, *b);
+}
+bool LanSession::send_tele_event(const TeleEvent& ev, std::uint64_t exclude_peer_id)
+{
+    const auto b = is_host() ? encode_tele_event(ev) : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && broadcast_ready(*b, true, exclude_peer_id);
+}
+
+std::vector<NpcScriptAnim> LanSession::take_npc_script_anims() { return std::exchange(npc_script_anims_in_, {}); }
+std::vector<NpcShots> LanSession::take_npc_shots() { return std::exchange(npc_shots_in_, {}); }
+std::vector<NpcGrenadeThrow> LanSession::take_npc_grenade_throws() { return std::exchange(npc_grenades_in_, {}); }
+std::vector<NpcStateEdge> LanSession::take_npc_state_edges() { return std::exchange(npc_state_edges_in_, {}); }
+std::vector<MonsterAbilityEffect> LanSession::take_monster_abilities() { return std::exchange(monster_abilities_in_, {}); }
+std::vector<NpcSound> LanSession::take_npc_sounds() { return std::exchange(npc_sounds_in_, {}); }
+std::vector<NpcFlags> LanSession::take_npc_flags() { return std::exchange(npc_flags_in_, {}); }
+std::vector<NpcInfoPortion> LanSession::take_npc_info_portions() { return std::exchange(npc_info_portions_in_, {}); }
+std::vector<CommunityRelations> LanSession::take_community_relations() { return std::exchange(community_relations_in_, {}); }
+std::vector<NpcCommunityChange> LanSession::take_npc_community_changes() { return std::exchange(npc_community_changes_in_, {}); }
+std::vector<FromPeer<PeerDisguise>> LanSession::take_peer_disguises() { return std::exchange(peer_disguises_in_, {}); }
+std::vector<PeerDisguise> LanSession::take_disguise_mirrors() { return std::exchange(disguise_mirrors_in_, {}); }
+std::vector<DisguiseExpose> LanSession::take_disguise_exposes() { return std::exchange(disguise_exposes_in_, {}); }
+std::vector<FromPeer<PeerFactionChange>> LanSession::take_peer_faction_changes() { return std::exchange(peer_faction_changes_in_, {}); }
+std::vector<TeleEvent> LanSession::take_tele_events() { return std::exchange(tele_events_in_, {}); }
+
+bool LanSession::send_time_advance_request(const TimeAdvanceRequest& req)
+{
+    if (is_host() || state_ != State::connected || !world_create_seen_)
+        return false;
+    const auto b = encode_time_advance_request(req);
+    return b && send_reliable(connection_, *b);
+}
+bool LanSession::send_sleep_request(const SleepRequest& req)
+{
+    if (is_host() || state_ != State::connected || !world_create_seen_)
+        return false;
+    const auto b = encode_sleep_request(req);
+    return b && send_reliable(connection_, *b);
+}
+bool LanSession::send_sleep_begin(const SleepBegin& begin)
+{
+    const auto b = is_host() ? encode_sleep_begin(begin) : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && broadcast_ready(*b, true, 0);
+}
+bool LanSession::send_emission(const EmissionState& state, std::uint64_t exclude_peer_id)
+{
+    const auto b = is_host() ? encode_emission(MessageType::EMISSION, state)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && broadcast_ready(*b, true, exclude_peer_id);
+}
+bool LanSession::send_emission_sync_to(std::uint64_t peer_id, const EmissionState& state)
+{
+    const auto b = is_host() ? encode_emission(MessageType::EMISSION_SYNC_WITH, state)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && send_to_peer(peer_id, *b, true);
+}
+bool LanSession::send_anomaly_zones_sync(const AnomalyZonesSync& sync, std::uint64_t exclude_peer_id)
+{
+    const auto b = is_host() ? encode_anomaly_zones_sync(sync)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && broadcast_ready(*b, true, exclude_peer_id);
+}
+bool LanSession::send_anomaly_zones_sync_to(std::uint64_t peer_id, const AnomalyZonesSync& sync)
+{
+    const auto b = is_host() ? encode_anomaly_zones_sync(sync)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && send_to_peer(peer_id, *b, true);
+}
+bool LanSession::send_zone_state(const ZoneStateEvent& ev, std::uint64_t exclude_peer_id)
+{
+    const auto b = is_host() ? encode_zone_state(ev)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && broadcast_ready(*b, true, exclude_peer_id);
+}
+bool LanSession::send_pulse_anomaly(const PulseAnomalyEvent& ev, std::uint64_t exclude_peer_id)
+{
+    const auto b = encode_pulse_anomaly(ev);
+    if (!b) return false;
+    if (is_host()) return broadcast_ready(*b, true, exclude_peer_id);
+    return state_ == State::connected && world_create_seen_ && send_reliable(connection_, *b);
+}
+bool LanSession::send_world_effector(const WorldEffectorEvent& ev, std::uint64_t exclude_peer_id)
+{
+    const auto b = is_host() ? encode_world_effector(ev)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && broadcast_ready(*b, true, exclude_peer_id);
+}
+bool LanSession::send_level_music(const LevelMusicEvent& ev, std::uint64_t exclude_peer_id)
+{
+    const auto b = is_host() ? encode_level_music(ev)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && broadcast_ready(*b, true, exclude_peer_id);
+}
+bool LanSession::send_join_torrid_zones_to(std::uint64_t peer_id, const JoinTorridZones& tz)
+{
+    const auto b = is_host() ? encode_join_torrid_zones(tz)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && send_to_peer(peer_id, *b, true);
+}
+bool LanSession::send_join_artifact_paths_to(std::uint64_t peer_id, const JoinArtifactPaths& ap)
+{
+    const auto b = is_host() ? encode_join_artifact_paths(ap)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && send_to_peer(peer_id, *b, true);
+}
+bool LanSession::send_artifact_pos(const ArtifactPosEvent& ev, std::uint64_t exclude_peer_id)
+{
+    const auto b = is_host() ? encode_artifact_pos(ev)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && broadcast_ready(*b, false, exclude_peer_id);
+}
+bool LanSession::send_artifact_reveal(const ArtifactRevealEvent& ev, std::uint64_t exclude_peer_id)
+{
+    const auto b = encode_artifact_reveal(ev);
+    if (!b) return false;
+    if (is_host()) return broadcast_ready(*b, true, exclude_peer_id);
+    return state_ == State::connected && world_create_seen_ && send_reliable(connection_, *b);
+}
+bool LanSession::send_artifact_reveal_to(std::uint64_t peer_id, const ArtifactRevealEvent& ev)
+{
+    const auto b = is_host() ? encode_artifact_reveal(ev)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && send_to_peer(peer_id, *b, true);
+}
+bool LanSession::send_detector_beep(const DetectorBeepEvent& ev, std::uint64_t exclude_peer_id)
+{
+    const auto b = encode_detector_beep(ev);
+    if (!b) return false;
+    if (is_host()) return broadcast_ready(*b, false, exclude_peer_id);
+    return state_ == State::connected && world_create_seen_ && send_unreliable(connection_, *b);
+}
+bool LanSession::send_peer_teleport_request(const PeerTeleportRequest& req)
+{
+    if (is_host() || state_ != State::connected || !world_create_seen_)
+        return false;
+    const auto b = encode_peer_teleport_request(req);
+    return b && send_reliable(connection_, *b);
+}
+bool LanSession::send_teleport_all(const TeleportAllEvent& ev)
+{
+    const auto b = is_host() ? encode_teleport_all(ev)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && broadcast_ready(*b, true, 0);
+}
+bool LanSession::send_alife_teleport(const AlifeTeleportEvent& ev, std::uint64_t exclude_peer_id)
+{
+    const auto b = encode_alife_teleport(ev);
+    if (!b) return false;
+    if (is_host()) return broadcast_connected(*b, true, exclude_peer_id);
+    return state_ == State::connected && send_reliable(connection_, *b);
+}
+bool LanSession::send_restrictor_effect(const RestrictorEffectEvent& ev, std::uint64_t exclude_peer_id)
+{
+    const auto b = is_host() ? encode_restrictor_effect(ev)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && broadcast_ready(*b, true, exclude_peer_id);
+}
+bool LanSession::send_join_routes_to(std::uint64_t peer_id, const JoinRoutes& jr)
+{
+    const auto b = is_host() ? encode_join_routes(jr)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && send_to_peer(peer_id, *b, true);
+}
+bool LanSession::send_route_opened(const RoutePair& rp, std::uint64_t exclude_peer_id)
+{
+    const auto b = encode_route_opened(rp);
+    if (!b) return false;
+    if (is_host()) return broadcast_ready(*b, true, exclude_peer_id);
+    return state_ == State::connected && world_create_seen_ && send_reliable(connection_, *b);
+}
+
+std::vector<FromPeer<TimeAdvanceRequest>> LanSession::take_time_advance_requests() { return std::exchange(time_advance_reqs_in_, {}); }
+std::vector<FromPeer<SleepRequest>> LanSession::take_sleep_requests() { return std::exchange(sleep_reqs_in_, {}); }
+std::vector<SleepBegin> LanSession::take_sleep_begins() { return std::exchange(sleep_begins_in_, {}); }
+std::vector<EmissionState> LanSession::take_emissions() { return std::exchange(emissions_in_, {}); }
+std::vector<EmissionState> LanSession::take_emission_syncs() { return std::exchange(emission_syncs_in_, {}); }
+std::vector<AnomalyZonesSync> LanSession::take_anomaly_zones_syncs() { return std::exchange(anomaly_zones_in_, {}); }
+std::vector<ZoneStateEvent> LanSession::take_zone_states() { return std::exchange(zone_states_in_, {}); }
+std::vector<FromPeer<PulseAnomalyEvent>> LanSession::take_pulse_anomalies() { return std::exchange(pulse_anomalies_in_, {}); }
+std::vector<WorldEffectorEvent> LanSession::take_world_effectors() { return std::exchange(world_effectors_in_, {}); }
+std::vector<LevelMusicEvent> LanSession::take_level_musics() { return std::exchange(level_musics_in_, {}); }
+std::vector<JoinTorridZones> LanSession::take_join_torrid_zones() { return std::exchange(join_torrid_zones_in_, {}); }
+std::vector<JoinArtifactPaths> LanSession::take_join_artifact_paths() { return std::exchange(join_artifact_paths_in_, {}); }
+std::vector<ArtifactPosEvent> LanSession::take_artifact_positions() { return std::exchange(artifact_positions_in_, {}); }
+std::vector<FromPeer<ArtifactRevealEvent>> LanSession::take_artifact_reveals() { return std::exchange(artifact_reveals_in_, {}); }
+std::vector<FromPeer<DetectorBeepEvent>> LanSession::take_detector_beeps() { return std::exchange(detector_beeps_in_, {}); }
+std::vector<FromPeer<PeerTeleportRequest>> LanSession::take_peer_teleport_requests() { return std::exchange(peer_teleport_reqs_in_, {}); }
+std::vector<TeleportAllEvent> LanSession::take_teleport_alls() { return std::exchange(teleport_alls_in_, {}); }
+std::vector<FromPeer<AlifeTeleportEvent>> LanSession::take_alife_teleports() { return std::exchange(alife_teleports_in_, {}); }
+std::vector<RestrictorEffectEvent> LanSession::take_restrictor_effects() { return std::exchange(restrictor_effects_in_, {}); }
+std::vector<JoinRoutes> LanSession::take_join_routes() { return std::exchange(join_routes_in_, {}); }
+std::vector<FromPeer<RoutePair>> LanSession::take_route_openeds() { return std::exchange(route_openeds_in_, {}); }
+
+bool LanSession::send_join_map_spots_to(std::uint64_t peer_id, const JoinMapSpots& bulk)
+{
+    const auto b = is_host() ? encode_join_map_spots(bulk)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && send_to_peer(peer_id, *b, true);
+}
+bool LanSession::send_map_spot_delta(const MapSpotDelta& delta, std::uint64_t exclude_peer_id)
+{
+    const auto b = encode_map_spot_delta(delta);
+    if (!b) return false;
+    if (is_host()) return broadcast_connected(*b, true, exclude_peer_id);
+    return state_ == State::connected && world_create_seen_ && send_reliable(connection_, *b);
+}
+bool LanSession::send_join_stash_spots_to(std::uint64_t peer_id, const JoinStashSpots& bulk)
+{
+    const auto b = is_host() ? encode_join_stash_spots(bulk)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && send_to_peer(peer_id, *b, true);
+}
+bool LanSession::send_pda_stash_reveal(const PdaStashReveal& reveal)
+{
+    if (is_host() || state_ != State::connected || !world_create_seen_)
+        return false;
+    const auto b = encode_pda_stash_reveal(reveal);
+    return b && send_reliable(connection_, *b);
+}
+bool LanSession::send_join_squad_registry_to(std::uint64_t peer_id, const JoinSquadRegistry& bulk)
+{
+    const auto b = is_host() ? encode_join_squad_registry(bulk)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && send_to_peer(peer_id, *b, true);
+}
+bool LanSession::send_squad_registry(const SquadDelta& delta, std::uint64_t exclude_peer_id)
+{
+    const auto b = is_host() ? encode_squad_registry(delta)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && broadcast_ready(*b, true, exclude_peer_id);
+}
+bool LanSession::send_squad_registry_to(std::uint64_t peer_id, const SquadDelta& delta)
+{
+    const auto b = is_host() ? encode_squad_registry(delta)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && send_to_peer(peer_id, *b, true);
+}
+bool LanSession::send_map_mark(const MapMarkEvent& ev, std::uint64_t exclude_peer_id)
+{
+    const auto b = encode_map_mark(ev);
+    if (!b) return false;
+    if (is_host()) return broadcast_ready(*b, true, exclude_peer_id);
+    if (ev.op == MapMarkOp::snapshot) return false;
+    return state_ == State::connected && world_create_seen_ && send_reliable(connection_, *b);
+}
+bool LanSession::send_map_mark_to(std::uint64_t peer_id, const MapMarkEvent& ev)
+{
+    const auto b = is_host() ? encode_map_mark(ev)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && send_to_peer(peer_id, *b, true);
+}
+bool LanSession::send_player_tag(const PlayerTagEvent& ev, std::uint64_t exclude_peer_id)
+{
+    const auto b = encode_player_tag(ev);
+    if (!b) return false;
+    if (is_host()) return broadcast_connected(*b, true, exclude_peer_id);
+    return state_ == State::connected && send_reliable(connection_, *b);
+}
+bool LanSession::send_game_news(const GameNewsEvent& news, std::uint64_t exclude_peer_id)
+{
+    const auto b = is_host() ? encode_game_news(news)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && broadcast_ready(*b, true, exclude_peer_id);
+}
+bool LanSession::send_peer_screen_msg_to(std::uint64_t peer_id, const PeerScreenMsgEvent& msg)
+{
+    const auto b = is_host() ? encode_peer_screen_msg(msg)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && send_to_peer(peer_id, *b, true);
+}
+bool LanSession::send_stat_increment(const StatIncrementEvent& ev, std::uint64_t exclude_peer_id)
+{
+    const auto b = is_host() ? encode_stat_increment(ev)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && broadcast_connected(*b, true, exclude_peer_id);
+}
+bool LanSession::send_stat_increment_to(std::uint64_t peer_id, const StatIncrementEvent& ev)
+{
+    const auto b = is_host() ? encode_stat_increment(ev)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && send_to_peer(peer_id, *b, true);
+}
+bool LanSession::send_ranking_request(const RankingRequest& req)
+{
+    if (is_host() || state_ != State::connected || !world_create_seen_)
+        return false;
+    const auto b = encode_ranking_request(req);
+    return b && send_reliable(connection_, *b);
+}
+bool LanSession::send_ranking_response_to(std::uint64_t peer_id, const RankingResponse& rsp)
+{
+    const auto b = is_host() ? encode_ranking_response(rsp)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && send_to_peer(peer_id, *b, true);
+}
+bool LanSession::send_join_achievements_to(std::uint64_t peer_id, const StringListBulk& bulk)
+{
+    const auto b = is_host() ? encode_string_list_bulk(MessageType::JOIN_ACHIEVEMENTS, bulk)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && send_to_peer(peer_id, *b, true);
+}
+bool LanSession::send_achievement_earned(std::string_view name, std::uint64_t exclude_peer_id)
+{
+    const auto b = encode_named_unlock(MessageType::ACHIEVEMENT_EARNED, name);
+    if (!b) return false;
+    if (is_host()) return broadcast_connected(*b, true, exclude_peer_id);
+    return state_ == State::connected && world_create_seen_ && send_reliable(connection_, *b);
+}
+bool LanSession::send_join_encyclopedia_to(std::uint64_t peer_id, const StringListBulk& bulk)
+{
+    const auto b = is_host() ? encode_string_list_bulk(MessageType::JOIN_ENCYCLOPEDIA, bulk)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && send_to_peer(peer_id, *b, true);
+}
+bool LanSession::send_encyclopedia_unlocked(std::string_view section, std::uint64_t exclude_peer_id)
+{
+    const auto b = encode_named_unlock(MessageType::ENCYCLOPEDIA_UNLOCKED, section);
+    if (!b) return false;
+    if (is_host()) return broadcast_ready(*b, true, exclude_peer_id);
+    return state_ == State::connected && world_create_seen_ && send_reliable(connection_, *b);
+}
+bool LanSession::send_rf_bind(const RfBindEvent& rf, std::uint64_t exclude_peer_id)
+{
+    const auto b = is_host() ? encode_rf_bind(rf)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && broadcast_ready(*b, true, exclude_peer_id);
+}
+bool LanSession::send_rf_bind_to(std::uint64_t peer_id, const RfBindEvent& rf)
+{
+    const auto b = is_host() ? encode_rf_bind(rf)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && send_to_peer(peer_id, *b, true);
+}
+bool LanSession::send_radio_channel_state(const RadioChannelState& ch, std::uint64_t exclude_peer_id)
+{
+    const auto b = is_host() ? encode_radio_channel_state(ch)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && broadcast_ready(*b, true, exclude_peer_id);
+}
+bool LanSession::send_radio_channel_state_to(std::uint64_t peer_id, const RadioChannelState& ch)
+{
+    const auto b = is_host() ? encode_radio_channel_state(ch)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && send_to_peer(peer_id, *b, true);
+}
+
+std::vector<JoinMapSpots> LanSession::take_join_map_spots() { return std::exchange(join_map_spots_in_, {}); }
+std::vector<FromPeer<MapSpotDelta>> LanSession::take_map_spot_deltas() { return std::exchange(map_spot_deltas_in_, {}); }
+std::vector<JoinStashSpots> LanSession::take_join_stash_spots() { return std::exchange(join_stash_spots_in_, {}); }
+std::vector<FromPeer<PdaStashReveal>> LanSession::take_pda_stash_reveals() { return std::exchange(pda_stash_reveals_in_, {}); }
+std::vector<JoinSquadRegistry> LanSession::take_join_squad_registries() { return std::exchange(join_squad_registry_in_, {}); }
+std::vector<SquadDelta> LanSession::take_squad_deltas() { return std::exchange(squad_deltas_in_, {}); }
+std::vector<FromPeer<MapMarkEvent>> LanSession::take_map_marks() { return std::exchange(map_marks_in_, {}); }
+std::vector<FromPeer<PlayerTagEvent>> LanSession::take_player_tags() { return std::exchange(player_tags_in_, {}); }
+std::vector<GameNewsEvent> LanSession::take_game_news() { return std::exchange(game_news_in_, {}); }
+std::vector<PeerScreenMsgEvent> LanSession::take_peer_screen_msgs() { return std::exchange(peer_screen_msgs_in_, {}); }
+std::vector<StatIncrementEvent> LanSession::take_stat_increments() { return std::exchange(stat_increments_in_, {}); }
+std::vector<FromPeer<RankingRequest>> LanSession::take_ranking_requests() { return std::exchange(ranking_requests_in_, {}); }
+std::vector<RankingResponse> LanSession::take_ranking_responses() { return std::exchange(ranking_responses_in_, {}); }
+std::vector<StringListBulk> LanSession::take_join_achievements() { return std::exchange(join_achievements_in_, {}); }
+std::vector<FromPeer<std::string>> LanSession::take_achievement_earneds() { return std::exchange(achievement_earneds_in_, {}); }
+std::vector<StringListBulk> LanSession::take_join_encyclopedias() { return std::exchange(join_encyclopedia_in_, {}); }
+std::vector<FromPeer<std::string>> LanSession::take_encyclopedia_unlockeds() { return std::exchange(encyclopedia_unlockeds_in_, {}); }
+std::vector<RfBindEvent> LanSession::take_rf_binds() { return std::exchange(rf_binds_in_, {}); }
+std::vector<RadioChannelState> LanSession::take_radio_channel_states() { return std::exchange(radio_channel_states_in_, {}); }
+
+// Stage 8 send/take implementations.
+bool LanSession::send_join_destroyed_objects_to(std::uint64_t peer_id, const JoinDestroyedObjects& bulk)
+{
+    const auto b = is_host() ? encode_join_destroyed_objects(bulk)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && send_to_peer(peer_id, *b, true);
+}
+bool LanSession::send_destroyable_destroy(const DestroyableDestroy& ev, std::uint64_t exclude_peer_id)
+{
+    const auto b = is_host() ? encode_destroyable_destroy(ev)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && broadcast_connected(*b, true, exclude_peer_id);
+}
+bool LanSession::send_explosive_explode(const ExplosiveExplode& ev, std::uint64_t exclude_peer_id)
+{
+    const auto b = is_host() ? encode_explosive_explode(ev)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && broadcast_connected(*b, true, exclude_peer_id);
+}
+bool LanSession::send_peer_destroyable_hit(const PeerDestroyableHit& hit)
+{
+    if (is_host() || state_ != State::connected || !world_create_seen_) return false;
+    PeerDestroyableHit stamped = hit;
+    if (stamped.sender_id == 0) stamped.sender_id = local_player_id();
+    const auto b = encode_peer_destroyable_hit(stamped);
+    return b && send_reliable(connection_, *b);
+}
+bool LanSession::send_phys_state_bulk(const PhysStateBulk& bulk, bool reliable)
+{
+    const auto b = is_host() ? encode_phys_state_bulk(bulk)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && broadcast_ready(*b, reliable);
+}
+bool LanSession::send_phys_impulse(const PhysImpulseEvent& ev, std::uint64_t exclude_peer_id)
+{
+    const auto b = encode_phys_impulse(ev);
+    if (!b) return false;
+    if (is_host()) return broadcast_ready(*b, true, exclude_peer_id);
+    return state_ == State::connected && world_create_seen_ && send_reliable(connection_, *b);
+}
+bool LanSession::send_corpse_pose(const CorpsePoseBulk& bulk, bool reliable)
+{
+    const auto b = is_host() ? encode_corpse_pose(bulk)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && broadcast_ready(*b, reliable);
+}
+bool LanSession::send_corpse_drag(const CorpseDragEvent& ev)
+{
+    if (is_host() || state_ != State::connected || !world_create_seen_) return false;
+    CorpseDragEvent stamped = ev;
+    if (stamped.sender_id == 0) stamped.sender_id = local_player_id();
+    const auto b = encode_corpse_drag(stamped);
+    return b && send_reliable(connection_, *b);
+}
+bool LanSession::send_world_object_spawn(const WorldObjectSpawn& ev, std::uint64_t exclude_peer_id)
+{
+    const auto b = is_host() ? encode_world_object_spawn(ev)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && broadcast_connected(*b, true, exclude_peer_id);
+}
+bool LanSession::send_world_object_remove(const WorldObjectRemove& ev, std::uint64_t exclude_peer_id)
+{
+    const auto b = is_host() ? encode_world_object_remove(ev)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && broadcast_connected(*b, true, exclude_peer_id);
+}
+bool LanSession::send_static_released(const StaticReleasedBulk& bulk, std::uint64_t exclude_peer_id)
+{
+    const auto b = is_host() ? encode_static_released(bulk)
+                             : std::expected<WireBytes, const char*>{std::unexpected("Host only")};
+    return b && broadcast_connected(*b, true, exclude_peer_id);
+}
+bool LanSession::send_despawn_request(const DespawnRequest& req)
+{
+    if (is_host() || state_ != State::connected || !world_create_seen_) return false;
+    const auto b = encode_despawn_request(req);
+    return b && send_reliable(connection_, *b);
+}
+bool LanSession::send_peer_mine_plant(const PeerMinePlant& plant)
+{
+    if (is_host() || state_ != State::connected || !world_create_seen_) return false;
+    const auto b = encode_peer_mine_plant(plant);
+    return b && send_reliable(connection_, *b);
+}
+
+std::vector<JoinDestroyedObjects> LanSession::take_join_destroyed_objects() { return std::exchange(join_destroyed_objects_in_, {}); }
+std::vector<DestroyableDestroy> LanSession::take_destroyable_destroys() { return std::exchange(destroyable_destroys_in_, {}); }
+std::vector<ExplosiveExplode> LanSession::take_explosive_explodes() { return std::exchange(explosive_explodes_in_, {}); }
+std::vector<FromPeer<PeerDestroyableHit>> LanSession::take_peer_destroyable_hits() { return std::exchange(peer_destroyable_hits_in_, {}); }
+std::vector<PhysStateBulk> LanSession::take_phys_state_bulks() { return std::exchange(phys_state_bulks_in_, {}); }
+std::vector<FromPeer<PhysImpulseEvent>> LanSession::take_phys_impulses() { return std::exchange(phys_impulses_in_, {}); }
+std::vector<CorpsePoseBulk> LanSession::take_corpse_poses() { return std::exchange(corpse_poses_in_, {}); }
+std::vector<FromPeer<CorpseDragEvent>> LanSession::take_corpse_drags() { return std::exchange(corpse_drags_in_, {}); }
+std::vector<WorldObjectSpawn> LanSession::take_world_object_spawns() { return std::exchange(world_object_spawns_in_, {}); }
+std::vector<WorldObjectRemove> LanSession::take_world_object_removes() { return std::exchange(world_object_removes_in_, {}); }
+std::vector<StaticReleasedBulk> LanSession::take_static_releaseds() { return std::exchange(static_releaseds_in_, {}); }
+std::vector<FromPeer<DespawnRequest>> LanSession::take_despawn_requests() { return std::exchange(despawn_requests_in_, {}); }
+std::vector<FromPeer<PeerMinePlant>> LanSession::take_peer_mine_plants() { return std::exchange(peer_mine_plants_in_, {}); }
+
+bool LanSession::send_voice(const VoicePacket& packet)
+{
+    if (is_host() || state_ != State::connected || !world_create_seen_)
+        return false;
+    const auto b = encode_voice_packet(packet);
+    return b && send_unreliable(connection_, *b);
+}
+
+bool LanSession::send_voice_to(std::uint64_t peer_id, const VoicePacket& packet)
+{
+    if (!is_host())
+        return false;
+    auto* slot = find_peer(peer_id);
+    if (!slot || slot->state != State::connected || slot->world_rows_state != WorldRowsState::sent)
+        return false;
+    const auto b = encode_voice_packet(packet);
+    return b && send_unreliable(slot->connection, *b);
+}
+
+std::vector<FromPeer<TimedVoicePacket>> LanSession::take_host_voice_packets()
+{
+    const std::uint64_t now_ms = voice_steady_ms();
+    std::vector<FromPeer<TimedVoicePacket>> out;
+    out.reserve(host_voice_packets_in_.size());
+    while (!host_voice_packets_in_.empty())
+    {
+        auto item = std::move(host_voice_packets_in_.front());
+        host_voice_packets_in_.pop_front();
+        if (now_ms >= item.value.recv_ms && (now_ms - item.value.recv_ms) > voice_max_queue_age_ms)
+            continue;
+        out.push_back(std::move(item));
+    }
+    return out;
+}
+
+std::vector<TimedVoicePacket> LanSession::take_peer_voice_packets()
+{
+    const std::uint64_t now_ms = voice_steady_ms();
+    std::vector<TimedVoicePacket> out;
+    out.reserve(peer_voice_packets_in_.size());
+    while (!peer_voice_packets_in_.empty())
+    {
+        auto item = std::move(peer_voice_packets_in_.front());
+        peer_voice_packets_in_.pop_front();
+        if (now_ms >= item.recv_ms && (now_ms - item.recv_ms) > voice_max_queue_age_ms)
+            continue;
+        out.push_back(std::move(item));
+    }
+    return out;
+}
+
+bool LanSession::send_peer_level_request(const PeerLevelRequest& req)
+{
+    if (is_host() || state_ != State::connected || !world_create_seen_ || !rules().allow_level_change)
         return false;
     const auto bytes = encode_peer_level_request(req);
     return bytes && send_reliable(connection_, *bytes);
@@ -1694,7 +2839,7 @@ bool LanSession::send_peer_level_request(const PeerLevelRequest& req)
 
 bool LanSession::send_peer_quicksave_request(const PeerSaveRequest& req)
 {
-    if (is_host() || state_ != State::connected || !world_create_seen_)
+    if (is_host() || state_ != State::connected || !world_create_seen_ || !rules().allow_save_load)
         return false;
     const auto bytes = encode_peer_quicksave_request(req);
     return bytes && send_reliable(connection_, *bytes);
@@ -1702,7 +2847,7 @@ bool LanSession::send_peer_quicksave_request(const PeerSaveRequest& req)
 
 bool LanSession::send_peer_load_last_save_request(const PeerLoadRequest& req)
 {
-    if (is_host() || state_ != State::connected || !world_create_seen_)
+    if (is_host() || state_ != State::connected || !world_create_seen_ || !rules().allow_save_load)
         return false;
     const auto bytes = encode_peer_load_last_save_request(req);
     return bytes && send_reliable(connection_, *bytes);
@@ -1902,13 +3047,14 @@ void LanSession::accept_hello(ConnHandle conn, std::span<const std::uint8_t> pac
 
     if (!mismatch)
     {
-        const auto accepted_pkt = encode_hello_accepted(local_hello_.player_id, local_hello_.nickname);
+        const auto accepted_pkt = encode_hello_accepted(local_hello_.player_id, local_hello_.nickname, local_rules_);
         std::optional<std::string> saved_faction;
         if (returning_peer_lookup_)
             saved_faction = returning_peer_lookup_(peer->player_id, peer->nickname);
         if (saved_faction && !saved_faction->empty())
         {
-            if (send_reliable(conn, accepted_pkt) && send_reliable(conn, character_accepted))
+            const auto ok_pkt = encode_character_accepted(0, "");
+            if (send_reliable(conn, accepted_pkt) && send_reliable(conn, ok_pkt))
             {
                 if (auto* slot = find_peer_by_conn(conn))
                 {
@@ -1925,13 +3071,18 @@ void LanSession::accept_hello(ConnHandle conn, std::span<const std::uint8_t> pac
                 drop_host_peer(conn, "Cannot resume returning xrRazom peer", failure);
             return;
         }
-        if (send_reliable(conn, accepted_pkt) && send_reliable(conn, lobby_show_start))
+        ShowStartInfo start = show_start_provider_ ? show_start_provider_() : ShowStartInfo{};
+        if (!valid_show_start(start))
+            start = ShowStartInfo{};
+        const auto start_pkt = encode_show_start(start);
+        if (send_reliable(conn, accepted_pkt) && send_reliable(conn, start_pkt))
         {
             if (auto* slot = find_peer_by_conn(conn))
             {
                 slot->peer_id = peer->player_id;
                 slot->peer_nickname = peer->nickname;
                 slot->returning_peer = false;
+                slot->show_start = std::move(start);
                 slot->state = State::connected;
                 slot->character_state = CharacterState::choosing;
                 sync_host_aggregate_state();
@@ -1952,24 +3103,50 @@ void LanSession::accept_hello(ConnHandle conn, std::span<const std::uint8_t> pac
     drop_host_peer(conn, std::string(hello_error_text(*mismatch)), reason_code(*mismatch), sent_diff);
 }
 
-bool LanSession::select_character(std::string_view faction)
+bool LanSession::select_character(const PeerCharacterChoice& choice)
 {
-    if (is_host() || character_state_ != CharacterState::choosing || !valid_faction(faction))
+    if (is_host() || character_state_ != CharacterState::choosing || !valid_faction(choice.faction))
+        return false;
+    if (show_start_in_ && !show_start_in_->faction.empty() && choice.faction != show_start_in_->faction)
+        return false;
+    if (choice.money > max_character_money || choice.loadout.size() > max_character_loadout_items)
+        return false;
+    for (const auto& sec : choice.loadout)
+        if (!valid_section_name(sec))
+            return false;
+    if (!choice.name.empty() && !valid_peer_nickname(choice.name))
+        return false;
+    if (!choice.icon.empty() && !valid_icon_name(choice.icon))
         return false;
 
     WireWriter packet;
     packet.u8(static_cast<std::uint8_t>(MessageType::PEER_CHARACTER_SELECT));
     packet.u64(local_hello_.player_id);
-    packet.string(faction);
-    packet.u32(0); // Starting money will be assigned by the host world.
-    packet.u16(0); // No client-supplied items in the lobby.
+    packet.string(choice.faction);
+    packet.u32(choice.money);
+    packet.u16(static_cast<std::uint16_t>(choice.loadout.size()));
+    for (const auto& sec : choice.loadout)
+        packet.string(sec);
+    packet.string(choice.name);
+    packet.string(choice.icon);
+    if (!packet.good())
+        return false;
     const auto bytes = std::move(packet).take();
     if (!send_reliable(connection_, bytes))
         return false;
-    faction_ = faction;
+    pending_character_choice_ = choice;
+    character_error_key_.clear();
+    faction_ = choice.faction;
     character_state_ = CharacterState::submitting;
     deadline_ = Clock::now() + handshake_timeout;
     return true;
+}
+
+bool LanSession::select_character(std::string_view faction)
+{
+    PeerCharacterChoice choice;
+    choice.faction = std::string(faction);
+    return select_character(choice);
 }
 
 bool LanSession::receive_host_character(ConnHandle conn, std::span<const std::uint8_t> packet)
@@ -1982,36 +3159,121 @@ bool LanSession::receive_host_character(ConnHandle conn, std::span<const std::ui
         selection.u8() != static_cast<std::uint8_t>(MessageType::PEER_CHARACTER_SELECT) ||
         selection.u64() != slot->peer_id)
         return false;
-    const auto faction = selection.string();
-    if (!valid_faction(faction) || selection.u32() != 0 || selection.u16() != 0 || !selection.finished())
+    PeerCharacterChoice choice;
+    choice.faction = selection.string();
+    choice.money = selection.u32();
+    const std::uint16_t loadout_count = selection.u16();
+    if (!selection.good() || loadout_count > max_character_loadout_items)
         return false;
-    if (!send_reliable(conn, character_accepted))
+    choice.loadout.reserve(loadout_count);
+    for (std::uint16_t i = 0; i < loadout_count; ++i)
+        choice.loadout.emplace_back(selection.string());
+    choice.name = selection.string();
+    choice.icon = selection.string();
+    if (!selection.finished())
+        return false;
+
+    auto reject = [&](std::string_view err_key)
+    {
+        if (!send_reliable(conn, encode_character_accepted(1, err_key)))
+            drop_host_peer(conn, "Cannot reject xrRazom character selection", failure);
+        return true;
+    };
+
+    if (!valid_faction(choice.faction) ||
+        (!slot->show_start.faction.empty() && choice.faction != slot->show_start.faction))
+        return reject("ui_xrr_lan_character_failed");
+
+    if (!choice.name.empty())
+    {
+        if (!valid_peer_nickname(choice.name))
+            return reject("ui_xrr_lan_nick_invalid");
+        const std::string chosen_key = normalize_peer_key(choice.name);
+        if (chosen_key == normalize_peer_key(local_hello_.nickname))
+            return reject("ui_xrr_err_duplicate_nickname");
+        for (const auto& other : host_peers_)
+        {
+            if (other.connection == conn || other.state != State::connected)
+                continue;
+            if (!chosen_key.empty() && normalize_peer_key(other.peer_nickname) == chosen_key)
+                return reject("ui_xrr_err_duplicate_nickname");
+        }
+    }
+
+    if (choice.money > max_character_money)
+        return reject("ui_xrr_lan_character_invalid_loadout");
+    for (const auto& sec : choice.loadout)
+        if (!valid_section_name(sec))
+            return reject("ui_xrr_lan_character_invalid_loadout");
+    if (!choice.icon.empty() && !valid_icon_name(choice.icon))
+        return reject("ui_xrr_lan_character_invalid_loadout");
+
+    if (character_validator_)
+    {
+        const std::string err_key = character_validator_(slot->peer_id, slot->peer_nickname, slot->show_start, choice);
+        if (!err_key.empty())
+            return reject(err_key);
+    }
+
+    if (!send_reliable(conn, encode_character_accepted(0, "")))
     {
         drop_host_peer(conn, "Cannot confirm xrRazom character selection", failure);
         return true;
     }
-    slot->faction = faction;
+    slot->faction = choice.faction;
+    if (!choice.name.empty())
+        slot->peer_nickname = choice.name;
     slot->character_state = CharacterState::selected;
     return true;
 }
 
 bool LanSession::receive_guest_character(std::span<const std::uint8_t> packet)
 {
-    if (character_state_ == CharacterState::unavailable && std::ranges::equal(packet, lobby_show_start))
+    if (character_state_ == CharacterState::unavailable)
     {
-        returning_peer_ = false;
-        character_state_ = CharacterState::choosing;
-    }
-    else if (character_state_ == CharacterState::unavailable && std::ranges::equal(packet, character_accepted))
-    {
-        returning_peer_ = true;
-        character_state_ = CharacterState::selected;
-    }
-    else if (character_state_ == CharacterState::submitting && std::ranges::equal(packet, character_accepted))
-        character_state_ = CharacterState::selected;
-    else
+        if (auto start = decode_show_start(packet))
+        {
+            show_start_in_ = std::move(*start);
+            character_error_key_.clear();
+            returning_peer_ = false;
+            character_state_ = CharacterState::choosing;
+            return true;
+        }
+        if (auto accepted = decode_character_accepted(packet); accepted && accepted->status == 0)
+        {
+            returning_peer_ = true;
+            character_error_key_.clear();
+            character_state_ = CharacterState::selected;
+            return true;
+        }
         return false;
-    return true;
+    }
+    if (character_state_ == CharacterState::submitting)
+    {
+        auto accepted = decode_character_accepted(packet);
+        if (!accepted)
+            return false;
+        if (accepted->status == 0)
+        {
+            confirmed_character_choice_ = std::move(pending_character_choice_);
+            pending_character_choice_.reset();
+            if (confirmed_character_choice_ && !confirmed_character_choice_->name.empty())
+                local_hello_.nickname = confirmed_character_choice_->name;
+            character_error_key_.clear();
+            character_state_ = CharacterState::selected;
+        }
+        else
+        {
+            pending_character_choice_.reset();
+            character_error_key_ = accepted->error_key.empty()
+                ? std::string("ui_xrr_lan_character_failed")
+                : std::move(accepted->error_key);
+            deadline_ = {};
+            character_state_ = CharacterState::choosing;
+        }
+        return true;
+    }
+    return false;
 }
 
 void LanSession::receive_fixture_delta(std::span<const std::uint8_t> packet)
@@ -2114,7 +3376,8 @@ void LanSession::receive_host(ConnHandle conn, std::span<const std::uint8_t> pac
         return;
     }
     const auto type = static_cast<MessageType>(packet.front());
-    if (!reliable && type != MessageType::PLAYER_STATE && type != MessageType::ALIFE_NPC_STATE_BULK)
+    if (!reliable && type != MessageType::PLAYER_STATE && type != MessageType::ALIFE_NPC_STATE_BULK &&
+        type != MessageType::DETECTOR_BEEP && type != MessageType::PLAYER_VOICE)
     {
         drop_host_peer(conn, "Unexpected xrRazom LAN message", reason_code(HelloError::unexpected_message));
         return;
@@ -2214,6 +3477,373 @@ void LanSession::receive_host(ConnHandle conn, std::span<const std::uint8_t> pac
             return;
         }
         info_events_in_.push_back({sender_id, InfoPortionEvent(std::move(*disable))});
+    }
+    else if (type == MessageType::NPC_LOCK || type == MessageType::NPC_UNLOCK)
+    {
+        const auto event = decode_npc_lock(packet);
+        if (!peer_world_sent || !event || npc_lock_events_.size() >= 128)
+        {
+            drop_host_peer(conn, "Invalid xrRazom NPC lock", env_sync_failed);
+            return;
+        }
+        npc_lock_events_.push_back({sender_id, *event});
+    }
+    else if (type == MessageType::CONTAINER_OPEN)
+    {
+        const auto open = decode_container_open(packet);
+        if (!peer_world_sent || !open || container_opens_in_.size() >= 128)
+        {
+            drop_host_peer(conn, "Invalid xrRazom CONTAINER_OPEN message", item_sync_failed);
+            return;
+        }
+        container_opens_in_.push_back({sender_id, *open});
+    }
+    else if (type == MessageType::MONEY_TRANSFER)
+    {
+        const auto transfer = decode_money_transfer(packet);
+        if (!peer_world_sent || !transfer || transfer->kind != MoneyTransferKind::transfer_request ||
+            money_transfers_in_.size() >= 128)
+        {
+            drop_host_peer(conn, "Invalid xrRazom MONEY_TRANSFER message", item_sync_failed);
+            return;
+        }
+        money_transfers_in_.push_back({sender_id, *transfer});
+    }
+    else if (type == MessageType::QUEST_LIST_REQUEST)
+    {
+        const auto req = decode_quest_list_request(packet);
+        if (!peer_world_sent || !req || quest_list_requests_in_.size() >= 128)
+        {
+            drop_host_peer(conn, "Invalid xrRazom QUEST_LIST_REQUEST message", env_sync_failed);
+            return;
+        }
+        quest_list_requests_in_.push_back({sender_id, *req});
+    }
+    else if (type == MessageType::QUEST_ACCEPT)
+    {
+        const auto req = decode_quest_accept(packet);
+        if (!peer_world_sent || !req || quest_accepts_in_.size() >= 128)
+        {
+            drop_host_peer(conn, "Invalid xrRazom QUEST_ACCEPT message", env_sync_failed);
+            return;
+        }
+        quest_accepts_in_.push_back({sender_id, *req});
+    }
+    else if (type == MessageType::QUEST_SKIP)
+    {
+        const auto req = decode_quest_skip(packet);
+        if (!peer_world_sent || !req || quest_skips_in_.size() >= 128)
+        {
+            drop_host_peer(conn, "Invalid xrRazom QUEST_SKIP message", env_sync_failed);
+            return;
+        }
+        quest_skips_in_.push_back({sender_id, *req});
+    }
+    else if (type == MessageType::ACTOR_SHOTS)
+    {
+        const auto shots = decode_actor_shots(packet);
+        if (!peer_world_sent || !shots || shots->player_id != sender_id || actor_shots_in_.size() >= 128)
+        {
+            drop_host_peer(conn, "Invalid xrRazom ACTOR_SHOTS message", env_sync_failed);
+            return;
+        }
+        actor_shots_in_.push_back({sender_id, std::move(*shots)});
+    }
+    else if (type == MessageType::PLAYER_GRENADE_THROW)
+    {
+        const auto grenade = decode_player_grenade_throw(packet);
+        if (!peer_world_sent || !grenade || grenade->player_id != sender_id || player_grenades_in_.size() >= 128)
+        {
+            drop_host_peer(conn, "Invalid xrRazom PLAYER_GRENADE_THROW message", env_sync_failed);
+            return;
+        }
+        player_grenades_in_.push_back({sender_id, std::move(*grenade)});
+    }
+    else if (type == MessageType::PEER_ACTOR_HIT)
+    {
+        const auto hit = decode_peer_actor_hit(packet);
+        if (!peer_world_sent || !hit || hit->attacker_id != sender_id || peer_actor_hits_in_.size() >= 128)
+        {
+            drop_host_peer(conn, "Invalid xrRazom PEER_ACTOR_HIT message", env_sync_failed);
+            return;
+        }
+        if (local_rules_.friendly_fire)
+            peer_actor_hits_in_.push_back({sender_id, *hit});
+    }
+    else if (type == MessageType::PEER_ANIM)
+    {
+        const auto anim = decode_peer_anim(packet);
+        if (!peer_world_sent || !anim || anim->player_id != sender_id || peer_anims_in_.size() >= 128)
+        {
+            drop_host_peer(conn, "Invalid xrRazom PEER_ANIM message", env_sync_failed);
+            return;
+        }
+        peer_anims_in_.push_back({sender_id, std::move(*anim)});
+    }
+    else if (type == MessageType::PEER_PUSH)
+    {
+        const auto push = decode_peer_push(packet);
+        if (!peer_world_sent || !push || push->pusher_id != sender_id || peer_pushes_in_.size() >= 128)
+        {
+            drop_host_peer(conn, "Invalid xrRazom PEER_PUSH message", env_sync_failed);
+            return;
+        }
+        peer_pushes_in_.push_back({sender_id, *push});
+    }
+    else if (type == MessageType::WOUNDED_STATE)
+    {
+        const auto event = decode_wounded_state(packet);
+        if (!peer_world_sent || !event || wounded_events_in_.size() >= 128 ||
+            event->sub == WoundedSub::rescue_result || event->sub == WoundedSub::script_rescue)
+        {
+            drop_host_peer(conn, "Invalid xrRazom WOUNDED_STATE message", env_sync_failed);
+            return;
+        }
+        wounded_events_in_.push_back({sender_id, std::move(*event)});
+    }
+    else if (type == MessageType::PEER_DISGUISE)
+    {
+        const auto disg = decode_peer_disguise(MessageType::PEER_DISGUISE, packet);
+        if (!peer_world_sent || !disg || disg->player_id != sender_id || peer_disguises_in_.size() >= 128)
+        {
+            drop_host_peer(conn, "Invalid xrRazom PEER_DISGUISE message", env_sync_failed);
+            return;
+        }
+        peer_disguises_in_.push_back({sender_id, std::move(*disg)});
+    }
+    else if (type == MessageType::PEER_FACTION_CHANGE)
+    {
+        const auto fac = decode_peer_faction_change(packet);
+        if (!peer_world_sent || !fac || fac->player_id != sender_id || peer_faction_changes_in_.size() >= 128)
+        {
+            drop_host_peer(conn, "Invalid xrRazom PEER_FACTION_CHANGE message", env_sync_failed);
+            return;
+        }
+        peer_faction_changes_in_.push_back({sender_id, std::move(*fac)});
+    }
+    else if (type == MessageType::TIME_ADVANCE_REQUEST)
+    {
+        const auto req = decode_time_advance_request(packet);
+        if (!peer_world_sent || !req || time_advance_reqs_in_.size() >= 64)
+        {
+            drop_host_peer(conn, "Invalid xrRazom TIME_ADVANCE_REQUEST message", env_sync_failed);
+            return;
+        }
+        time_advance_reqs_in_.push_back({sender_id, *req});
+    }
+    else if (type == MessageType::SLEEP_REQUEST)
+    {
+        const auto req = decode_sleep_request(packet);
+        if (!peer_world_sent || !req || sleep_reqs_in_.size() >= 64)
+        {
+            drop_host_peer(conn, "Invalid xrRazom SLEEP_REQUEST message", env_sync_failed);
+            return;
+        }
+        sleep_reqs_in_.push_back({sender_id, *req});
+    }
+    else if (type == MessageType::PULSE_ANOMALY)
+    {
+        const auto ev = decode_pulse_anomaly(packet);
+        if (!peer_world_sent || !ev || pulse_anomalies_in_.size() >= 128)
+        {
+            drop_host_peer(conn, "Invalid xrRazom PULSE_ANOMALY message", env_sync_failed);
+            return;
+        }
+        pulse_anomalies_in_.push_back({sender_id, *ev});
+    }
+    else if (type == MessageType::ARTIFACT_REVEAL)
+    {
+        const auto ev = decode_artifact_reveal(packet);
+        if (!peer_world_sent || !ev || artifact_reveals_in_.size() >= 128)
+        {
+            drop_host_peer(conn, "Invalid xrRazom ARTIFACT_REVEAL message", env_sync_failed);
+            return;
+        }
+        artifact_reveals_in_.push_back({sender_id, *ev});
+    }
+    else if (type == MessageType::DETECTOR_BEEP)
+    {
+        if (!peer_world_sent)
+            return;
+        const auto ev = decode_detector_beep(packet);
+        if (!ev || ev->player_id != sender_id)
+            return;
+        if (detector_beeps_in_.size() >= 64)
+            detector_beeps_in_.erase(detector_beeps_in_.begin());
+        detector_beeps_in_.push_back({sender_id, *ev});
+    }
+    else if (type == MessageType::PEER_TELEPORT_REQUEST)
+    {
+        const auto req = decode_peer_teleport_request(packet);
+        if (!peer_world_sent || !req || peer_teleport_reqs_in_.size() >= 64)
+        {
+            drop_host_peer(conn, "Invalid xrRazom PEER_TELEPORT_REQUEST message", env_sync_failed);
+            return;
+        }
+        peer_teleport_reqs_in_.push_back({sender_id, std::move(*req)});
+    }
+    else if (type == MessageType::ALIFE_TELEPORT)
+    {
+        // ALIFE_TELEPORT is jf=1 and may arrive before peer_world_sent.
+        const auto ev = decode_alife_teleport(packet);
+        if (!ev || alife_teleports_in_.size() >= 128)
+        {
+            drop_host_peer(conn, "Invalid xrRazom ALIFE_TELEPORT message", env_sync_failed);
+            return;
+        }
+        alife_teleports_in_.push_back({sender_id, std::move(*ev)});
+    }
+    else if (type == MessageType::ROUTE_OPENED)
+    {
+        const auto rp = decode_route_opened(packet);
+        if (!peer_world_sent || !rp || route_openeds_in_.size() >= 128)
+        {
+            drop_host_peer(conn, "Invalid xrRazom ROUTE_OPENED message", env_sync_failed);
+            return;
+        }
+        route_openeds_in_.push_back({sender_id, std::move(*rp)});
+    }
+    else if (type == MessageType::MAP_SPOT_DELTA)
+    {
+        const auto d = decode_map_spot_delta(packet);
+        if (!peer_world_sent || !d || map_spot_deltas_in_.size() >= 256)
+        {
+            drop_host_peer(conn, "Invalid xrRazom MAP_SPOT_DELTA message", env_sync_failed);
+            return;
+        }
+        map_spot_deltas_in_.push_back({sender_id, std::move(*d)});
+    }
+    else if (type == MessageType::MAP_MARK)
+    {
+        const auto ev = decode_map_mark(packet);
+        if (!peer_world_sent || !ev || ev->op == MapMarkOp::snapshot || map_marks_in_.size() >= 256)
+        {
+            drop_host_peer(conn, "Invalid xrRazom MAP_MARK message", env_sync_failed);
+            return;
+        }
+        map_marks_in_.push_back({sender_id, std::move(*ev)});
+    }
+    else if (type == MessageType::PLAYER_TAG)
+    {
+        // Reach is CONNECTED; require owner == sender_id to prevent spoofing.
+        const auto ev = decode_player_tag(packet);
+        if (!ev || ev->owner != sender_id || player_tags_in_.size() >= 128)
+        {
+            drop_host_peer(conn, "Invalid xrRazom PLAYER_TAG message", env_sync_failed);
+            return;
+        }
+        player_tags_in_.push_back({sender_id, std::move(*ev)});
+    }
+    else if (type == MessageType::RANKING_REQUEST)
+    {
+        const auto req = decode_ranking_request(packet);
+        if (!peer_world_sent || !req || ranking_requests_in_.size() >= 32)
+        {
+            drop_host_peer(conn, "Invalid xrRazom RANKING_REQUEST message", env_sync_failed);
+            return;
+        }
+        ranking_requests_in_.push_back({sender_id, *req});
+    }
+    else if (type == MessageType::PDA_STASH_REVEAL)
+    {
+        const auto rev = decode_pda_stash_reveal(packet);
+        if (!peer_world_sent || !rev || pda_stash_reveals_in_.size() >= 64)
+        {
+            drop_host_peer(conn, "Invalid xrRazom PDA_STASH_REVEAL message", env_sync_failed);
+            return;
+        }
+        pda_stash_reveals_in_.push_back({sender_id, std::move(*rev)});
+    }
+    else if (type == MessageType::ACHIEVEMENT_EARNED)
+    {
+        const auto name = decode_named_unlock(MessageType::ACHIEVEMENT_EARNED, packet);
+        if (!peer_world_sent || !name || achievement_earneds_in_.size() >= 128)
+        {
+            drop_host_peer(conn, "Invalid xrRazom ACHIEVEMENT_EARNED message", env_sync_failed);
+            return;
+        }
+        achievement_earneds_in_.push_back({sender_id, std::move(*name)});
+    }
+    else if (type == MessageType::ENCYCLOPEDIA_UNLOCKED)
+    {
+        const auto sec = decode_named_unlock(MessageType::ENCYCLOPEDIA_UNLOCKED, packet);
+        if (!peer_world_sent || !sec || encyclopedia_unlockeds_in_.size() >= 128)
+        {
+            drop_host_peer(conn, "Invalid xrRazom ENCYCLOPEDIA_UNLOCKED message", env_sync_failed);
+            return;
+        }
+        encyclopedia_unlockeds_in_.push_back({sender_id, std::move(*sec)});
+    }
+    else if (type == MessageType::PEER_DESTROYABLE_HIT)
+    {
+        const auto hit = decode_peer_destroyable_hit(packet);
+        if (!peer_world_sent || !hit || hit->sender_id != sender_id || peer_destroyable_hits_in_.size() >= 128)
+        {
+            drop_host_peer(conn, "Invalid xrRazom PEER_DESTROYABLE_HIT message", env_sync_failed);
+            return;
+        }
+        peer_destroyable_hits_in_.push_back({sender_id, *hit});
+    }
+    else if (type == MessageType::PHYS_IMPULSE)
+    {
+        const auto imp = decode_phys_impulse(packet);
+        if (!peer_world_sent || !imp || phys_impulses_in_.size() >= 128)
+        {
+            drop_host_peer(conn, "Invalid xrRazom PHYS_IMPULSE message", env_sync_failed);
+            return;
+        }
+        phys_impulses_in_.push_back({sender_id, *imp});
+    }
+    else if (type == MessageType::CORPSE_DRAG)
+    {
+        const auto drag = decode_corpse_drag(packet);
+        if (!peer_world_sent || !drag || drag->sender_id != sender_id || corpse_drags_in_.size() >= 64)
+        {
+            drop_host_peer(conn, "Invalid xrRazom CORPSE_DRAG message", env_sync_failed);
+            return;
+        }
+        corpse_drags_in_.push_back({sender_id, *drag});
+    }
+    else if (type == MessageType::DESPAWN_REQUEST)
+    {
+        const auto req = decode_despawn_request(packet);
+        if (!peer_world_sent || !req || despawn_requests_in_.size() >= 128)
+        {
+            drop_host_peer(conn, "Invalid xrRazom DESPAWN_REQUEST message", env_sync_failed);
+            return;
+        }
+        despawn_requests_in_.push_back({sender_id, std::move(*req)});
+    }
+    else if (type == MessageType::PEER_MINE_PLANT)
+    {
+        const auto mine = decode_peer_mine_plant(packet);
+        if (!peer_world_sent || !mine || peer_mine_plants_in_.size() >= 32)
+        {
+            drop_host_peer(conn, "Invalid xrRazom PEER_MINE_PLANT message", env_sync_failed);
+            return;
+        }
+        peer_mine_plants_in_.push_back({sender_id, std::move(*mine)});
+    }
+    else if (type == MessageType::PLAYER_VOICE)
+    {
+        auto voice = decode_voice_packet(packet);
+        if (!voice)
+        {
+            voice_rate_limiter_.record_invalid();
+            return;
+        }
+        // Only live peers may speak, and claimed speaker_id must match sending connection (never 0).
+        if (!peer_world_sent || sender_id == 0 || voice->speaker_id != sender_id)
+        {
+            voice_rate_limiter_.record_invalid();
+            return;
+        }
+        const std::uint64_t now_ms = voice_steady_ms();
+        if (!voice_rate_limiter_.allow(sender_id, now_ms))
+            return;
+        if (host_voice_packets_in_.size() >= max_buffered_voice_packets)
+            host_voice_packets_in_.pop_front();
+        host_voice_packets_in_.push_back({sender_id, TimedVoicePacket{std::move(*voice), now_ms}});
     }
     else if (type == MessageType::INTERACT)
     {
@@ -2369,6 +3999,8 @@ void LanSession::receive_host(ConnHandle conn, std::span<const std::uint8_t> pac
             drop_host_peer(conn, "Unexpected xrRazom PEER_LEVEL_REQUEST message", reason_code(HelloError::unexpected_message));
             return;
         }
+        if (!local_rules_.allow_level_change)
+            return;
         if (auto req = decode_peer_level_request(packet))
             peer_level_request_in_ = *req;
     }
@@ -2379,6 +4011,8 @@ void LanSession::receive_host(ConnHandle conn, std::span<const std::uint8_t> pac
             drop_host_peer(conn, "Unexpected xrRazom PEER_QUICKSAVE_REQUEST message", reason_code(HelloError::unexpected_message));
             return;
         }
+        if (!local_rules_.allow_save_load)
+            return;
         if (auto req = decode_peer_quicksave_request(packet))
             peer_save_request_in_ = std::move(*req);
     }
@@ -2389,6 +4023,8 @@ void LanSession::receive_host(ConnHandle conn, std::span<const std::uint8_t> pac
             drop_host_peer(conn, "Unexpected xrRazom PEER_LOAD_LAST_SAVE_REQUEST message", reason_code(HelloError::unexpected_message));
             return;
         }
+        if (!local_rules_.allow_save_load)
+            return;
         if (auto req = decode_peer_load_last_save_request(packet))
             peer_load_request_in_ = std::move(*req);
     }
@@ -2406,13 +4042,35 @@ void LanSession::receive_guest(std::span<const std::uint8_t> packet, bool reliab
         return;
     }
     const auto type = static_cast<MessageType>(packet.front());
-    if (!reliable && type != MessageType::PLAYER_STATE && type != MessageType::ALIFE_NPC_STATE_BULK)
+    if (!reliable && type != MessageType::PLAYER_STATE && type != MessageType::ALIFE_NPC_STATE_BULK &&
+        type != MessageType::ARTIFACT_POS && type != MessageType::DETECTOR_BEEP &&
+        type != MessageType::PHYS_STATE_BULK && type != MessageType::CORPSE_POSE &&
+        type != MessageType::PLAYER_VOICE)
     {
         drop("Unexpected xrRazom LAN message", reason_code(HelloError::unexpected_message));
         return;
     }
     if (state_ == State::connected)
     {
+        if (type == MessageType::HOST_RULES)
+        {
+            const auto update = packet.size() == 3 ? HostRules::decode(packet[1], packet[2]) : std::nullopt;
+            if (!update)
+                drop("Malformed xrRazom host rules", reason_code(HelloError::malformed));
+            else
+                remote_rules_ = update;
+            return;
+        }
+        if (type == MessageType::PLAYER_VOICE)
+        {
+            auto voice = decode_voice_packet(packet);
+            if (!voice || !world_create_seen_)
+                return;
+            if (peer_voice_packets_in_.size() >= max_buffered_voice_packets)
+                peer_voice_packets_in_.pop_front();
+            peer_voice_packets_in_.push_back(TimedVoicePacket{std::move(*voice), voice_steady_ms()});
+            return;
+        }
         if (type == MessageType::SESSION_RESET)
         {
             auto kind = decode_session_reset(packet);
@@ -2697,6 +4355,548 @@ void LanSession::receive_guest(std::span<const std::uint8_t> packet, bool reliab
                 interact_events_in_.push_back({peer_id_, entry});
             }
         }
+        else if (type == MessageType::NPC_LOCK_RESULT || type == MessageType::NPC_UNLOCK)
+        {
+            const auto event = decode_npc_lock(packet);
+            if (!world_create_seen_ || !event || npc_lock_events_.size() >= 128)
+            {
+                fail_env_sync("Invalid xrRazom NPC lock response");
+                return;
+            }
+            npc_lock_events_.push_back({peer_id_, *event});
+        }
+        else if (type == MessageType::CONTAINER_READY)
+        {
+            const auto ready = decode_container_ready(packet);
+            if (!world_create_seen_ || !ready || container_readies_in_.size() >= 128)
+            {
+                fail_item_sync("Invalid xrRazom CONTAINER_READY response");
+                return;
+            }
+            container_readies_in_.push_back(*ready);
+        }
+        else if (type == MessageType::MONEY_TRANSFER)
+        {
+            const auto transfer = decode_money_transfer(packet);
+            if (!world_create_seen_ || !transfer || transfer->kind == MoneyTransferKind::transfer_request ||
+                money_transfers_in_.size() >= 128)
+            {
+                fail_item_sync("Invalid xrRazom MONEY_TRANSFER response");
+                return;
+            }
+            money_transfers_in_.push_back({peer_id_, *transfer});
+        }
+        else if (type == MessageType::QUEST_LIST_RESPONSE)
+        {
+            const auto rsp = decode_quest_list_response(packet);
+            if (!world_create_seen_ || !rsp || quest_list_responses_in_.size() >= 128)
+            {
+                fail_env_sync("Invalid xrRazom QUEST_LIST_RESPONSE");
+                return;
+            }
+            quest_list_responses_in_.push_back(*rsp);
+        }
+        else if (type == MessageType::QUEST_REWARD)
+        {
+            const auto reward = decode_quest_reward(packet);
+            if (!world_create_seen_ || !reward || quest_rewards_in_.size() >= 128)
+            {
+                fail_env_sync("Invalid xrRazom QUEST_REWARD");
+                return;
+            }
+            quest_rewards_in_.push_back(*reward);
+        }
+        else if (type == MessageType::ACTOR_SHOTS)
+        {
+            const auto shots = decode_actor_shots(packet);
+            if (!world_create_seen_ || !shots || actor_shots_in_.size() >= 128)
+            {
+                fail_env_sync("Invalid xrRazom ACTOR_SHOTS");
+                return;
+            }
+            actor_shots_in_.push_back({peer_id_, std::move(*shots)});
+        }
+        else if (type == MessageType::PLAYER_GRENADE_THROW)
+        {
+            const auto grenade = decode_player_grenade_throw(packet);
+            if (!world_create_seen_ || !grenade || player_grenades_in_.size() >= 128)
+            {
+                fail_env_sync("Invalid xrRazom PLAYER_GRENADE_THROW");
+                return;
+            }
+            player_grenades_in_.push_back({peer_id_, std::move(*grenade)});
+        }
+        else if (type == MessageType::PEER_ACTOR_HIT)
+        {
+            const auto hit = decode_peer_actor_hit(packet);
+            if (!world_create_seen_ || !hit || peer_actor_hits_in_.size() >= 128)
+            {
+                fail_env_sync("Invalid xrRazom PEER_ACTOR_HIT");
+                return;
+            }
+            peer_actor_hits_in_.push_back({peer_id_, *hit});
+        }
+        else if (type == MessageType::PEER_ANIM)
+        {
+            const auto anim = decode_peer_anim(packet);
+            if (!world_create_seen_ || !anim || peer_anims_in_.size() >= 128)
+            {
+                fail_env_sync("Invalid xrRazom PEER_ANIM");
+                return;
+            }
+            peer_anims_in_.push_back({peer_id_, std::move(*anim)});
+        }
+        else if (type == MessageType::PEER_PUSH)
+        {
+            const auto push = decode_peer_push(packet);
+            if (!world_create_seen_ || !push || peer_pushes_in_.size() >= 128)
+            {
+                fail_env_sync("Invalid xrRazom PEER_PUSH");
+                return;
+            }
+            peer_pushes_in_.push_back({peer_id_, *push});
+        }
+        else if (type == MessageType::WOUNDED_STATE)
+        {
+            const auto event = decode_wounded_state(packet);
+            if (!world_create_seen_ || !event || wounded_events_in_.size() >= 128)
+            {
+                fail_env_sync("Invalid xrRazom WOUNDED_STATE");
+                return;
+            }
+            wounded_events_in_.push_back({peer_id_, std::move(*event)});
+        }
+        else if (type == MessageType::ALIFE_NPC_SCRIPT_ANIM)
+        {
+            const auto v = decode_npc_script_anim(packet);
+            if (!world_create_seen_ || !v || npc_script_anims_in_.size() >= 128)
+            { fail_env_sync("Invalid xrRazom ALIFE_NPC_SCRIPT_ANIM"); return; }
+            npc_script_anims_in_.push_back(std::move(*v));
+        }
+        else if (type == MessageType::NPC_SHOTS)
+        {
+            const auto v = decode_npc_shots(packet);
+            if (!world_create_seen_ || !v || npc_shots_in_.size() >= 128)
+            { fail_env_sync("Invalid xrRazom NPC_SHOTS"); return; }
+            npc_shots_in_.push_back(*v);
+        }
+        else if (type == MessageType::GRENADE_THROW)
+        {
+            const auto v = decode_npc_grenade_throw(packet);
+            if (!world_create_seen_ || !v || npc_grenades_in_.size() >= 128)
+            { fail_env_sync("Invalid xrRazom GRENADE_THROW"); return; }
+            npc_grenades_in_.push_back(std::move(*v));
+        }
+        else if (type == MessageType::NPC_STATE_EDGE)
+        {
+            const auto v = decode_npc_state_edge(packet);
+            if (!world_create_seen_ || !v || npc_state_edges_in_.size() >= 128)
+            { fail_env_sync("Invalid xrRazom NPC_STATE_EDGE"); return; }
+            npc_state_edges_in_.push_back(*v);
+        }
+        else if (type == MessageType::MONSTER_ABILITY_EFFECT)
+        {
+            const auto v = decode_monster_ability(packet);
+            if (!world_create_seen_ || !v || monster_abilities_in_.size() >= 128)
+            { fail_env_sync("Invalid xrRazom MONSTER_ABILITY_EFFECT"); return; }
+            monster_abilities_in_.push_back(*v);
+        }
+        else if (type == MessageType::SOUND)
+        {
+            const auto v = decode_npc_sound(packet);
+            if (!world_create_seen_ || !v || npc_sounds_in_.size() >= 128)
+            { fail_env_sync("Invalid xrRazom SOUND"); return; }
+            npc_sounds_in_.push_back(std::move(*v));
+        }
+        else if (type == MessageType::NPC_FLAGS)
+        {
+            const auto v = decode_npc_flags(packet);
+            if (!world_create_seen_ || !v || npc_flags_in_.size() >= 128)
+            { fail_env_sync("Invalid xrRazom NPC_FLAGS"); return; }
+            npc_flags_in_.push_back(*v);
+        }
+        else if (type == MessageType::NPC_INFO_PORTION)
+        {
+            const auto v = decode_npc_info_portion(packet);
+            if (!world_create_seen_ || !v || npc_info_portions_in_.size() >= 128)
+            { fail_env_sync("Invalid xrRazom NPC_INFO_PORTION"); return; }
+            npc_info_portions_in_.push_back(std::move(*v));
+        }
+        else if (type == MessageType::COMMUNITY_RELATIONS)
+        {
+            const auto v = decode_community_relations(packet);
+            if (!world_create_seen_ || !v || community_relations_in_.size() >= 128)
+            { fail_env_sync("Invalid xrRazom COMMUNITY_RELATIONS"); return; }
+            community_relations_in_.push_back(std::move(*v));
+        }
+        else if (type == MessageType::NPC_COMMUNITY_CHANGE)
+        {
+            const auto v = decode_npc_community_change(packet);
+            if (!world_create_seen_ || !v || npc_community_changes_in_.size() >= 128)
+            { fail_env_sync("Invalid xrRazom NPC_COMMUNITY_CHANGE"); return; }
+            npc_community_changes_in_.push_back(std::move(*v));
+        }
+        else if (type == MessageType::DISGUISE_MIRROR)
+        {
+            const auto v = decode_peer_disguise(MessageType::DISGUISE_MIRROR, packet);
+            if (!world_create_seen_ || !v || disguise_mirrors_in_.size() >= 128)
+            { fail_env_sync("Invalid xrRazom DISGUISE_MIRROR"); return; }
+            disguise_mirrors_in_.push_back(std::move(*v));
+        }
+        else if (type == MessageType::DISGUISE_EXPOSE)
+        {
+            const auto v = decode_disguise_expose(packet);
+            if (!world_create_seen_ || !v || disguise_exposes_in_.size() >= 128)
+            { fail_env_sync("Invalid xrRazom DISGUISE_EXPOSE"); return; }
+            disguise_exposes_in_.push_back(*v);
+        }
+        else if (type == MessageType::TELE_GRAB || type == MessageType::TELE_RELEASE)
+        {
+            const auto v = decode_tele_event(packet);
+            if (!world_create_seen_ || !v || tele_events_in_.size() >= 128)
+            { fail_env_sync("Invalid xrRazom TELE event"); return; }
+            tele_events_in_.push_back(*v);
+        }
+        else if (type == MessageType::SLEEP_BEGIN)
+        {
+            const auto v = decode_sleep_begin(packet);
+            if (!world_create_seen_ || !v || sleep_begins_in_.size() >= 16)
+            { fail_env_sync("Invalid xrRazom SLEEP_BEGIN"); return; }
+            sleep_begins_in_.push_back(*v);
+        }
+        else if (type == MessageType::EMISSION)
+        {
+            const auto v = decode_emission(MessageType::EMISSION, packet);
+            if (!world_create_seen_ || !v || emissions_in_.size() >= 32)
+            { fail_env_sync("Invalid xrRazom EMISSION"); return; }
+            emissions_in_.push_back(*v);
+        }
+        else if (type == MessageType::EMISSION_SYNC_WITH)
+        {
+            const auto v = decode_emission(MessageType::EMISSION_SYNC_WITH, packet);
+            if (!world_create_seen_ || !v || emission_syncs_in_.size() >= 32)
+            { fail_env_sync("Invalid xrRazom EMISSION_SYNC_WITH"); return; }
+            emission_syncs_in_.push_back(*v);
+        }
+        else if (type == MessageType::ANOMALY_ZONES_SYNC)
+        {
+            // Scope::WORLD: may arrive across level transitions before WORLD_CREATE.
+            const auto v = decode_anomaly_zones_sync(packet);
+            if (!v || anomaly_zones_in_.size() >= 64)
+            { fail_env_sync("Invalid xrRazom ANOMALY_ZONES_SYNC"); return; }
+            anomaly_zones_in_.push_back(std::move(*v));
+        }
+        else if (type == MessageType::ZONE_STATE)
+        {
+            const auto v = decode_zone_state(packet);
+            if (!world_create_seen_ || !v || zone_states_in_.size() >= 512)
+            { fail_env_sync("Invalid xrRazom ZONE_STATE"); return; }
+            zone_states_in_.push_back(*v);
+        }
+        else if (type == MessageType::PULSE_ANOMALY)
+        {
+            const auto v = decode_pulse_anomaly(packet);
+            if (!world_create_seen_ || !v || pulse_anomalies_in_.size() >= 128)
+            { fail_env_sync("Invalid xrRazom PULSE_ANOMALY"); return; }
+            pulse_anomalies_in_.push_back({peer_id_, *v});
+        }
+        else if (type == MessageType::WORLD_EFFECTOR)
+        {
+            const auto v = decode_world_effector(packet);
+            if (!world_create_seen_ || !v || world_effectors_in_.size() >= 64)
+            { fail_env_sync("Invalid xrRazom WORLD_EFFECTOR"); return; }
+            world_effectors_in_.push_back(std::move(*v));
+        }
+        else if (type == MessageType::LEVEL_MUSIC)
+        {
+            const auto v = decode_level_music(packet);
+            if (!world_create_seen_ || !v || level_musics_in_.size() >= 32)
+            { fail_env_sync("Invalid xrRazom LEVEL_MUSIC"); return; }
+            level_musics_in_.push_back(std::move(*v));
+        }
+        else if (type == MessageType::JOIN_TORRID_ZONES)
+        {
+            const auto v = decode_join_torrid_zones(packet);
+            if (!world_create_seen_ || !v || join_torrid_zones_in_.size() >= 32)
+            { fail_env_sync("Invalid xrRazom JOIN_TORRID_ZONES"); return; }
+            join_torrid_zones_in_.push_back(std::move(*v));
+        }
+        else if (type == MessageType::JOIN_ARTIFACT_PATHS)
+        {
+            const auto v = decode_join_artifact_paths(packet);
+            if (!world_create_seen_ || !v || join_artifact_paths_in_.size() >= 32)
+            { fail_env_sync("Invalid xrRazom JOIN_ARTIFACT_PATHS"); return; }
+            join_artifact_paths_in_.push_back(std::move(*v));
+        }
+        else if (type == MessageType::ARTIFACT_POS)
+        {
+            if (!world_create_seen_)
+                return;
+            const auto v = decode_artifact_pos(packet);
+            if (!v)
+                return;
+            if (artifact_positions_in_.size() >= 256)
+                artifact_positions_in_.erase(artifact_positions_in_.begin());
+            artifact_positions_in_.push_back(*v);
+        }
+        else if (type == MessageType::ARTIFACT_REVEAL)
+        {
+            const auto v = decode_artifact_reveal(packet);
+            if (!world_create_seen_ || !v || artifact_reveals_in_.size() >= 128)
+            { fail_env_sync("Invalid xrRazom ARTIFACT_REVEAL"); return; }
+            artifact_reveals_in_.push_back({peer_id_, *v});
+        }
+        else if (type == MessageType::DETECTOR_BEEP)
+        {
+            if (!world_create_seen_)
+                return;
+            const auto v = decode_detector_beep(packet);
+            if (!v || v->player_id == local_hello_.player_id)
+                return;
+            if (detector_beeps_in_.size() >= 64)
+                detector_beeps_in_.erase(detector_beeps_in_.begin());
+            detector_beeps_in_.push_back({peer_id_, *v});
+        }
+        else if (type == MessageType::TELEPORT_ALL)
+        {
+            const auto v = decode_teleport_all(packet);
+            if (!world_create_seen_ || !v || teleport_alls_in_.size() >= 16)
+            { fail_env_sync("Invalid xrRazom TELEPORT_ALL"); return; }
+            teleport_alls_in_.push_back(*v);
+        }
+        else if (type == MessageType::ALIFE_TELEPORT)
+        {
+            // ALIFE_TELEPORT is jf=1 and may arrive before WORLD_CREATE.
+            const auto v = decode_alife_teleport(packet);
+            if (!v || alife_teleports_in_.size() >= 128)
+            { fail_env_sync("Invalid xrRazom ALIFE_TELEPORT"); return; }
+            alife_teleports_in_.push_back({peer_id_, std::move(*v)});
+        }
+        else if (type == MessageType::RESTRICTOR_EFFECT)
+        {
+            const auto v = decode_restrictor_effect(packet);
+            if (!world_create_seen_ || !v || restrictor_effects_in_.size() >= 128)
+            { fail_env_sync("Invalid xrRazom RESTRICTOR_EFFECT"); return; }
+            restrictor_effects_in_.push_back(std::move(*v));
+        }
+        else if (type == MessageType::JOIN_ROUTES)
+        {
+            const auto v = decode_join_routes(packet);
+            if (!world_create_seen_ || !v || join_routes_in_.size() >= 32)
+            { fail_env_sync("Invalid xrRazom JOIN_ROUTES"); return; }
+            join_routes_in_.push_back(std::move(*v));
+        }
+        else if (type == MessageType::ROUTE_OPENED)
+        {
+            const auto v = decode_route_opened(packet);
+            if (!world_create_seen_ || !v || route_openeds_in_.size() >= 128)
+            { fail_env_sync("Invalid xrRazom ROUTE_OPENED"); return; }
+            route_openeds_in_.push_back({peer_id_, std::move(*v)});
+        }
+        else if (type == MessageType::JOIN_MAP_SPOTS)
+        {
+            const auto v = decode_join_map_spots(packet);
+            if (!world_create_seen_ || !v || join_map_spots_in_.size() >= 64)
+            { fail_env_sync("Invalid xrRazom JOIN_MAP_SPOTS"); return; }
+            join_map_spots_in_.push_back(std::move(*v));
+        }
+        else if (type == MessageType::MAP_SPOT_DELTA)
+        {
+            // Scope::WORLD: may arrive across level transitions before WORLD_CREATE.
+            const auto v = decode_map_spot_delta(packet);
+            if (!v || map_spot_deltas_in_.size() >= 512)
+            { fail_env_sync("Invalid xrRazom MAP_SPOT_DELTA"); return; }
+            map_spot_deltas_in_.push_back({peer_id_, std::move(*v)});
+        }
+        else if (type == MessageType::JOIN_STASH_SPOTS)
+        {
+            const auto v = decode_join_stash_spots(packet);
+            if (!world_create_seen_ || !v || join_stash_spots_in_.size() >= 64)
+            { fail_env_sync("Invalid xrRazom JOIN_STASH_SPOTS"); return; }
+            join_stash_spots_in_.push_back(std::move(*v));
+        }
+        else if (type == MessageType::JOIN_SQUAD_REGISTRY)
+        {
+            const auto v = decode_join_squad_registry(packet);
+            if (!world_create_seen_ || !v || join_squad_registry_in_.size() >= 64)
+            { fail_env_sync("Invalid xrRazom JOIN_SQUAD_REGISTRY"); return; }
+            join_squad_registry_in_.push_back(std::move(*v));
+        }
+        else if (type == MessageType::SQUAD_REGISTRY)
+        {
+            // Scope::WORLD: survives cross-level transitions.
+            const auto v = decode_squad_registry(packet);
+            if (!v || squad_deltas_in_.size() >= 512)
+            { fail_env_sync("Invalid xrRazom SQUAD_REGISTRY"); return; }
+            squad_deltas_in_.push_back(std::move(*v));
+        }
+        else if (type == MessageType::MAP_MARK)
+        {
+            const auto v = decode_map_mark(packet);
+            if (!world_create_seen_ || !v || map_marks_in_.size() >= 256)
+            { fail_env_sync("Invalid xrRazom MAP_MARK"); return; }
+            map_marks_in_.push_back({peer_id_, std::move(*v)});
+        }
+        else if (type == MessageType::PLAYER_TAG)
+        {
+            // Reach is CONNECTED: allowed as soon as guest is connected.
+            const auto v = decode_player_tag(packet);
+            if (!v || player_tags_in_.size() >= 128)
+            { fail_env_sync("Invalid xrRazom PLAYER_TAG"); return; }
+            player_tags_in_.push_back({peer_id_, std::move(*v)});
+        }
+        else if (type == MessageType::GAME_NEWS)
+        {
+            const auto v = decode_game_news(packet);
+            if (!world_create_seen_ || !v || game_news_in_.size() >= 128)
+            { fail_env_sync("Invalid xrRazom GAME_NEWS"); return; }
+            game_news_in_.push_back(std::move(*v));
+        }
+        else if (type == MessageType::PEER_SCREEN_MSG)
+        {
+            const auto v = decode_peer_screen_msg(packet);
+            if (!world_create_seen_ || !v || peer_screen_msgs_in_.size() >= 64)
+            { fail_env_sync("Invalid xrRazom PEER_SCREEN_MSG"); return; }
+            peer_screen_msgs_in_.push_back(std::move(*v));
+        }
+        else if (type == MessageType::STAT_INCREMENT)
+        {
+            // Scope::WORLD: survives cross-level transitions.
+            const auto v = decode_stat_increment(packet);
+            if (!v || stat_increments_in_.size() >= 256)
+            { fail_env_sync("Invalid xrRazom STAT_INCREMENT"); return; }
+            stat_increments_in_.push_back(std::move(*v));
+        }
+        else if (type == MessageType::RANKING_RESPONSE)
+        {
+            const auto v = decode_ranking_response(packet);
+            if (!world_create_seen_ || !v || ranking_responses_in_.size() >= 16)
+            { fail_env_sync("Invalid xrRazom RANKING_RESPONSE"); return; }
+            ranking_responses_in_.push_back(std::move(*v));
+        }
+        else if (type == MessageType::JOIN_ACHIEVEMENTS)
+        {
+            const auto v = decode_string_list_bulk(MessageType::JOIN_ACHIEVEMENTS, packet);
+            if (!world_create_seen_ || !v || join_achievements_in_.size() >= 32)
+            { fail_env_sync("Invalid xrRazom JOIN_ACHIEVEMENTS"); return; }
+            join_achievements_in_.push_back(std::move(*v));
+        }
+        else if (type == MessageType::ACHIEVEMENT_EARNED)
+        {
+            // Scope::WORLD: survives cross-level transitions.
+            const auto v = decode_named_unlock(MessageType::ACHIEVEMENT_EARNED, packet);
+            if (!v || achievement_earneds_in_.size() >= 128)
+            { fail_env_sync("Invalid xrRazom ACHIEVEMENT_EARNED"); return; }
+            achievement_earneds_in_.push_back({peer_id_, std::move(*v)});
+        }
+        else if (type == MessageType::JOIN_ENCYCLOPEDIA)
+        {
+            const auto v = decode_string_list_bulk(MessageType::JOIN_ENCYCLOPEDIA, packet);
+            if (!world_create_seen_ || !v || join_encyclopedia_in_.size() >= 32)
+            { fail_env_sync("Invalid xrRazom JOIN_ENCYCLOPEDIA"); return; }
+            join_encyclopedia_in_.push_back(std::move(*v));
+        }
+        else if (type == MessageType::ENCYCLOPEDIA_UNLOCKED)
+        {
+            const auto v = decode_named_unlock(MessageType::ENCYCLOPEDIA_UNLOCKED, packet);
+            if (!world_create_seen_ || !v || encyclopedia_unlockeds_in_.size() >= 128)
+            { fail_env_sync("Invalid xrRazom ENCYCLOPEDIA_UNLOCKED"); return; }
+            encyclopedia_unlockeds_in_.push_back({peer_id_, std::move(*v)});
+        }
+        else if (type == MessageType::RF_BIND)
+        {
+            const auto v = decode_rf_bind(packet);
+            if (!world_create_seen_ || !v || rf_binds_in_.size() >= 64)
+            { fail_env_sync("Invalid xrRazom RF_BIND"); return; }
+            rf_binds_in_.push_back(std::move(*v));
+        }
+        else if (type == MessageType::RADIO_CHANNEL_STATE)
+        {
+            const auto v = decode_radio_channel_state(packet);
+            if (!world_create_seen_ || !v || radio_channel_states_in_.size() >= 64)
+            { fail_env_sync("Invalid xrRazom RADIO_CHANNEL_STATE"); return; }
+            radio_channel_states_in_.push_back(std::move(*v));
+        }
+        else if (type == MessageType::JOIN_DESTROYED_OBJECTS)
+        {
+            const auto v = decode_join_destroyed_objects(packet);
+            if (!world_create_seen_ || !v || join_destroyed_objects_in_.size() >= 32)
+            { fail_env_sync("Invalid xrRazom JOIN_DESTROYED_OBJECTS"); return; }
+            join_destroyed_objects_in_.push_back(std::move(*v));
+        }
+        else if (type == MessageType::DESTROYABLE_DESTROY)
+        {
+            // Scope::WORLD: survives cross-level transitions.
+            const auto v = decode_destroyable_destroy(packet);
+            if (!v || destroyable_destroys_in_.size() >= 256)
+            { fail_env_sync("Invalid xrRazom DESTROYABLE_DESTROY"); return; }
+            destroyable_destroys_in_.push_back(*v);
+        }
+        else if (type == MessageType::EXPLOSIVE_EXPLODE)
+        {
+            // Scope::WORLD: survives cross-level transitions.
+            const auto v = decode_explosive_explode(packet);
+            if (!v || explosive_explodes_in_.size() >= 256)
+            { fail_env_sync("Invalid xrRazom EXPLOSIVE_EXPLODE"); return; }
+            explosive_explodes_in_.push_back(*v);
+        }
+        else if (type == MessageType::PHYS_STATE_BULK)
+        {
+            if (!world_create_seen_) return;
+            const auto v = decode_phys_state_bulk(packet);
+            if (!v)
+            {
+                if (reliable) fail_env_sync("Invalid xrRazom PHYS_STATE_BULK");
+                return;
+            }
+            if (phys_state_bulks_in_.size() >= 16)
+                phys_state_bulks_in_.erase(phys_state_bulks_in_.begin());
+            phys_state_bulks_in_.push_back(std::move(*v));
+        }
+        else if (type == MessageType::PHYS_IMPULSE)
+        {
+            const auto v = decode_phys_impulse(packet);
+            if (!world_create_seen_ || !v || phys_impulses_in_.size() >= 128)
+            { fail_env_sync("Invalid xrRazom PHYS_IMPULSE"); return; }
+            phys_impulses_in_.push_back({peer_id_, *v});
+        }
+        else if (type == MessageType::CORPSE_POSE)
+        {
+            if (!world_create_seen_) return;
+            const auto v = decode_corpse_pose(packet);
+            if (!v)
+            {
+                if (reliable) fail_env_sync("Invalid xrRazom CORPSE_POSE");
+                return;
+            }
+            if (corpse_poses_in_.size() >= 16)
+                corpse_poses_in_.erase(corpse_poses_in_.begin());
+            corpse_poses_in_.push_back(std::move(*v));
+        }
+        else if (type == MessageType::WORLD_OBJECT_SPAWN)
+        {
+            // Scope::WORLD: survives cross-level transitions.
+            const auto v = decode_world_object_spawn(packet);
+            if (!v || world_object_spawns_in_.size() >= 256)
+            { fail_env_sync("Invalid xrRazom WORLD_OBJECT_SPAWN"); return; }
+            world_object_spawns_in_.push_back(std::move(*v));
+        }
+        else if (type == MessageType::WORLD_OBJECT_REMOVE)
+        {
+            // Scope::WORLD: survives cross-level transitions.
+            const auto v = decode_world_object_remove(packet);
+            if (!v || world_object_removes_in_.size() >= 256)
+            { fail_env_sync("Invalid xrRazom WORLD_OBJECT_REMOVE"); return; }
+            world_object_removes_in_.push_back(std::move(*v));
+        }
+        else if (type == MessageType::STATIC_RELEASED)
+        {
+            // Scope::WORLD: survives cross-level transitions.
+            const auto v = decode_static_released(packet);
+            if (!v || static_releaseds_in_.size() >= 256)
+            { fail_env_sync("Invalid xrRazom STATIC_RELEASED"); return; }
+            static_releaseds_in_.push_back(std::move(*v));
+        }
         else if (type == MessageType::INTERACT)
         {
             if (!world_create_seen_)
@@ -2814,6 +5014,8 @@ void LanSession::receive_guest(std::span<const std::uint8_t> packet, bool reliab
                 return;
             }
             world_create_in_ = std::move(*bundle);
+            // A loaded save may predate this player's first visit.
+            returning_peer_ = world_create_in_->restore_expected;
             world_create_seen_ = true;
             if (faction_.empty())
                 faction_ = world_create_in_->faction;
@@ -2932,12 +5134,16 @@ void LanSession::receive_guest(std::span<const std::uint8_t> packet, bool reliab
         WireReader reader(packet.subspan(1));
         const auto host_id = reader.u64();
         const auto host_nick = reader.string();
-        if (!reader.finished() || host_id == 0 || !valid_peer_nickname(host_nick))
+        const auto host_flags = reader.u8();
+        const auto host_voice_range = reader.u8();
+        const auto host_rules = HostRules::decode(host_flags, host_voice_range);
+        if (!reader.finished() || !host_rules || host_id == 0 || !valid_peer_nickname(host_nick))
         {
             drop(std::string(hello_error_text(HelloError::malformed)), reason_code(HelloError::malformed));
             return;
         }
         peer_id_ = host_id;
+        remote_rules_ = *host_rules;
         peer_nickname_.assign(host_nick);
         state_ = State::connected;
         return;

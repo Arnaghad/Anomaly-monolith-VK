@@ -49,7 +49,9 @@ function capture_world_create_mdata()
             count = count + 1
         end
     end
-    if count == 0 then
+    -- This snapshot belongs to the world, not to the connecting player's PeerDb record.
+    out.xrr_shared_pstor = xrr_peer_state.shared_snapshot()
+    if count == 0 and not out.xrr_shared_pstor then
         return ""
     end
 
@@ -115,6 +117,8 @@ function apply_world_create_mdata(blob)
         return -1
     end
 
+    local shared = decoded.xrr_shared_pstor
+    decoded.xrr_shared_pstor = nil
     local count = 0
     for key, val in pairs(decoded) do
         st[key] = val
@@ -128,6 +132,7 @@ function apply_world_create_mdata(blob)
         end
     end
 
+    xrr_peer_state.queue_shared(shared)
     log(string.format("[xrRazom] WORLD_CREATE m_data applied: %d keys (%d bytes)", count, #blob))
     return count
 end
@@ -175,4 +180,157 @@ function set_world_uid(hex)
     if st and type(hex) == "string" and #hex > 0 then
         st.xrr_world_uid = hex
     end
+end
+
+local function split_csv(str)
+    local out = {}
+    if type(str) ~= "string" or str == "" then
+        return out
+    end
+    for part in str:gmatch("([^,]+)") do
+        out[#out + 1] = part:match("^%s*(.-)%s*$")
+    end
+    return out
+end
+
+local function clamp_int(val, lo, hi, fallback)
+    local n = tonumber(val)
+    if not n or n ~= n then
+        return fallback
+    end
+    n = math.floor(n)
+    if n < lo then
+        return lo
+    end
+    if n > hi then
+        return hi
+    end
+    return n
+end
+
+function capture_show_start_info()
+    local st = (alife_storage_manager and alife_storage_manager.get_state and alife_storage_manager.get_state()) or {}
+
+    local faction = nil
+    if type(st.default_faction) == "string" and st.default_faction ~= "" then
+        faction = st.default_faction
+    elseif gameplay_disguise and gameplay_disguise.get_default_comm then
+        local comm = gameplay_disguise.get_default_comm()
+        if type(comm) == "string" and comm ~= "" then
+            faction = comm
+        end
+    end
+    if (not faction or faction == "") and db and db.actor then
+        local comm = nil
+        if character_community then
+            comm = character_community(db.actor)
+        elseif db.actor.character_community then
+            comm = db.actor:character_community()
+        end
+        if type(comm) == "string" and comm ~= "" then
+            faction = comm:gsub("^actor_", "")
+        end
+    end
+    if not faction or faction == "" then
+        faction = "stalker"
+    end
+
+    local diff_raw = (type(st.diff_game) == "table" and st.diff_game.type) or
+        (game_difficulties and game_difficulties.get_game_factor and game_difficulties.get_game_factor("type")) or 1
+    local eco_raw = (type(st.diff_eco) == "table" and st.diff_eco.type) or
+        (game_difficulties and game_difficulties.get_eco_factor and game_difficulties.get_eco_factor("type")) or 1
+
+    local story = true
+    if has_alife_info and has_alife_info("story_mode_disabled") then
+        story = false
+    end
+
+    local ironman = type(st.ironman) == "table" and st.ironman.uuid ~= nil and st.ironman or nil
+    local hardcore = ironman ~= nil
+    local hardcore_lives = hardcore and clamp_int(ironman.death_limit, 1, 255, 1) or 1
+    local hardcore_regen = (hardcore and ironman.life_feature and clamp_int(ironman.life_cycle, 0, 65535, 0)) or 0
+    local timer = (type(st.enable_timer_mode) == "number" and clamp_int(st.enable_timer_mode, 0, 65535, 0)) or 0
+
+    return {
+        faction = faction,
+        difficulty = clamp_int(diff_raw, 1, 3, 1),
+        economy = clamp_int(eco_raw, 1, 3, 1),
+        story = story,
+        hardcore = hardcore,
+        azazel = st.enable_azazel_mode == true,
+        survival = st.enable_survival_mode == true,
+        warfare = st.enable_warfare_mode == true,
+        campfire = st.enable_campfire_mode == true,
+        routes = st.opened_routes == true,
+        conditions = st.enable_conditions_mode == true,
+        hardcore_lives = hardcore_lives,
+        hardcore_regen = hardcore_regen,
+        timer = timer,
+    }
+end
+
+function validate_peer_character_choice(faction, economy, money, loadout)
+    if not ini_file then
+        return true
+    end
+    local ini_itm = ini_file("items\\settings\\new_game_loadouts.ltx")
+    if not ini_itm then
+        return true
+    end
+    local loadout_sec = tostring(faction or "") .. "_loadout"
+    if not (ini_itm.section_exist and ini_itm:section_exist(loadout_sec)) then
+        return true
+    end
+
+    local eco = clamp_int(economy, 1, 3, 1)
+    local money_sec = tostring(faction or "") .. "_money"
+    local max_money = 0
+    if ini_itm.section_exist and ini_itm:section_exist(money_sec) and ini_itm.r_float_ex then
+        max_money = tonumber(ini_itm:r_float_ex(money_sec, "money")) or 0
+    end
+    local req_money = tonumber(money) or 0
+    if req_money < 0 or req_money > max_money then
+        return false, "ui_xrr_lan_character_invalid_loadout"
+    end
+
+    local allowed = {}
+    local line_count = (ini_itm.line_count and ini_itm:line_count(loadout_sec)) or 0
+    for i = 0, line_count - 1 do
+        local _, sec, value = ini_itm:r_line(loadout_sec, i, "", "")
+        if type(sec) == "string" and sec ~= "" then
+            local t = split_csv(value)
+            local lock_eco = tonumber(t[4])
+            if not lock_eco or eco <= lock_eco then
+                local is_optional = (t[1] == "true")
+                local count = tonumber(t[2]) or 0
+                local cost = is_optional and (tonumber(t[3]) or 0) or 0
+                if cost < 0 then
+                    cost = 0
+                end
+                allowed[sec] = { count = count, cost = cost }
+            end
+        end
+    end
+
+    local max_points = (ini_itm.r_float_ex and ini_itm:r_float_ex("points", "total_points_eco_" .. eco)) or 1000
+    local used_counts = {}
+    local total_cost = 0
+    if type(loadout) == "table" then
+        for _, sec in ipairs(loadout) do
+            local entry = type(sec) == "string" and allowed[sec] or nil
+            if not entry then
+                return false, "ui_xrr_lan_character_invalid_loadout"
+            end
+            local next_count = (used_counts[sec] or 0) + 1
+            if next_count > entry.count then
+                return false, "ui_xrr_lan_character_invalid_loadout"
+            end
+            used_counts[sec] = next_count
+            total_cost = total_cost + entry.cost
+            if total_cost > max_points then
+                return false, "ui_xrr_lan_character_invalid_loadout"
+            end
+        end
+    end
+    return true
 end

@@ -32,6 +32,7 @@
 #include "Flashlight.h"
 #ifdef XRAY_ENABLE_XRRAZOM
 #include "xrRazom/bridge/xrr_bridge_env.h"
+#include "xrRazom/bridge/xrr_bridge_npc.h"
 #endif
 
 void CActor::AddGameNews(GAME_NEWS_DATA& news_data)
@@ -137,6 +138,10 @@ void CActor::TryToTalk()
 
 void CActor::RunTalkDialog(CInventoryOwner* talk_partner, bool disable_break)
 {
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (this == g_actor && !xrr::allow_npc_interaction(talk_partner, false))
+		return;
+#endif
 	//предложить поговорить с нами
 	if (talk_partner->OfferTalk(this))
 	{

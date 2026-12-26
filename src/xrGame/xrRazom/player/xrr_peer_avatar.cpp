@@ -6,6 +6,8 @@
 #include "../../Hit.h"
 #include "../../Inventory.h"
 #include "../bridge/xrr_bridge_creatures.h"
+#include "../bridge/xrr_bridge_voice.h"
+#include "Include/xrRender/KinematicsAnimated.h"
 #include "../../inventory_item.h"
 #include "../../Level.h"
 #include "../../PHMovementControl.h"
@@ -366,4 +368,34 @@ bool CXrrPeerAvatar::HasInfo(shared_str info_id) const
 {
     const CActor* actor = g_actor;
     return actor && actor->HasInfo(info_id);
+}
+
+MotionID CXrrPeerAvatar::xrr_head_motion()
+{
+    if (m_xrr_player_id == 0)
+        return MotionID();
+    IRenderVisual* vis = Visual();
+    if (vis != m_xrr_head_visual)
+    {
+        m_xrr_head_visual = vis;
+        m_xrr_head_talk.invalidate();
+        m_xrr_head_idle.invalidate();
+        if (auto* ka = vis ? smart_cast<IKinematicsAnimated*>(vis) : nullptr)
+        {
+            m_xrr_head_talk = ka->ID_Cycle_Safe("head_talk_0");
+            m_xrr_head_idle = ka->ID_Cycle_Safe("head_idle_0");
+        }
+    }
+    const bool talking = xrr::is_voice_talking(m_xrr_player_id);
+    if (talking)
+    {
+        m_xrr_was_talking = true;
+        return m_xrr_head_talk;
+    }
+    if (m_xrr_was_talking)
+    {
+        m_xrr_was_talking = false;
+        return m_xrr_head_idle;
+    }
+    return MotionID();
 }

@@ -8,6 +8,8 @@ local MAX_PARTY_SLOTS = 4
 local MAX_NAMETAGS = 8
 local CHAT_TTL_MS = 12000
 local HP_BAR_FULL_W = 142
+local RESCUE_BAR_FULL_W = 216
+local RESCUE_DIST = 2.5
 
 local hud_wnd = nil
 local chat_dialog = nil
@@ -18,6 +20,10 @@ local last_nametag_x = 0
 local last_nametag_y = 0
 local last_party_count = 0
 local last_remote_nicks = {}
+local use_held = false
+local rescue_target_id = nil
+local rescue_hold_start = 0
+local rescue_sent = false
 
 local function tr(id)
     if game and game.translate_string then
@@ -98,6 +104,13 @@ local function sync_spots(remotes)
                 level.map_change_spot_hint(av.id, SPOT_TYPE, hint)
                 spots_by_id[av.id] = hint
             end
+            if av.player_id and xrrazom_lan.player_color and level.map_get_spot_static then
+                local st = level.map_get_spot_static(av.id, SPOT_TYPE)
+                local clr = xrrazom_lan.player_color(av.player_id)
+                if st and st.SetTextureColor and clr and clr ~= 0 then
+                    st:SetTextureColor(clr)
+                end
+            end
         end
     end
     local to_remove = {}
@@ -146,9 +159,15 @@ function XrrLanHud:__init() super()
             hp_fill = xml:InitStatic(prefix .. ":hp_fill", panel),
             hp_text = xml:InitTextWnd(prefix .. ":hp_text", panel),
             dist_text = xml:InitTextWnd(prefix .. ":dist_text", panel),
+            voice_badge = xml:InitTextWnd(prefix .. ":voice_badge", panel),
         }
         panel:Show(i == 1)
     end
+
+    self.local_mic_panel = xml:InitStatic("local_mic_panel", self)
+    self.local_mic_text = xml:InitTextWnd("local_mic_panel:mic_text", self.local_mic_panel)
+    self.local_mic_text:SetText("")
+    self.local_mic_panel:Show(false)
 
     self.nametags = {}
     for i = 1, MAX_NAMETAGS do
@@ -162,6 +181,19 @@ function XrrLanHud:__init() super()
     for i = 1, MAX_CHAT_LINES do
         self.chat_lines[i] = xml:InitTextWnd("chat_feed:chat_line_" .. i, self.chat_feed)
         self.chat_lines[i]:SetText("")
+    end
+
+    self.wounded_panel = xml:InitStatic("wounded_panel", self)
+    self.wounded_hint = xml:InitTextWnd("wounded_panel:wounded_hint", self.wounded_panel)
+    self.rescue_bg = xml:InitStatic("wounded_panel:rescue_bg", self.wounded_panel)
+    self.rescue_fill = xml:InitStatic("wounded_panel:rescue_fill", self.wounded_panel)
+    self.wounded_panel:Show(false)
+
+    self.ping_tags = {}
+    for i = 1, MAX_NAMETAGS do
+        local tag = xml:InitTextWnd("ping_tag_" .. i, self)
+        tag:Show(false)
+        self.ping_tags[i] = tag
     end
 end
 
@@ -179,9 +211,11 @@ function XrrLanHud:UpdateParty(state, is_host, remotes)
         slot.hp_fill:SetWndSize(vector2():set(0, 8))
         slot.hp_text:SetText("")
         slot.dist_text:SetText("")
+        slot.voice_badge:SetText("")
         for i = 2, MAX_PARTY_SLOTS do
             self.party_slots[i].panel:Show(false)
         end
+        self.local_mic_panel:Show(false)
         return
     end
 
@@ -214,12 +248,41 @@ function XrrLanHud:UpdateParty(state, is_host, remotes)
 
                 if not av.alive then
                     slot.dist_text:SetText(tr("ui_xrr_hud_dead"))
+                elseif av.wounded then
+                    slot.dist_text:SetText(tr("ui_xrr_hud_wounded"))
                 elseif db.actor then
                     local d = db.actor:position():distance_to(vector():set(av.x or 0, av.y or 0, av.z or 0))
                     slot.dist_text:SetText(string.format(tr("ui_xrr_hud_dist_fmt"), math.floor(d + 0.5)))
                 end
             end
+
+            local vst = (av.player_id and xrrazom_lan.voice_talk_state) and xrrazom_lan.voice_talk_state(av.player_id) or 0
+            if vst == 1 then
+                slot.voice_badge:SetText(tr("ui_xrr_voice_tag_direct"))
+                slot.voice_badge:SetTextColor(GetARGB(255, 255, 255, 255))
+            elseif vst == 2 then
+                slot.voice_badge:SetText(tr("ui_xrr_voice_tag_radio"))
+                slot.voice_badge:SetTextColor(GetARGB(255, 255, 224, 96))
+            elseif vst == 3 then
+                slot.voice_badge:SetText(tr("ui_xrr_voice_tag_muted"))
+                slot.voice_badge:SetTextColor(GetARGB(255, 110, 110, 110))
+            else
+                slot.voice_badge:SetText("")
+            end
         end
+    end
+
+    local mic_st = xrrazom_lan.voice_mic_state and xrrazom_lan.voice_mic_state() or 0
+    if state == "connected" and not main_menu_open() and mic_st == 1 then
+        self.local_mic_text:SetText(tr("ui_xrr_voice_mic_on"))
+        self.local_mic_text:SetTextColor(GetARGB(255, 96, 224, 96))
+        self.local_mic_panel:Show(true)
+    elseif state == "connected" and not main_menu_open() and mic_st == 2 then
+        self.local_mic_text:SetText(tr("ui_xrr_voice_mic_muted"))
+        self.local_mic_text:SetTextColor(GetARGB(255, 224, 64, 64))
+        self.local_mic_panel:Show(true)
+    else
+        self.local_mic_panel:Show(false)
     end
 end
 
@@ -238,6 +301,14 @@ function XrrLanHud:UpdateNametags(remotes)
                 local p = game.world2ui_with_depth(head_pos, false, false)
                 if p and p.x > -9000 and p.z > 0.5 and p.z < 120 then
                     local label = (av.nickname and av.nickname ~= "") and to_ui(av.nickname) or tr("ui_xrr_hud_guest")
+                    local vst = (av.player_id and xrrazom_lan.voice_talk_state) and xrrazom_lan.voice_talk_state(av.player_id) or 0
+                    if vst == 1 then
+                        label = label .. " " .. tr("ui_xrr_voice_tag_direct")
+                    elseif vst == 2 then
+                        label = label .. " " .. tr("ui_xrr_voice_tag_radio")
+                    elseif vst == 3 then
+                        label = label .. " " .. tr("ui_xrr_voice_tag_muted")
+                    end
                     local tag = self.nametags[idx]
                     tag:SetText(label)
                     tag:SetWndPos(vector2():set(p.x - 110, p.y - 12))
@@ -269,7 +340,11 @@ function XrrLanHud:UpdateChat()
     local line = 1
     for i = start_idx, #visible do
         local e = visible[i]
-        self.chat_lines[line]:SetText(string.format("%s: %s", to_ui(e.sender), to_ui(e.text)))
+        if not e.sender or e.sender == "" then
+            self.chat_lines[line]:SetText(to_ui(e.text))
+        else
+            self.chat_lines[line]:SetText(string.format("%s: %s", to_ui(e.sender), to_ui(e.text)))
+        end
         line = line + 1
     end
     while line <= MAX_CHAT_LINES do
@@ -376,6 +451,119 @@ function status()
     }
 end
 
+function XrrLanHud:UpdateWounded(remotes)
+    if main_menu_open() or not (xrrazom_lan.wounded_status and db.actor) then
+        self.wounded_panel:Show(false)
+        rescue_target_id = nil
+        rescue_sent = false
+        return
+    end
+    local ws = xrrazom_lan.wounded_status()
+    if not ws then
+        self.wounded_panel:Show(false)
+        return
+    end
+    if ws.downed then
+        local secs = math.max(0, math.ceil((tonumber(ws.bleedout_ms) or 0) / 1000))
+        self.wounded_panel:Show(true)
+        self.wounded_hint:SetText(string.format(tr("st_xrr_wounded_hint"), secs))
+        self.rescue_bg:Show(false)
+        self.rescue_fill:Show(false)
+        rescue_target_id = nil
+        rescue_sent = false
+        return
+    end
+
+    local nearest, nearest_d = nil, RESCUE_DIST
+    local my_pos = db.actor:position()
+    for _, av in ipairs(remotes or {}) do
+        if av and av.online and av.alive and av.wounded and av.player_id then
+            local d = my_pos:distance_to(vector():set(av.x or 0, av.y or 0, av.z or 0))
+            if d <= nearest_d then
+                nearest = av
+                nearest_d = d
+            end
+        end
+    end
+    if not nearest then
+        self.wounded_panel:Show(false)
+        rescue_target_id = nil
+        rescue_sent = false
+        return
+    end
+
+    self.wounded_panel:Show(true)
+    if not ws.has_medkit then
+        self.wounded_hint:SetText(tr("st_xrr_rescue_need_medkit"))
+        self.rescue_bg:Show(false)
+        self.rescue_fill:Show(false)
+        rescue_target_id = nil
+        rescue_sent = false
+        return
+    end
+
+    local pid_str = string.format("%.0f", nearest.player_id)
+    local hold_ms = math.max(500, tonumber(ws.rescue_hold_ms) or 2500)
+    self.wounded_hint:SetText(string.format(tr("st_xrr_rescue_hold"), "F"))
+    self.rescue_bg:Show(true)
+    self.rescue_fill:Show(true)
+    if use_held then
+        if rescue_target_id ~= pid_str then
+            rescue_target_id = pid_str
+            rescue_hold_start = time_global()
+            rescue_sent = false
+        end
+        local progress = math.min(1, math.max(0, (time_global() - rescue_hold_start) / hold_ms))
+        self.rescue_fill:SetWndSize(vector2():set(math.floor(RESCUE_BAR_FULL_W * progress + 0.5), 8))
+        if progress >= 1 and not rescue_sent and xrrazom_lan.request_rescue then
+            rescue_sent = true
+            xrrazom_lan.request_rescue(pid_str, ws.rescue_medkit or "medkit")
+        end
+    else
+        rescue_target_id = nil
+        rescue_sent = false
+        self.rescue_fill:SetWndSize(vector2():set(0, 8))
+    end
+end
+
+function XrrLanHud:UpdatePings()
+    local hide_all = main_menu_open() or not game.world2ui_with_depth or not (xrrazom_lan.active_pings)
+    local idx = 1
+    if not hide_all then
+        local cur_lvl = level.name and level.name() or ""
+        for _, pg in ipairs(xrrazom_lan.active_pings() or {}) do
+            if idx > MAX_NAMETAGS then
+                break
+            end
+            local wx, wy, wz
+            if pg.kind == 1 then
+                local obj = level.object_by_id and level.object_by_id(pg.entity_id)
+                if obj then
+                    local op = obj:position()
+                    wx, wy, wz = op.x, op.y + 1.8, op.z
+                end
+            elseif pg.level == "" or pg.level == cur_lvl then
+                wx, wy, wz = pg.x or 0, (pg.y or 0) + 0.6, pg.z or 0
+            end
+            if wx then
+                local p = game.world2ui_with_depth(vector():set(wx, wy, wz), false, false)
+                if p and p.x > -9000 and p.z > 0.5 and p.z < 400 then
+                    local label = (pg.nick and pg.nick ~= "") and to_ui(pg.nick) or tr("st_xrr_ping_label")
+                    local tag = self.ping_tags[idx]
+                    tag:SetText(label)
+                    tag:SetTextColor(pg.hostile and GetARGB(255, 255, 85, 85) or (pg.color or GetARGB(255, 255, 220, 90)))
+                    tag:SetWndPos(vector2():set(p.x - 100, p.y - 11))
+                    tag:Show(true)
+                    idx = idx + 1
+                end
+            end
+        end
+    end
+    for i = idx, MAX_NAMETAGS do
+        self.ping_tags[i]:Show(false)
+    end
+end
+
 local function on_actor_update()
     if device().precache_frame ~= 0 or not db.actor then
         return
@@ -388,6 +576,13 @@ local function on_actor_update()
     end
     local state, is_host = xrrazom_lan.status()
     if state == "idle" then
+        if xrrazom_lan.take_pending_steam_join and xrrazom_lan.join_auto then
+            local pending_sid = xrrazom_lan.take_pending_steam_join()
+            if pending_sid and pending_sid ~= "" then
+                xrrazom_lan.join_auto(pending_sid)
+                return
+            end
+        end
         if hud_wnd or next(spots_by_id) ~= nil then
             detach_hud()
         end
@@ -408,10 +603,37 @@ local function on_actor_update()
         hud_wnd:UpdateParty(state, is_host, remotes)
         hud_wnd:UpdateNametags(remotes)
         hud_wnd:UpdateChat()
+        hud_wnd:UpdateWounded(remotes)
+        hud_wnd:UpdatePings()
     end
 end
 
 local function on_key_press(key)
+    if key == DIK_keys.DIK_F then
+        use_held = true
+        return
+    end
+    if key == DIK_keys.DIK_T and not chat_dialog and not main_menu_open() and
+       xrrazom_lan.status() == "connected" and xrrazom_lan.place_ping then
+        local obj = level.get_target_obj and level.get_target_obj()
+        if obj and obj:id() > 0 and obj:id() < 65532 and (IsStalker(obj) or IsMonster(obj)) then
+            local hostile = IsMonster(obj) and true or false
+            if IsStalker(obj) and db.actor and obj.relation then
+                hostile = (obj:relation(db.actor) == game_object.enemy)
+            end
+            xrrazom_lan.place_ping(1, hostile, obj:id(), "", 0, 0, 0, 12000)
+            return
+        end
+        local d = device()
+        if d and d.cam_pos and d.cam_dir then
+            local dist = (level.get_target_dist and level.get_target_dist()) or 25
+            dist = math.max(1, math.min(200, tonumber(dist) or 25))
+            local p = vector():mad(d.cam_pos, d.cam_dir, dist)
+            local lvl = level.name and level.name() or ""
+            xrrazom_lan.place_ping(0, false, 65535, lvl, p.x, p.y, p.z, 12000)
+        end
+        return
+    end
     if key ~= DIK_keys.DIK_Y then
         return
     end
@@ -449,10 +671,17 @@ local function on_object_net_destroy(obj)
     end
 end
 
+local function on_key_release(key)
+    if key == DIK_keys.DIK_F then
+        use_held = false
+    end
+end
+
 function on_game_start()
     RegisterScriptCallback("actor_on_update", on_actor_update)
     RegisterScriptCallback("actor_on_net_destroy", detach_hud)
     RegisterScriptCallback("on_key_press", on_key_press)
+    RegisterScriptCallback("on_key_release", on_key_release)
     RegisterScriptCallback("game_object_on_net_spawn", on_object_net_spawn)
     RegisterScriptCallback("game_object_on_net_destroy", on_object_net_destroy)
 end

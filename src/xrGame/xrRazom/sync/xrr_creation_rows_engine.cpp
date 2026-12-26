@@ -13,6 +13,8 @@
 #include "xrr_world_rows_codec.h"
 #include "xrServerEntities/xrMessages.h"
 #include "xrServerEntities/xrServer_Objects_ALife.h"
+#include "xrServerEntities/xrServer_Objects_ALife_Items.h"
+#include "xrServerEntities/xrServer_Objects_ALife_Monsters.h"
 
 #include <bitset>
 #include <deque>
@@ -80,10 +82,23 @@ void write_world_save_row(WireWriter& out, CSE_ALifeDynamicObject& object)
     out.bytes({packet.B.data, packet.B.count});
 }
 
+bool is_supported_fixture_class(const CSE_Abstract& object)
+{
+    if (smart_cast<const CSE_ALifeItem*>(&object) ||
+        smart_cast<const CSE_ALifeCreatureAbstract*>(&object) ||
+        smart_cast<const CSE_ALifeHelicopter*>(&object))
+        return false;
+    return smart_cast<const CSE_ALifeObjectPhysic*>(&object) ||
+        smart_cast<const CSE_ALifePHSkeletonObject*>(&object) ||
+        smart_cast<const CSE_ALifeObjectHangingLamp*>(&object) ||
+        smart_cast<const CSE_ALifeObjectBreakable*>(&object) ||
+        smart_cast<const CSE_ALifeInventoryBox*>(&object);
+}
+
 bool is_world_fixture(CSE_ALifeDynamicObject& object)
 {
     return is_leasable_id(object.ID) && object.ID_Parent == no_entity_id && object.ID_Phantom == no_entity_id &&
-        object.RespawnTime == 0 && object.children.empty() && smart_cast<CSE_ALifeObjectPhysic*>(&object) &&
+        object.RespawnTime == 0 && object.children.empty() && is_supported_fixture_class(object) &&
         object.can_save() && !object.redundant() &&
         !object.s_flags.test(M_SPAWN_OBJECT_ASPLAYER | M_SPAWN_OBJECT_PHANTOM);
 }
@@ -110,7 +125,7 @@ void reset_fixture_sync()
 
 void on_fixture_registered(CSE_ALifeDynamicObject& object)
 {
-    if (capture_started && is_leasable_id(object.ID) && smart_cast<CSE_ALifeObjectPhysic*>(&object))
+    if (capture_started && is_leasable_id(object.ID) && is_supported_fixture_class(object))
         queue_fixture(object.ID);
 }
 
@@ -182,8 +197,8 @@ std::expected<bool, const char*> apply_peer_fixture_delta(const WorldFixtureDelt
         return std::unexpected("Unknown xrRazom fixture section");
 
     auto* entity = F_entity_Create(section);
-    auto* fixture = smart_cast<CSE_ALifeObjectPhysic*>(entity);
-    if (!fixture)
+    auto* fixture = smart_cast<CSE_ALifeDynamicObject*>(entity);
+    if (!fixture || !is_supported_fixture_class(*fixture))
     {
         if (entity)
             F_entity_Destroy(entity);

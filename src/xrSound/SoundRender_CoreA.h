@@ -3,6 +3,7 @@
 #include "SoundRender_Core.h"
 #include "OpenALDeviceList.h"
 #include <AL/efx.h>
+#include <atomic>
 
 
 #ifdef DEBUG
@@ -76,6 +77,7 @@ public:
 	ALuint effect{};
 	ALuint effectfv{};
 	ALuint slot{};
+	std::atomic<u32> m_device_generation{0};
 
 	virtual void update_listener(const Fvector& P, const Fvector& D, const Fvector& N, float dt);
 
@@ -99,6 +101,13 @@ public:
 	virtual void set_master_volume(float f);
 
 	virtual const Fvector& listener_position() { return Listener.position; }
+	virtual u32 device_generation() const override { return m_device_generation.load(std::memory_order_acquire); }
+	virtual u32 reverb_slot() const override
+	{
+		return (m_is_supported && alIsAuxiliaryEffectSlot && alIsAuxiliaryEffectSlot(slot))
+			? static_cast<u32>(slot)
+			: 0u;
+	}
 
 	// EFX listener
 	void set_listener(const CSoundRender_Environment& env);

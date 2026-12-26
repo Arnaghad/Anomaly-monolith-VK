@@ -118,6 +118,7 @@ _action actions[] = {
 	{"freelook", kFREELOOK, _both},
 	{"cam_autoaim", kCAM_AUTOAIM, _sp},
 	{"editor", kEDITOR, _both},
+	{"xrr_voice_ptt", kXRR_VOICE_PTT, _both},
 	{NULL, kLASTACTION, _both}
 };
 

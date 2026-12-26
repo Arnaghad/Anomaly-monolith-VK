@@ -1068,4 +1068,11 @@
 <string id="ui_mm_modded_exes_optimizations_keyboard_buffer_size">
     <text>Розмір буфера вводу клавіатури </text>
 </string>
+<string id="ui_mm_modded_exes_gameplay_gameplay_general_g_shotgun_finish_shell_on_cancel">
+    <text>Завершувати заряджання набою дробовика при скасуванні (g_shotgun_finish_shell_on_cancel)</text>
+</string>
+<string id="ui_mm_modded_exes_gameplay_gameplay_general_g_shotgun_finish_shell_on_cancel_desc">
+    <text>При скасуванні поштучного перезаряджання дробовика пострілом завершити вставлення поточного набою та програти анімацію закриття перед пострілом.\n \nЗа замовчуванням: Вимк.</text>
+</string>
+
 </string_table>

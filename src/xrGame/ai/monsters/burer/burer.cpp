@@ -25,6 +25,9 @@
 #include "../../../../xrCore/_vector3d_ext.h"
 #include "../control_direction_base.h"
 #include "../../../script_game_object.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "../../../xrRazom/bridge/xrr_bridge_creatures.h"
+#endif
 
 bool CBurer::can_scan = true;
 
@@ -47,6 +50,9 @@ CBurer::~CBurer()
 void CBurer::reinit()
 {
 	inherited::reinit();
+#ifdef XRAY_ENABLE_XRRAZOM
+	CTelekinesis::set_xrr_caster(ID());
+#endif
 
 	DeactivateShield();
 
@@ -356,6 +362,10 @@ void CBurer::UpdateGraviObject()
 
 				HitEntity(m_gravi_object.enemy, m_gravi.hit_power, m_gravi.impulse_to_enemy, impulse_dir,
 				          ALife::eHitTypeStrike, false);
+#ifdef XRAY_ENABLE_XRRAZOM
+				if (m_gravi_object.enemy)
+					xrr::on_host_monster_ability(ID(), m_gravi_object.enemy->ID(), 1u /*burer_gravi*/, 1.f, 1200u);
+#endif
 				m_gravi_object.deactivate();
 				return;
 			}

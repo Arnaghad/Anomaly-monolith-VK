@@ -260,6 +260,9 @@ void CPoltergeist::reload(LPCSTR section)
 void CPoltergeist::reinit()
 {
 	inherited::reinit();
+#ifdef XRAY_ENABLE_XRRAZOM
+	CTelekinesis::set_xrr_caster(ID());
+#endif
 	Energy::reinit();
 
 	m_current_position = Position();

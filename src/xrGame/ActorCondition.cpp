@@ -321,6 +321,17 @@ void CActorCondition::UpdateCondition()
 	AffectDamage_InjuriousMaterialAndMonstersInfluence();
 }
 
+#ifdef XRAY_ENABLE_XRRAZOM
+void CActorCondition::RestorePeerBoosters(const BOOSTER_MAP& saved)
+{
+	for (const auto& entry : m_booster_influences)
+		DisableBoostParameters(entry.second);
+	m_booster_influences = saved;
+	for (const auto& entry : m_booster_influences)
+		BoostParameters(entry.second);
+}
+#endif
+
 void CActorCondition::UpdateBoosters()
 {
 	for (u8 i = 0; i < eBoostMaxCount; i++)

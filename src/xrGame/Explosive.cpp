@@ -22,6 +22,9 @@
 #include "../xrEngine/GameMtlLib.h"
 #include "HudSound.h"
 #include "script_game_object.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_physics.h"
+#endif
 
 #ifdef DEBUG
 #	include "../xrEngine/StatGraph.h"
@@ -409,6 +412,9 @@ void CExplosive::Explode()
 	bool SendHits = false;
 	if (OnServer()) SendHits = true;
 	else SendHits = false;
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (xrr::is_peer_explosion()) SendHits = false;
+#endif
 
 
 	for (int i = 0; i < m_iFragsNum; ++i)
@@ -438,6 +444,9 @@ void CExplosive::Explode()
 	}
 
 	if (cast_game_object()->Remote()) return;
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (xrr::is_peer_explosion()) return;
+#endif
 
 	/////////////////////////////////
 	//взрывная волна
@@ -624,6 +633,8 @@ void CExplosive::OnEvent(NET_Packet& P, u16 type)
 	{
 	case GE_GRENADE_EXPLODE:
 		{
+			if (m_explosion_flags.test(flExploding))
+				break;
 			Fvector pos, normal;
 			u16 parent_id;
 			P.r_u16(parent_id);
@@ -634,6 +645,9 @@ void CExplosive::OnEvent(NET_Packet& P, u16 type)
 			ExplodeParams(pos, normal);
 			Explode();
 			m_fExplodeDuration = m_fExplodeDurationMax;
+#ifdef XRAY_ENABLE_XRRAZOM
+			xrr::on_explosive_exploded(cast_game_object()->ID(), parent_id, pos, normal);
+#endif
 			break;
 		}
 	}

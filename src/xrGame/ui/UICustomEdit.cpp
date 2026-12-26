@@ -6,6 +6,28 @@
 #include "../../xrCore/pal/cp1251.h"
 #include "../../xrEngine/line_edit_control.h"
 #include "../../xrEngine/xr_input.h"
+#include <atomic>
+
+namespace
+{
+std::atomic<int> g_focused_edit_count{0};
+}
+
+bool CUICustomEdit::IsAnyInputFocused()
+{
+	return g_focused_edit_count.load(std::memory_order_acquire) > 0;
+}
+
+void CUICustomEdit::SetFocusTracked(bool focus)
+{
+	if (m_bInputFocus == focus)
+		return;
+	m_bInputFocus = focus;
+	if (focus)
+		g_focused_edit_count.fetch_add(1, std::memory_order_release);
+	else
+		g_focused_edit_count.fetch_sub(1, std::memory_order_release);
+}
 
 CUICustomEdit::CUICustomEdit()
 {
@@ -24,11 +46,13 @@ CUICustomEdit::CUICustomEdit()
 	m_force_update = true;
 	m_last_key_state_time = 0;
 	m_next_focus_capturer = NULL;
+	m_bInputFocus = false;
 }
 
 
 CUICustomEdit::~CUICustomEdit()
 {
+	SetFocusTracked(false);
 	xr_delete(m_editor_control);
 }
 
@@ -106,7 +130,7 @@ void CUICustomEdit::SendMessage(CUIWindow* pWnd, s16 msg, void* pData)
 	//кто-то другой захватил клавиатуру
 	if (msg == WINDOW_KEYBOARD_CAPTURE_LOST && m_bInputFocus)
 	{
-		m_bInputFocus = false;
+		SetFocusTracked(false);
 		GetMessageTarget()->SendMessage(this, EDIT_TEXT_COMMIT, NULL);
 	}
 }
@@ -118,14 +142,14 @@ bool CUICustomEdit::OnMouseAction(float x, float y, EUIMessages mouse_action)
 		if (mouse_action == WINDOW_LBUTTON_DB_CLICK && !m_bInputFocus)
 		{
 			GetParent()->SetKeyboardCapture(this, true);
-			m_bInputFocus = true;
+			SetFocusTracked(true);
 		}
 	}
 
 	if (mouse_action == WINDOW_LBUTTON_DOWN && !m_bInputFocus)
 	{
 		GetParent()->SetKeyboardCapture(this, true);
-		m_bInputFocus = true;
+		SetFocusTracked(true);
 	}
 	return false;
 }
@@ -318,7 +342,7 @@ void CUICustomEdit::press_escape()
 	}
 	else
 	{
-		m_bInputFocus = false;
+		SetFocusTracked(false);
 		GetParent()->SetKeyboardCapture(this, false);
 		GetMessageTarget()->SendMessage(this, EDIT_TEXT_CANCEL, NULL);
 	}
@@ -326,7 +350,7 @@ void CUICustomEdit::press_escape()
 
 void CUICustomEdit::press_commit()
 {
-	m_bInputFocus = false;
+	SetFocusTracked(false);
 	GetParent()->SetKeyboardCapture(this, false);
 	GetMessageTarget()->SendMessage(this, EDIT_TEXT_COMMIT, NULL);
 }
@@ -336,7 +360,7 @@ void CUICustomEdit::press_tab()
 	if (!m_next_focus_capturer)
 		return;
 
-	m_bInputFocus = false;
+	SetFocusTracked(false);
 	GetParent()->SetKeyboardCapture(this, false);
 	GetMessageTarget()->SendMessage(this, EDIT_TEXT_COMMIT, NULL);
 	GetParent()->SetKeyboardCapture(m_next_focus_capturer, true);
@@ -348,5 +372,5 @@ void CUICustomEdit::CaptureFocus(bool bCapture)
 	if (bCapture)
 		GetParent()->SetKeyboardCapture(this, true);
 
-	m_bInputFocus = bCapture;
+	SetFocusTracked(bCapture);
 }

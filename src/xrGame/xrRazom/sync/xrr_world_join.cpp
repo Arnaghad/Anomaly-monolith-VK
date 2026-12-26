@@ -127,6 +127,7 @@ std::expected<WireBytes, const char*> encode_world_create(const WorldCreateBundl
     if (!bundle.m_data.empty())
         writer.bytes(bundle.m_data);
     writer.u64(bundle.mdata_at);
+    writer.u8(bundle.restore_expected);
     if (!writer.good())
         return std::unexpected("xrRazom WORLD_CREATE exceeds wire limit");
     return std::move(writer).take();
@@ -164,7 +165,9 @@ std::expected<WorldCreateBundle, const char*> decode_world_create(std::span<cons
     const auto mdata_bytes = reader.bytes(mdata_len);
     bundle.m_data.assign(mdata_bytes.begin(), mdata_bytes.end());
     bundle.mdata_at = reader.u64();
-    if (!reader.finished() || !valid_world_create(bundle))
+    const auto restore = reader.u8();
+    bundle.restore_expected = restore == 1;
+    if (!reader.finished() || restore > 1 || !valid_world_create(bundle))
         return std::unexpected("Invalid xrRazom WORLD_CREATE packet");
     return bundle;
 }

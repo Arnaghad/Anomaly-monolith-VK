@@ -11,6 +11,8 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 REPO = Path(sys.argv[1]).resolve()
+sys.path.insert(0, str(REPO / "tools"))
+from check_portable_paths import has_build_path
 EXCLUDE_ENGINE_LUA = {
     "../../xrEngine/ai_script_lua_debug.cpp",
     "../../xrEngine/ai_script_lua_extension.cpp",
@@ -170,6 +172,19 @@ def check_staging_contract() -> None:
         for dll in native_dlls:
             (win_v3 / dll).write_bytes(b"MSYS2_" + dll.encode())
         standalone_r5 = root / "standalone_r5.exe"
+        fs_config = root / "fsgame.ltx"
+        for absolute in [r"D:\Games", "/media/games", r"\\server\games"]:
+            fs_config.write_text(f"$arch_dir$ = false | false | {absolute} | db\n")
+            assert has_build_path(fs_config)
+        fs_config.write_text("$arch_dir$ = false | false | $fs_root$ | db\\ ; /media/games\n")
+        assert not has_build_path(fs_config)
+        for path, encoding in [("/home/builder/project/src/xrGame/foo.cpp", "utf-8"),
+                               ("G:/libraries/openssl/lib/engines", "utf-8"),
+                               (r"Z:\work\repo\src\xrEngine\foo.cpp", "utf-16le")]:
+            standalone_r5.write_bytes(b"MZ\0" + path.encode(encoding) + b"\0\0")
+            assert has_build_path(standalone_r5)
+        standalone_r5.write_bytes(b"MZ\0src/xrGame/foo.cpp\0./build/xrr-deps/sources/example.cpp\0")
+        assert not has_build_path(standalone_r5)
         standalone_r5.write_bytes(b"V3_R5")
         subprocess.run(
             [
@@ -192,7 +207,9 @@ def check_staging_contract() -> None:
             assert (target / "bin" / dll).read_bytes() == (win_v3 / dll).read_bytes()
         assert (target / "bin" / "AnomalyDX11AVX.exe").read_bytes() == b"V3_R45"
         manifest = (target / "bin" / "staging_manifest.txt").read_text()
-        assert any(line.startswith("AnomalyVK.exe ") and line.endswith(f"src={standalone_r5}")
+        assert "dxcompiler_src=dxcompiler.dll" in manifest
+        assert "/" not in manifest and "\\" not in manifest
+        assert any(line.startswith("AnomalyVK.exe ") and line.endswith(f"src={standalone_r5.name}")
                    for line in manifest.splitlines())
 
         for lang, (_, label, _) in menus.items():

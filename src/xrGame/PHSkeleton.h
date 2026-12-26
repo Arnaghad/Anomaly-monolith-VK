@@ -55,6 +55,8 @@ protected:
 public:
 	void SetAutoRemove(u32 time = existence_time);
 	void SetNotNeedSave();
+	bool xrr_split_at(u16 bone);
+	u16 xrr_pending_split_bone() const;
 	IC bool IsRemoving() { return b_removing; }
 	u32 DefaultExitenceTime() { return existence_time; }
 	CPHSkeleton();

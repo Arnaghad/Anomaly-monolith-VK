@@ -14,9 +14,12 @@
         <hp_text x="160" y="25" width="54" height="20">
             <text r="230" g="230" b="230" font="letterica16" align="r" vert_align="c"/>
         </hp_text>
-        <dist_text x="10" y="40" width="204" height="16">
+        <dist_text x="10" y="40" width="144" height="16">
             <text r="190" g="210" b="190" font="letterica16" align="l" vert_align="c"/>
         </dist_text>
+        <voice_badge x="156" y="40" width="58" height="16">
+            <text r="255" g="255" b="255" font="letterica16" align="r" vert_align="c"/>
+        </voice_badge>
     </party_slot_1>
     <party_slot_2 x="16" y="249" width="224" height="58" stretch="1">
         <texture r="20" g="24" b="20" a="155">ui_inGame2_edit_box_1</texture>
@@ -32,9 +35,12 @@
         <hp_text x="160" y="25" width="54" height="20">
             <text r="230" g="230" b="230" font="letterica16" align="r" vert_align="c"/>
         </hp_text>
-        <dist_text x="10" y="40" width="204" height="16">
+        <dist_text x="10" y="40" width="144" height="16">
             <text r="190" g="210" b="190" font="letterica16" align="l" vert_align="c"/>
         </dist_text>
+        <voice_badge x="156" y="40" width="58" height="16">
+            <text r="255" g="255" b="255" font="letterica16" align="r" vert_align="c"/>
+        </voice_badge>
     </party_slot_2>
     <party_slot_3 x="16" y="313" width="224" height="58" stretch="1">
         <texture r="20" g="24" b="20" a="155">ui_inGame2_edit_box_1</texture>
@@ -50,9 +56,12 @@
         <hp_text x="160" y="25" width="54" height="20">
             <text r="230" g="230" b="230" font="letterica16" align="r" vert_align="c"/>
         </hp_text>
-        <dist_text x="10" y="40" width="204" height="16">
+        <dist_text x="10" y="40" width="144" height="16">
             <text r="190" g="210" b="190" font="letterica16" align="l" vert_align="c"/>
         </dist_text>
+        <voice_badge x="156" y="40" width="58" height="16">
+            <text r="255" g="255" b="255" font="letterica16" align="r" vert_align="c"/>
+        </voice_badge>
     </party_slot_3>
     <party_slot_4 x="16" y="377" width="224" height="58" stretch="1">
         <texture r="20" g="24" b="20" a="155">ui_inGame2_edit_box_1</texture>
@@ -68,9 +77,12 @@
         <hp_text x="160" y="25" width="54" height="20">
             <text r="230" g="230" b="230" font="letterica16" align="r" vert_align="c"/>
         </hp_text>
-        <dist_text x="10" y="40" width="204" height="16">
+        <dist_text x="10" y="40" width="144" height="16">
             <text r="190" g="210" b="190" font="letterica16" align="l" vert_align="c"/>
         </dist_text>
+        <voice_badge x="156" y="40" width="58" height="16">
+            <text r="255" g="255" b="255" font="letterica16" align="r" vert_align="c"/>
+        </voice_badge>
     </party_slot_4>
 
     <nametag_1 x="0" y="0" width="220" height="24">
@@ -130,4 +142,47 @@
             <text font="letterica16" align="c">ui_xrr_chat_send</text>
         </btn_send>
     </chat_input_panel>
+
+    <wounded_panel x="312" y="592" width="400" height="58">
+        <wounded_hint x="0" y="0" width="400" height="28">
+            <text r="235" g="95" b="85" font="graffiti22" align="c" vert_align="c"/>
+        </wounded_hint>
+        <rescue_bg x="90" y="34" width="220" height="12" stretch="1">
+            <texture r="35" g="35" b="35" a="210">ui_inGame2_edit_box_1</texture>
+        </rescue_bg>
+        <rescue_fill x="92" y="36" width="216" height="8" stretch="1">
+            <texture r="95" g="220" b="110" a="240">ui_inGame2_edit_box_1</texture>
+        </rescue_fill>
+    </wounded_panel>
+
+    <local_mic_panel x="16" y="443" width="160" height="22">
+        <mic_text x="0" y="0" width="160" height="22">
+            <text r="96" g="224" b="96" font="letterica16" align="l" vert_align="c"/>
+        </mic_text>
+    </local_mic_panel>
+
+    <ping_tag_1 x="0" y="0" width="200" height="22">
+        <text r="255" g="220" b="90" font="letterica16" align="c" vert_align="c"/>
+    </ping_tag_1>
+    <ping_tag_2 x="0" y="0" width="200" height="22">
+        <text r="255" g="220" b="90" font="letterica16" align="c" vert_align="c"/>
+    </ping_tag_2>
+    <ping_tag_3 x="0" y="0" width="200" height="22">
+        <text r="255" g="220" b="90" font="letterica16" align="c" vert_align="c"/>
+    </ping_tag_3>
+    <ping_tag_4 x="0" y="0" width="200" height="22">
+        <text r="255" g="220" b="90" font="letterica16" align="c" vert_align="c"/>
+    </ping_tag_4>
+    <ping_tag_5 x="0" y="0" width="200" height="22">
+        <text r="255" g="220" b="90" font="letterica16" align="c" vert_align="c"/>
+    </ping_tag_5>
+    <ping_tag_6 x="0" y="0" width="200" height="22">
+        <text r="255" g="220" b="90" font="letterica16" align="c" vert_align="c"/>
+    </ping_tag_6>
+    <ping_tag_7 x="0" y="0" width="200" height="22">
+        <text r="255" g="220" b="90" font="letterica16" align="c" vert_align="c"/>
+    </ping_tag_7>
+    <ping_tag_8 x="0" y="0" width="200" height="22">
+        <text r="255" g="220" b="90" font="letterica16" align="c" vert_align="c"/>
+    </ping_tag_8>
 </w>

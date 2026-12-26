@@ -1163,7 +1163,7 @@ CRenderTarget::CRenderTarget()
 			//t_material->surface_set		(t_material_surf);
 
 			// #ifdef DEBUG
-			// R_CHK	(D3DXSaveTextureToFile	("x:\\r2_material.dds",D3DXIFF_DDS,t_material_surf,0));
+			// R_CHK	(D3DXSaveTextureToFile	("r2_material.dds",D3DXIFF_DDS,t_material_surf,0));
 			// #endif
 		}
 

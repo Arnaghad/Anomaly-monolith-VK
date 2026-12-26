@@ -23,6 +23,9 @@
 #include "UIGameCustom.h"
 #include "../xrPhysics/matrix_utils.h"
 #include "clsid_game.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_player.h"
+#endif
 #include "game_cl_base_weapon_usage_statistic.h"
 #include "Grenade.h"
 #include "Torch.h"
@@ -711,6 +714,10 @@ void CActor::Hit(SHit* pHDS)
 					smart_cast<const CGameObject*>(HDS.who)->lua_game_object(),
 					HDS.boneID
 				);
+#ifdef XRAY_ENABLE_XRRAZOM
+				if (this == g_actor)
+					xrr::on_local_actor_hit_clamp(GetfHealth(), HDS.power);
+#endif
 			}
 			inherited::Hit(&HDS);
 		}
@@ -876,6 +883,10 @@ extern BOOL firstPersonDeath;
 
 void CActor::Die(CObject* who)
 {
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (this == g_actor)
+		xrr::on_local_actor_death();
+#endif
 #ifdef HOLDERCUSTOM_NEW
 	use_HolderEx(NULL, true);
 #endif

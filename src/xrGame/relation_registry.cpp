@@ -14,6 +14,9 @@
 #include "alife_object_registry.h"
 #include "xrServer_Objects_ALife_Monsters.h"
 #include "script_engine.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_creatures.h"
+#endif
 
 
 //////////////////////////////////////////////////////////////////////////
@@ -252,4 +255,13 @@ void RELATION_REGISTRY::SetCommunityRelation(CHARACTER_COMMUNITY_INDEX index1, C
                                              CHARACTER_GOODWILL goodwill)
 {
 	CHARACTER_COMMUNITY::set_relation(index1, index2, goodwill);
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (index1 != NO_COMMUNITY_INDEX && index2 != NO_COMMUNITY_INDEX)
+	{
+		const auto from_id = CHARACTER_COMMUNITY::IndexToId(index1);
+		const auto to_id = CHARACTER_COMMUNITY::IndexToId(index2);
+		if (from_id.size() && to_id.size())
+			xrr::on_host_community_relation_change(from_id.c_str(), to_id.c_str(), goodwill);
+	}
+#endif
 }

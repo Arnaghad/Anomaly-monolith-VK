@@ -159,6 +159,10 @@ extern bool g_block_all_except_movement;
 #include "script_engine.h"
 #include "ai_space.h"
 #include "ui/UIActorMenu.h"
+#include "ui/UICustomEdit.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_voice.h"
+#endif
 
 extern string_path g_last_saved_game;
 
@@ -170,6 +174,11 @@ void CLevel::IR_OnKeyboardPress(int key)
 	bool b_ui_exist = (!!CurrentGameUI());
 
 	EGameActions _curr = get_binded_action(key);
+
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (_curr == kXRR_VOICE_PTT && !CUICustomEdit::IsAnyInputFocused())
+		xrr::on_voice_ptt_key(true);
+#endif
 
     if (_curr == kEDITOR)
     {
@@ -577,6 +586,10 @@ void CLevel::IR_OnKeyboardPress(int key)
 
 void CLevel::IR_OnKeyboardRelease(int key)
 {
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (get_binded_action(key) == kXRR_VOICE_PTT)
+		xrr::on_voice_ptt_key(false);
+#endif
 	if (!bReady) return;
 
     ::luabind::functor<bool> funct;

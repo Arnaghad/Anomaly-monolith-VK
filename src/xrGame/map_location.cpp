@@ -388,12 +388,12 @@ void CMapLocation::UpdateSpot(CUICustomMap* map, CMapSpot* sp, CMapSpotPointer* 
 	{
 		bool b_alife = !!ai().get_alife();
 
-		if (b_alife && m_flags.test(eHideInOffline) && !m_owner_se_object->m_bOnline)
+		if (b_alife && m_owner_se_object && m_flags.test(eHideInOffline) && !m_owner_se_object->m_bOnline)
 		{
 			return;
 		}
 
-		if (b_alife && m_owner_se_object->m_flags.test(CSE_ALifeObject::flVisibleForMap) == FALSE)
+		if (b_alife && m_owner_se_object && m_owner_se_object->m_flags.test(CSE_ALifeObject::flVisibleForMap) == FALSE)
 		{
 			return;
 		}
@@ -468,7 +468,9 @@ void CMapLocation::UpdateSpot(CUICustomMap* map, CMapSpot* sp, CMapSpotPointer* 
 	else if (Level().name() == map->MapName() && pt)
 	{
 		VERIFY(Actor());
-		GameGraph::_GRAPH_ID dest_graph_id = m_owner_se_object->m_tGraphID;
+		GameGraph::_GRAPH_ID dest_graph_id;
+		if (!RouteTarget(dest_graph_id))
+			return;
 		GameGraph::_GRAPH_ID actor_graph_id = Actor()->ai_location().game_vertex_id();
 
 		// the graph path only changes when one of its ends moves to another vertex
@@ -557,10 +559,51 @@ void CMapLocation::UpdateSpotPointer(CUICustomMap* map, CMapSpotPointer* sp)
 	}
 }
 
+bool CMapLocation::RouteTarget(GameGraph::_GRAPH_ID& out)
+{
+	if (!m_owner_se_object)
+		return false;
+	out = m_owner_se_object->m_tGraphID;
+	return true;
+}
+
+void CMapLocation::SetPointerColor(u32 rgb)
+{
+	CMapSpotPointer* pointers[] = {m_level_spot_pointer, m_minimap_spot_pointer, m_complex_spot_pointer};
+	for (int i = 0; i < 3; ++i)
+	{
+		if (!pointers[i])
+			continue;
+		const u32 current = pointers[i]->GetTextureColor();
+		if (!m_pointer_tinted)
+			m_pointer_base_rgb[i] = current;
+		pointers[i]->SetTextureColor(subst_alpha(rgb, color_get_A(current)));
+	}
+	m_pointer_tinted = true;
+}
+
+void CMapLocation::RestorePointerColor()
+{
+	if (!m_pointer_tinted)
+		return;
+	CMapSpotPointer* pointers[] = {m_level_spot_pointer, m_minimap_spot_pointer, m_complex_spot_pointer};
+	for (int i = 0; i < 3; ++i)
+		if (pointers[i])
+			pointers[i]->SetTextureColor(subst_alpha(m_pointer_base_rgb[i], color_get_A(pointers[i]->GetTextureColor())));
+	m_pointer_tinted = false;
+}
+
+void CMapLocation::TintSpot(CMapSpot* s)
+{
+	if (m_spot_color)
+		s->SetTextureColor(subst_alpha(m_spot_color, color_get_A(s->GetTextureColor())));
+}
+
 void CMapLocation::UpdateMiniMap(CUICustomMap* map)
 {
 	CMapSpot* sp = m_minimap_spot;
 	if (!sp) return;
+	TintSpot(sp);
 	UpdateMiniMap(map, sp, GetSpotPointer(sp));
 }
 
@@ -575,6 +618,7 @@ void CMapLocation::UpdateLevelMap(CUICustomMap* map)
 	CComplexMapSpot* csp = m_complex_spot;
 	if (csp && SpotEnabled())
 	{
+		TintSpot(csp);
 		UpdateSpot(map, csp, GetSpotPointer(csp));
 		return;
 	}
@@ -582,6 +626,7 @@ void CMapLocation::UpdateLevelMap(CUICustomMap* map)
 	CMapSpot* sp = m_level_spot;
 	if (sp && SpotEnabled())
 	{
+		TintSpot(sp);
 		UpdateSpot(map, sp, GetSpotPointer(sp));
 	}
 }
@@ -623,6 +668,15 @@ LPCSTR CMapLocation::GetHint()
 		return NULL;
 	}
 	return CStringTable().translate(m_hint).c_str();
+};
+
+LPCSTR CMapLocation::GetHintRaw()
+{
+	if (!HintEnabled())
+	{
+		return NULL;
+	}
+	return m_hint.c_str();
 };
 
 CMapSpotPointer* CMapLocation::GetSpotPointer(CMapSpot* sp)
@@ -890,3 +944,98 @@ void CRelationMapLocation::Dump							()
 	Msg("--CRelationMapLocation m_curr_spot_name=[%s]",*m_curr_spot_name);
 }
 #endif
+
+CPointMapLocation::CPointMapLocation(LPCSTR type, u8 kind, u64 id, const shared_str& level_name, const Fvector& pos)
+	: CMapLocation(type, u16(-1)), m_point_kind(kind), m_point_id(id)
+{
+	SetPoint(level_name, pos);
+}
+
+void CPointMapLocation::SetPoint(const shared_str& level_name, const Fvector& pos)
+{
+	m_cached.m_LevelName = level_name;
+	m_position_global = pos;
+	m_cached.m_Position.set(pos.x, pos.z);
+}
+
+bool CPointMapLocation::RouteTarget(GameGraph::_GRAPH_ID& out)
+{
+	if (!ai().get_game_graph())
+		return false;
+	if (m_route_level != m_cached.m_LevelName || !m_route_pos.similar(m_position_global, 1.f))
+	{
+		m_route_level = m_cached.m_LevelName;
+		m_route_pos = m_position_global;
+		m_route_vertex = nearest_game_vertex(m_route_level, m_route_pos);
+	}
+	out = m_route_vertex;
+	return m_route_vertex != GameGraph::_GRAPH_ID(-1);
+}
+
+bool CPointMapLocation::Update()
+{
+	m_cached.m_Actuality = true;
+	m_cached.m_updatedFrame = Device.dwFrame;
+	return true;
+}
+
+void CPointMapLocation::Restyle()
+{
+	CMapSpot* spots[] = {m_level_spot, m_minimap_spot, m_complex_spot};
+	for (CMapSpot* s : spots)
+		if (s)
+			s->show_static_border(m_selected);
+	if (m_text.size() && m_hint != m_text)
+		SetHint(m_text);
+}
+
+void CPointMapLocation::UpdateMiniMap(CUICustomMap* map)
+{
+	Restyle();
+	inherited::UpdateMiniMap(map);
+}
+
+void CPointMapLocation::UpdateLevelMap(CUICustomMap* map)
+{
+	Restyle();
+	inherited::UpdateLevelMap(map);
+}
+
+GameGraph::_GRAPH_ID nearest_game_vertex(const shared_str& level, const Fvector& pos)
+{
+	if (!ai().get_game_graph())
+		return GameGraph::_GRAPH_ID(-1);
+	const CGameGraph& gg = ai().game_graph();
+	const GameGraph::LEVEL_MAP& levels = gg.header().levels();
+	auto it = std::find_if(levels.begin(), levels.end(), [&level](const auto& kv) { return kv.second.name() == level; });
+	if (it == levels.end())
+		return GameGraph::_GRAPH_ID(-1);
+
+	GameGraph::_GRAPH_ID nearest = GameGraph::_GRAPH_ID(-1);
+	float best = flt_max;
+	for (u32 i = 0, n = gg.header().vertex_count(); i < n; ++i)
+	{
+		const GameGraph::CVertex* v = gg.vertex(i);
+		if (v->level_id() != it->first)
+			continue;
+		const float d = pos.distance_to_xz_sqr(v->level_point());
+		if (d < best)
+		{
+			best = d;
+			nearest = GameGraph::_GRAPH_ID(i);
+		}
+	}
+	return nearest;
+}
+
+bool nearest_game_vertex_point(const shared_str& level, const Fvector& pos, GameGraph::_GRAPH_ID& out_gvid,
+                               Fvector& out_point, u32& out_lvid)
+{
+	out_gvid = nearest_game_vertex(level, pos);
+	if (out_gvid == GameGraph::_GRAPH_ID(-1))
+		return false;
+	const GameGraph::CVertex* vertex = ai().game_graph().vertex(out_gvid);
+	out_point = vertex->level_point();
+	out_lvid = vertex->level_vertex_id();
+	return true;
+}

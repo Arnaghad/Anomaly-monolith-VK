@@ -66,6 +66,14 @@ struct TransportNetSim
     bool operator==(const TransportNetSim&) const = default;
 };
 
+struct SteamFriendInfo
+{
+    std::uint64_t steam_id = 0;
+    std::string name;
+    int persona_state = 0; // EPersonaState (0 = offline)
+    bool in_same_game = false;
+};
+
 class ITransport
 {
 public:
@@ -104,6 +112,37 @@ public:
         (void)value;
     }
     virtual void clear_rich_presence() {}
+    virtual bool create_lobby(int max_members)
+    {
+        (void)max_members;
+        return false;
+    }
+    virtual bool join_lobby(std::uint64_t lobby_id)
+    {
+        (void)lobby_id;
+        return false;
+    }
+    virtual void leave_lobby() {}
+    virtual std::uint64_t active_lobby_id() const { return 0; }
+    virtual bool invite_user(std::uint64_t friend_steam64, std::string_view connect_str)
+    {
+        (void)friend_steam64;
+        (void)connect_str;
+        return false;
+    }
+    virtual bool open_invite_overlay(std::string_view connect_str)
+    {
+        (void)connect_str;
+        return false;
+    }
+    virtual bool open_overlay(std::string_view dialog)
+    {
+        (void)dialog;
+        return false;
+    }
+    virtual bool is_overlay_enabled() const { return false; }
+    virtual bool is_overlay_active() const { return false; }
+    virtual std::vector<SteamFriendInfo> list_friends() const { return {}; }
     virtual std::optional<std::uint64_t> take_pending_steam_join() { return std::nullopt; }
     virtual void poll(std::vector<TransportStatusEvent>& out_events) = 0;
 };
@@ -111,6 +150,11 @@ public:
 bool parse_ipv4_port(std::string_view text, std::uint32_t& out_ipv4_host_order, std::uint16_t& out_port);
 std::optional<std::uint64_t> parse_steam_id64(std::string_view text);
 std::optional<std::uint64_t> parse_steam_connect_arg(std::string_view text);
+std::optional<std::uint64_t> parse_steam_lobby_arg(std::string_view text);
+
+void prepare_steam_overlay_env(std::uint32_t app_id);
+bool try_load_steam_overlay_runtime(std::string& out_detail);
+std::string find_linux_steam_overlay_so();
 
 std::unique_ptr<ITransport> create_gns_transport(std::string& out_error);
 std::unique_ptr<ITransport> create_steam_transport(std::uint32_t app_id, std::string& out_error);

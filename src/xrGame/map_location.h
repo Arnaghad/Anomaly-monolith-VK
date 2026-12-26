@@ -67,6 +67,13 @@ protected:
 	};
 
 	SCachedValues m_cached;
+
+	// Spot-type colours of the level / minimap / complex pointers while a tint covers them.
+	bool m_pointer_tinted = false;
+	u32 m_pointer_base_rgb[3] = {};
+	u32 m_spot_color = 0;
+	void TintSpot(CMapSpot* s);
+
 	// exit vertex of this level on the graph path to a location on another level, cached for the two path ends
 	GameGraph::_GRAPH_ID m_exit_from = GameGraph::_GRAPH_ID(-1);
 	GameGraph::_GRAPH_ID m_exit_to = GameGraph::_GRAPH_ID(-1);
@@ -83,6 +90,7 @@ protected :
 	void CalcLevelName();
 	CMapSpotPointer* GetSpotPointer(CMapSpot* sp);
 	CMapSpot* GetSpotBorder(CMapSpot* sp);
+	virtual bool RouteTarget(GameGraph::_GRAPH_ID& out);
 public:
 	CMapLocation(LPCSTR type, u16 object_id);
 	virtual ~CMapLocation();
@@ -90,6 +98,7 @@ public:
 
 	IC bool HintEnabled() { return !!m_flags.test(eHintEnabled); }
 	LPCSTR GetHint();
+	LPCSTR GetHintRaw();
 	void SetHint(const shared_str& hint);
 	CComplexMapSpot* complex_spot() { return m_complex_spot; }
 	const CMapSpot* LevelMapSpot() { return m_level_spot; }
@@ -99,7 +108,10 @@ public:
 
 	IC bool PointerEnabled() { return SpotEnabled() && !!m_flags.test(ePointerEnabled); };
 	IC void EnablePointer() { m_flags.set(ePointerEnabled,TRUE); };
-	IC void DisablePointer() { m_flags.set(ePointerEnabled,FALSE); };
+	IC void DisablePointer() { m_flags.set(ePointerEnabled,FALSE); if (m_pointer_tinted) RestorePointerColor(); };
+	void SetPointerColor(u32 rgb);
+	void RestorePointerColor();
+	void SetSpotColor(u32 argb) { m_spot_color = argb; }
 
 	IC bool Collidable() const { return !!m_flags.test(eCollidable); }
 	IC bool SpotEnabled() { return !!m_flags.test(eSpotEnabled); };
@@ -119,6 +131,11 @@ public:
 	virtual LPCSTR CurrentSpotType() { return spot_type; }
 	virtual bool Update();
 	Fvector GetLastPosition() { return m_position_global; };
+	GameGraph::_GRAPH_ID RouteVertex()
+	{
+		GameGraph::_GRAPH_ID id;
+		return RouteTarget(id) ? id : GameGraph::_GRAPH_ID(-1);
+	}
 	bool Serializable() const { return !!m_flags.test(eSerailizable); }
 	void SetSerializable(bool b) { m_flags.set(eSerailizable, b); }
 
@@ -160,3 +177,43 @@ public:
 	virtual void			Dump							();
 #endif
 };
+
+// A spot at a fixed position with no object behind it: object id 0xFFFF, so object
+// destruction never removes it. Identified by (kind, id) of the thing it renders.
+class CPointMapLocation : public CMapLocation
+{
+	typedef CMapLocation inherited;
+	u8 m_point_kind;
+	u64 m_point_id;
+	shared_str m_text;
+	bool m_selected = false;
+	shared_str m_route_level;
+	Fvector m_route_pos{};
+	GameGraph::_GRAPH_ID m_route_vertex = GameGraph::_GRAPH_ID(-1);
+
+	void Restyle();
+protected:
+	virtual bool RouteTarget(GameGraph::_GRAPH_ID& out);
+public:
+	enum EPointKind : u8 { eMark, ePing, eFocus };
+
+	CPointMapLocation(LPCSTR type, u8 kind, u64 id, const shared_str& level_name, const Fvector& pos);
+	virtual bool Update();
+	virtual void UpdateMiniMap(CUICustomMap* map);
+	virtual void UpdateLevelMap(CUICustomMap* map);
+
+	u8 PointKind() const { return m_point_kind; }
+	u64 PointID() const { return m_point_id; }
+	void SetText(const shared_str& text) { m_text = text; }
+	void SetSelected(bool selected) { m_selected = selected; }
+	void SetPoint(const shared_str& level_name, const Fvector& pos);
+	bool Routable()
+	{
+		GameGraph::_GRAPH_ID id;
+		return RouteTarget(id);
+	}
+};
+
+GameGraph::_GRAPH_ID nearest_game_vertex(const shared_str& level, const Fvector& pos);
+bool nearest_game_vertex_point(const shared_str& level, const Fvector& pos, GameGraph::_GRAPH_ID& out_gvid,
+                               Fvector& out_point, u32& out_lvid);

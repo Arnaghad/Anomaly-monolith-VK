@@ -225,9 +225,12 @@ void str_container::verify()
 void str_container::dump()
 {
 	cs.Enter();
-	FILE* F = fopen("d:\\$str_dump$.txt", "w");
-	impl->dump(F);
-	fclose(F);
+	FILE* F = fopen("$str_dump$.txt", "w");
+	if (F)
+	{
+		impl->dump(F);
+		fclose(F);
+	}
 	cs.Leave();
 }
 
@@ -409,7 +412,12 @@ void str_container::dump()
     cs.Enter();
     str_container_impl::cdb::iterator it = impl->container.begin();
     str_container_impl::cdb::iterator end = impl->container.end();
-    FILE* F = fopen("d:\\$str_dump$.txt", "w");
+    FILE* F = fopen("$str_dump$.txt", "w");
+    if (!F)
+    {
+        cs.Leave();
+        return;
+    }
     for (; it != end; it++)
         fprintf(F, "ref[%4d]-len[%3d]-crc[%8X] : %s\n", (*it)->dwReference, (*it)->dwLength, (*it)->dwCRC, (*it)->value);
     fclose(F);

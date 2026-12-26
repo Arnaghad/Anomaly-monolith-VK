@@ -4,6 +4,8 @@
     <string id="ui_xrr_lan_character_submitting"><text>Waiting for the host to confirm</text></string>
     <string id="ui_xrr_lan_character_selected"><text>%s confirmed by the host</text></string>
     <string id="ui_xrr_lan_character_failed"><text>Could not send your choice. Try again.</text></string>
+    <string id="ui_xrr_lan_character_name_required"><text>Enter a character name.</text></string>
+    <string id="ui_xrr_lan_character_invalid_loadout"><text>Invalid starting loadout or money for the host's settings.</text></string>
     <string id="ui_xrr_lan_character_leave"><text>Leave session</text></string>
     <string id="ui_xrr_lan_faction_stalker"><text>Loners</text></string>
     <string id="ui_xrr_lan_faction_bandit"><text>Bandits</text></string>
@@ -14,4 +16,8 @@
     <string id="ui_xrr_lan_faction_army"><text>Military</text></string>
     <string id="ui_xrr_lan_faction_ecolog"><text>Ecologists</text></string>
     <string id="ui_xrr_lan_faction_monolith"><text>Monolith</text></string>
+    <string id="ui_xrr_lan_faction_renegade"><text>Renegades</text></string>
+    <string id="ui_xrr_lan_faction_greh"><text>Sin</text></string>
+    <string id="ui_xrr_lan_faction_isg"><text>UNISG</text></string>
+    <string id="ui_xrr_lan_faction_zombied"><text>Zombified</text></string>
 </string_table>

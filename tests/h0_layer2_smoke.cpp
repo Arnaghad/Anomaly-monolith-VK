@@ -187,6 +187,8 @@ int main()
     std::ofstream config(fsgame);
     config << "$fs_root$ = false | false | " << ANOMALY_GAME_DIR << "/\n"
            << "$app_data_root$ = true | false | " << (work / "appdata").string() << "/\n"
+           << "$arch_dir$ = false | false | $fs_root$ | db\\\n"
+           << "$arch_dir_sounds$ = false | false | $arch_dir$ | sounds\\\n"
            << "$game_data$ = false | false | $fs_root$ | gamedata\\\n"
            << "$game_sounds$ = true | false | $game_data$ | sounds\\\n"
            << "$level$ = false | false | $app_data_root$ | level\\\n"

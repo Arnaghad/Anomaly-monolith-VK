@@ -9,6 +9,9 @@
 //#include "Physics.h"
 #include "xrMessages.h"
 #include "CharacterPhysicsSupport.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_physics.h"
+#endif
 
 void CPHCollisionDamageReceiver::BoneInsert(u16 id, float k)
 {
@@ -50,6 +53,10 @@ void CPHCollisionDamageReceiver::CollisionHit(u16 source_id, u16 bone_id, float 
 
 	NET_Packet P;
 	CPhysicsShellHolder* ph = PPhysicsShellHolder();
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (xrr::is_peer_kinematic_prop(ph->ID()))
+		return;
+#endif
 	SHit HS;
 
 	HS.GenHeader(GE_HIT, ph->ID()); //	ph->u_EventGen(P,GE_HIT,ph->ID());

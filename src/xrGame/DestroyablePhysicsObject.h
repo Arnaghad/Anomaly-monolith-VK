@@ -29,6 +29,7 @@ public:
 	virtual void shedule_Update(u32 dt);
 	virtual bool CanRemoveObject();
 	virtual void OnChangeVisual();
+	void ForceDestroy(const Fvector& hit_dir);
 protected:
 	void Destroy();
 private:

@@ -14,7 +14,7 @@ constexpr std::array<std::uint8_t, 56> reference_hello{
     0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01,
     0x02, 0x00, 0xD0, 0x9B,
     0x04, 0x03, 0x02, 0x01,
-    0x29, 0xCC, 0x9C, 0xAC,
+    0x06, 0xB5, 0x5F, 0xFE,
     0x14, 0x13, 0x12, 0x11,
     0x24, 0x23, 0x22, 0x21,
     0x01, 0x00, 0x00, 0x00,
@@ -116,6 +116,20 @@ bool compatibility()
     return check_hello(host, peer) == HelloError::duplicate_player_id;
 }
 
+bool build_tag_check()
+{
+    if (build_version() != "1.5-mvk.29")
+        return false;
+    const auto host = fixture();
+    Hello old_host = host;
+    old_host.build = "1.5-mvk.29";
+    Hello old_peer = old_host;
+    old_peer.player_id = 7;
+    old_peer.nickname = "Guest";
+    old_peer.build = "1.5-mvk.28";
+    return check_hello(old_host, old_peer) == HelloError::build_mismatch;
+}
+
 bool differences()
 {
     auto config = HelloModsDiff{DiffKind::config_rejected, {{"z.ltx", 17}, {"a.ltx", 37}}};
@@ -137,7 +151,8 @@ bool differences()
         !wrong_message && wrong_message.error() == HelloError::unexpected_message;
 }
 
-static_assert(message_table_fingerprint() == 0xAC9CCC29);
+static_assert(message_table_fingerprint() == 0xFE5FB506);
+static_assert(accepts_message(Role::peer, 177) && !accepts_message(Role::host, 177));
 static_assert(static_cast<std::uint8_t>(MessageType::HELLO_MODS_DIFF) == 1);
 static_assert(static_cast<std::uint8_t>(MessageType::WORLD_ROWS) == 32);
 static_assert(static_cast<std::uint8_t>(MessageType::HELLO_ACCEPTED) == 175);
@@ -150,7 +165,7 @@ static_assert(!accepts_message(Role::host, 255));
 
 int main()
 {
-    if (!reference_roundtrip() || !incomplete_messages() || !compatibility() || !differences())
+    if (!reference_roundtrip() || !incomplete_messages() || !compatibility() || !build_tag_check() || !differences())
     {
         std::cerr << "xrRazom handshake contract failed\n";
         return 1;

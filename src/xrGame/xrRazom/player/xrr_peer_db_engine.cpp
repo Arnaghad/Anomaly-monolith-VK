@@ -2,6 +2,7 @@
 #include "xrr_peer_db_engine.h"
 
 #include "../../Actor.h"
+#include "../../ActorCondition.h"
 #include "../../Inventory.h"
 #include "../../InventoryOwner.h"
 #include "../../Level.h"
@@ -59,7 +60,6 @@ struct InventoryRestoreState
     std::vector<PendingRestoreItem> pending;
 };
 
-constexpr std::uint32_t restore_timeout_ms = 3000;
 InventoryRestoreState inv_restore;
 
 bool is_bolt_section(const char* section)
@@ -79,13 +79,13 @@ bool iequals_ascii(std::string_view a, std::string_view b)
     return true;
 }
 
-lua_State* push_world_mdata_fn(const char* name, int& saved_top)
+lua_State* push_world_mdata_fn(const char* name, int& saved_top, const char* module = "xrr_world_mdata")
 {
     lua_State* L = ai().script_engine().lua();
     if (!L)
         return nullptr;
     saved_top = lua_gettop(L);
-    lua_getglobal(L, "xrr_world_mdata");
+    lua_getglobal(L, module);
     if (!lua_istable(L, -1))
     {
         lua_settop(L, saved_top);
@@ -398,6 +398,101 @@ void sync_peer_record_avatar_vertices(PeerRecord& record, std::uint16_t avatar_i
     }
 }
 
+namespace
+{
+static_assert(ALife::eHitTypeMax == PeerWound{}.damage.size());
+static_assert(eBoostMaxCount == PeerPersonalState::booster_count);
+static_assert(sizeof(ACTOR_DEFS::g_quick_use_slots[0]) == 32);
+
+bool capture_personal(CActor& actor, PeerPersonalState& state)
+{
+    for (std::size_t i = 0; i < state.quick_slots.size(); ++i)
+        state.quick_slots[i] = ACTOR_DEFS::g_quick_use_slots[i];
+    auto& cond = actor.conditions();
+    state.satiety = std::clamp(cond.GetSatiety(), 0.f, 1.f);
+    state.radiation = std::clamp(cond.GetRadiation(), 0.f, 1.f);
+    state.psy_health = std::clamp(cond.GetPsyHealth(), 0.f, 1.f);
+    state.power = std::clamp(cond.GetPower(), 0.f, 1.f);
+    state.max_power = std::clamp(cond.GetMaxPower(), 0.1f, 1.f);
+    for (auto* wound : cond.wounds())
+    {
+        if (!wound || wound->GetDestroy())
+            continue;
+        auto& saved = state.wounds.emplace_back();
+        saved.bone = wound->GetBoneNum();
+        for (unsigned i = 0; i < saved.damage.size(); ++i)
+            saved.damage[i] = wound->TypeSize(static_cast<ALife::EHitType>(i));
+    }
+    for (const auto& [type, boost] : cond.GetCurBoosterInfluences())
+        if (boost.fBoostTime > 0.f && boost.fBoostValue > 0.f)
+            state.boosters.push_back({static_cast<std::uint8_t>(type), boost.fBoostTime, boost.fBoostValue});
+
+    int top = 0;
+    lua_State* L = push_world_mdata_fn("capture", top, "xrr_peer_state");
+    if (!L)
+        return false;
+    const bool ok = lua_pcall(L, 0, 1, 0) == 0 && lua_type(L, -1) == LUA_TSTRING;
+    if (ok)
+    {
+        std::size_t size = 0;
+        const char* data = lua_tolstring(L, -1, &size);
+        state.script_state.assign(data, size);
+    }
+    else
+        Msg("![xrRazom] Failed to capture personal script state");
+    lua_settop(L, top);
+    return ok;
+}
+
+bool restore_personal(CActor& actor, const PeerPersonalState& state)
+{
+    if (!state.script_state.empty())
+    {
+        int top = 0;
+        lua_State* L = push_world_mdata_fn("restore", top, "xrr_peer_state");
+        if (!L)
+            return false;
+        lua_pushlstring(L, state.script_state.data(), state.script_state.size());
+        const bool ok = lua_pcall(L, 1, 1, 0) == 0 && lua_toboolean(L, -1);
+        lua_settop(L, top);
+        if (!ok)
+            return false;
+    }
+    for (std::size_t i = 0; i < state.quick_slots.size(); ++i)
+    {
+        const auto& slot = state.quick_slots[i];
+        xr_strcpy(ACTOR_DEFS::g_quick_use_slots[i],
+            !slot.empty() && pSettings->section_exist(slot.c_str()) ? slot.c_str() : "");
+    }
+    auto& cond = actor.conditions();
+    cond.SetSatiety(state.satiety);
+    cond.SetRadiation(state.radiation);
+    cond.SetPsyHealth(state.psy_health);
+    cond.SetMaxPower(state.max_power);
+    cond.SetPower(state.power);
+    cond.ClearWounds();
+    for (const auto& saved : state.wounds)
+    {
+        // AddWound randomises new hits. Restore the original component sizes exactly.
+        auto* wound = xr_new<CWound>(saved.bone);
+        for (unsigned i = 0; i < saved.damage.size(); ++i)
+            wound->AddHit(saved.damage[i], static_cast<ALife::EHitType>(i));
+        cond.m_WoundVector.push_back(wound);
+    }
+    CEntityCondition::BOOSTER_MAP boosters;
+    for (const auto& saved : state.boosters)
+    {
+        const auto type = static_cast<EBoostParams>(saved.type);
+        auto& boost = boosters[type];
+        boost.m_type = type;
+        boost.fBoostTime = saved.time;
+        boost.fBoostValue = saved.value;
+    }
+    cond.RestorePeerBoosters(boosters);
+    return true;
+}
+}
+
 std::optional<PeerProgress> capture_local_peer_progress()
 {
     if (!g_pGameLevel || !Actor() || Actor()->getDestroy())
@@ -407,6 +502,8 @@ std::optional<PeerProgress> capture_local_peer_progress()
     prog.money = static_cast<std::int32_t>(actor->get_money());
     prog.rank = actor->CharacterInfo().Rank().value();
     prog.reputation = actor->CharacterInfo().Reputation().value();
+    if (!capture_personal(*actor, prog.personal.emplace()))
+        return std::nullopt;
     return prog;
 }
 
@@ -415,6 +512,8 @@ bool apply_local_peer_progress(const PeerProgress& progress)
     if (!g_pGameLevel || !Actor() || Actor()->getDestroy())
         return false;
     CActor* actor = Actor();
+    if (progress.personal && !restore_personal(*actor, *progress.personal))
+        return false;
     actor->set_money(static_cast<u32>(std::max<std::int32_t>(0, progress.money)), false);
     actor->SetRank(progress.rank);
     actor->SetReputation(progress.reputation);
@@ -603,7 +702,7 @@ bool begin_local_peer_inventory_restore(const PeerInventorySnapshot& snapshot, P
 
     Msg("[xrRazom] Started peer inventory restore: %zu items (removed %zu starter items)",
         inv_restore.pending.size(), remove_ids.size());
-    return true;
+    return inv_restore.pending.size() == snapshot.items.size();
 }
 
 bool tick_local_peer_inventory_restore(std::uint32_t dt_ms)
@@ -630,7 +729,7 @@ bool tick_local_peer_inventory_restore(std::uint32_t dt_ms)
     }
 
     inv_restore.elapsed_ms += dt_ms;
-    if (!all_done && inv_restore.elapsed_ms < restore_timeout_ms)
+    if (!all_done)
         return false;
 
     CInventory& inv = actor->inventory();

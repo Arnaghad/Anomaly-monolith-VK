@@ -24,6 +24,7 @@
 #include "Inventory.h"
 #ifdef XRAY_ENABLE_XRRAZOM
 #include "xrRazom/bridge/xrr_bridge_world.h"
+#include "xrRazom/bridge/xrr_bridge_npc.h"
 #endif
 
 
@@ -169,6 +170,10 @@ void CUIGameSP::Render()
 
 void CUIGameSP::StartTrade(CInventoryOwner* pActorInv, CInventoryOwner* pOtherOwner)
 {
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (pActorInv == Actor() && !xrr::allow_npc_interaction(pOtherOwner, true))
+		return;
+#endif
 	//.	if( MainInputReceiver() )	return;
 
 	//---- before trade mode ---------------------------

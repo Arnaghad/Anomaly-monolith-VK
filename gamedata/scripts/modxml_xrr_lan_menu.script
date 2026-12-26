@@ -113,12 +113,135 @@ function inject_lan_button(xml_file_name, xml_obj)
     end
 end
 
+local function set_button_text(btn, text)
+    if not btn then
+        return
+    end
+    if btn.TextControl and btn:TextControl() then
+        btn:TextControl():SetText(text)
+    end
+end
+
+class "XrrSteamInviteDialog" (CUIScriptWnd)
+
+function XrrSteamInviteDialog:__init(owner) super()
+    self.owner = owner
+    self.friends = {}
+
+    self:SetWndRect(Frect():set(0, 0, 1024, 768))
+    self:Enable(true)
+
+    local xml = CScriptXmlInit()
+    xml:ParseFile("ui_mm_xrr_lan_menu.xml")
+    local panel = xml:InitStatic("steam_invite_panel", self)
+
+    xml:InitTextWnd("steam_invite_panel:title", panel)
+    self.status_wnd = xml:InitTextWnd("steam_invite_panel:status", panel)
+    self.friend_list = xml:InitListBox("steam_invite_panel:friend_list", panel)
+    self.btn_invite = xml:Init3tButton("steam_invite_panel:btn_invite", panel)
+    self.btn_refresh = xml:Init3tButton("steam_invite_panel:btn_refresh", panel)
+    self.btn_close = xml:Init3tButton("steam_invite_panel:btn_close", panel)
+
+    self:Register(self.friend_list, "friend_list")
+    self:Register(self.btn_invite, "btn_invite")
+    self:Register(self.btn_refresh, "btn_refresh")
+    self:Register(self.btn_close, "btn_close")
+
+    if ui_events.LIST_ITEM_CLICKED then
+        self:AddCallback("friend_list", ui_events.LIST_ITEM_CLICKED, self.OnSelectFriend, self)
+    end
+    self:AddCallback("btn_invite", ui_events.BUTTON_CLICKED, self.OnInvite, self)
+    self:AddCallback("btn_refresh", ui_events.BUTTON_CLICKED, self.Refresh, self)
+    self:AddCallback("btn_close", ui_events.BUTTON_CLICKED, self.Close, self)
+
+    self:Refresh()
+end
+
+function XrrSteamInviteDialog:SetStatus(text, ok_color)
+    if ok_color then
+        self.status_wnd:SetTextColor(GetARGB(255, 130, 235, 140))
+    else
+        self.status_wnd:SetTextColor(GetARGB(255, 255, 190, 110))
+    end
+    self.status_wnd:SetText(text or "")
+end
+
+function XrrSteamInviteDialog:Refresh()
+    self.friend_list:RemoveAll()
+    self.friends = (xrrazom_lan.steam_friends and xrrazom_lan.steam_friends()) or {}
+    for _, f in ipairs(self.friends) do
+        local tag = tr("ui_xrr_steam_friend_offline")
+        if f.in_game then
+            tag = tr("ui_xrr_steam_friend_ingame")
+        elseif f.online then
+            tag = tr("ui_xrr_steam_friend_online")
+        end
+        local name = to_ui(f.name and f.name ~= "" and f.name or f.steam_id)
+        local line = string.format("%s %s", tag, name)
+        local item = self.friend_list:AddTextItem(line)
+        if item and item.SetTextColor then
+            if f.in_game then
+                item:SetTextColor(GetARGB(255, 130, 235, 140))
+            elseif f.online then
+                item:SetTextColor(GetARGB(255, 225, 235, 255))
+            else
+                item:SetTextColor(GetARGB(255, 150, 150, 150))
+            end
+        end
+    end
+    if #self.friends == 0 then
+        self:SetStatus(tr("ui_xrr_steam_invite_empty"), false)
+        self.btn_invite:Enable(false)
+    else
+        self:SetStatus(tr("ui_xrr_steam_invite_hint"), false)
+        self.btn_invite:Enable(true)
+    end
+end
+
+function XrrSteamInviteDialog:OnSelectFriend()
+    self.btn_invite:Enable(self.friend_list:GetSelectedIndex() >= 0)
+end
+
+function XrrSteamInviteDialog:OnInvite()
+    local idx = self.friend_list:GetSelectedIndex()
+    if not idx or idx < 0 then
+        self:SetStatus(tr("ui_xrr_steam_invite_select"), false)
+        return
+    end
+    local f = self.friends[idx + 1]
+    if not f or not f.steam_id then
+        return
+    end
+    local ok, err = xrrazom_lan.invite_steam_friend(f.steam_id)
+    if ok then
+        self:SetStatus(string.format(tr("ui_xrr_steam_invite_sent"), to_ui(f.name or f.steam_id)), true)
+    else
+        self:SetStatus(localize_error(err, err or tr("ui_xrr_steam_invite_failed")), false)
+    end
+end
+
+function XrrSteamInviteDialog:Close()
+    self:HideDialog()
+    if self.owner then
+        self.owner.invite_dlg = nil
+    end
+end
+
+function XrrSteamInviteDialog:OnKeyboard(dik, action)
+    if dik == DIK_keys.DIK_ESCAPE and action == ui_events.WINDOW_KEY_PRESSED then
+        self:Close()
+        return true
+    end
+    return CUIScriptWnd.OnKeyboard(self, dik, action)
+end
+
 class "XrrLanMenuDialog" (CUIScriptWnd)
 
 function XrrLanMenuDialog:__init(owner) super()
     self.owner = owner
     self.last_status = nil
     self.custom_error = nil
+    self.invite_dlg = nil
     self.last_port = read_cfg("last_port", DEFAULT_PORT)
 
     self:SetWndRect(Frect():set(0, 0, 1024, 768))
@@ -131,6 +254,7 @@ function XrrLanMenuDialog:__init(owner) super()
     xml:InitTextWnd("panel:title", panel)
     self.status_wnd = xml:InitTextWnd("panel:status", panel)
     self.transport_wnd = xml:InitTextWnd("panel:transport_status", panel)
+    self.overlay_wnd = xml:InitTextWnd("panel:overlay_status", panel)
     self.error_wnd = xml:InitTextWnd("panel:error_text", panel)
     xml:InitTextWnd("panel:nick_label", panel)
     self.edit_nick = xml:InitEditBox("panel:edit_nick", panel)
@@ -147,18 +271,24 @@ function XrrLanMenuDialog:__init(owner) super()
     self.btn_nick = xml:Init3tButton("panel:btn_nick", panel)
     self.btn_host = xml:Init3tButton("panel:btn_host", panel)
     self.btn_join = xml:Init3tButton("panel:btn_join", panel)
+    self.btn_steam_invite = xml:Init3tButton("panel:btn_steam_invite", panel)
+    self.btn_steam_overlay = xml:Init3tButton("panel:btn_steam_overlay", panel)
     self.btn_leave = xml:Init3tButton("panel:btn_leave", panel)
     self.btn_back = xml:Init3tButton("panel:btn_back", panel)
 
     self:Register(self.btn_nick, "btn_nick")
     self:Register(self.btn_host, "btn_host")
     self:Register(self.btn_join, "btn_join")
+    self:Register(self.btn_steam_invite, "btn_steam_invite")
+    self:Register(self.btn_steam_overlay, "btn_steam_overlay")
     self:Register(self.btn_leave, "btn_leave")
     self:Register(self.btn_back, "btn_back")
 
     self:AddCallback("btn_nick", ui_events.BUTTON_CLICKED, self.OnSaveName, self)
     self:AddCallback("btn_host", ui_events.BUTTON_CLICKED, self.OnHost, self)
     self:AddCallback("btn_join", ui_events.BUTTON_CLICKED, self.OnJoin, self)
+    self:AddCallback("btn_steam_invite", ui_events.BUTTON_CLICKED, self.OnSteamInvite, self)
+    self:AddCallback("btn_steam_overlay", ui_events.BUTTON_CLICKED, self.OnSteamOverlay, self)
     self:AddCallback("btn_leave", ui_events.BUTTON_CLICKED, self.OnLeave, self)
     self:AddCallback("btn_back", ui_events.BUTTON_CLICKED, self.Close, self)
 
@@ -232,13 +362,57 @@ function XrrLanMenuDialog:OnJoin()
     self:RefreshStatus()
 end
 
+function XrrLanMenuDialog:OnSteamInvite()
+    local tinfo = xrrazom_lan.transport_info and xrrazom_lan.transport_info() or {}
+    if not tinfo.steam_can_invite then
+        self:SetError(tr("ui_xrr_steam_invite_need_session"), false)
+        return
+    end
+    self:SetError("", false)
+    if tinfo.steam_overlay_enabled and xrrazom_lan.invite_steam then
+        local ok = xrrazom_lan.invite_steam()
+        if ok then
+            return
+        end
+    end
+    if not self.invite_dlg then
+        self.invite_dlg = XrrSteamInviteDialog(self)
+        self.invite_dlg:ShowDialog(true)
+    end
+end
+
+function XrrLanMenuDialog:OnSteamOverlay()
+    local tinfo = xrrazom_lan.transport_info and xrrazom_lan.transport_info() or {}
+    if tinfo.steam_overlay_enabled and xrrazom_lan.open_steam_overlay then
+        local ok, err = xrrazom_lan.open_steam_overlay("Friends")
+        if not ok then
+            self:SetError(localize_error(err, err), false)
+        end
+        return
+    end
+    if not level.present() and xrrazom_lan.relaunch_for_steam_overlay then
+        local ok, err = xrrazom_lan.relaunch_for_steam_overlay()
+        if not ok then
+            self:SetError(localize_error(err, err), false)
+        end
+        return
+    end
+    self:SetError(tr("ui_xrr_err_steam_overlay_save_restart"), false)
+end
+
 function XrrLanMenuDialog:OnLeave()
+    if self.invite_dlg then
+        self.invite_dlg:Close()
+    end
     xrrazom_lan.leave()
     self:SetError("", false)
     self:RefreshStatus()
 end
 
 function XrrLanMenuDialog:Close()
+    if self.invite_dlg then
+        self.invite_dlg:Close()
+    end
     self:HideDialog()
     if self.owner then
         self.owner.xrr_lan_menu = nil
@@ -269,6 +443,20 @@ function XrrLanMenuDialog:RefreshStatus()
             self.transport_wnd:SetText(tr("ui_xrr_transport_lan"))
         end
     end
+    if self.overlay_wnd then
+        if not online or not tinfo.steam_enabled then
+            self.overlay_wnd:SetText("")
+        elseif tinfo.steam_overlay_enabled then
+            self.overlay_wnd:SetTextColor(GetARGB(255, 130, 235, 140))
+            self.overlay_wnd:SetText(tr("ui_xrr_overlay_active"))
+        elseif tinfo.steam_ready then
+            self.overlay_wnd:SetTextColor(GetARGB(255, 240, 200, 110))
+            self.overlay_wnd:SetText(tr("ui_xrr_overlay_restart"))
+        else
+            self.overlay_wnd:SetTextColor(GetARGB(255, 175, 175, 175))
+            self.overlay_wnd:SetText(tr("ui_xrr_overlay_unavailable"))
+        end
+    end
     if state == "idle" then
         self.status_wnd:SetText(tr("ui_xrr_lan_status_idle"))
     elseif state == "listening" then
@@ -292,13 +480,28 @@ function XrrLanMenuDialog:RefreshStatus()
     self.btn_host:Enable(idle and online)
     self.btn_join:Enable(idle and online)
     self.btn_leave:Enable(not idle)
+    if self.btn_steam_invite then
+        self.btn_steam_invite:Enable(tinfo.steam_can_invite == true)
+    end
+    if self.btn_steam_overlay then
+        self.btn_steam_overlay:Enable(tinfo.steam_ready == true)
+        if tinfo.steam_ready and not tinfo.steam_overlay_enabled and not level.present() then
+            set_button_text(self.btn_steam_overlay, tr("ui_xrr_lan_btn_steam_overlay_relaunch"))
+        else
+            set_button_text(self.btn_steam_overlay, tr("ui_xrr_lan_btn_steam_overlay"))
+        end
+    end
 end
 
 function XrrLanMenuDialog:Update()
     CUIScriptWnd.Update(self)
     local state = xrrazom_lan.status()
     local tinfo = xrrazom_lan.transport_info and xrrazom_lan.transport_info() or {}
-    local sig = tostring(state) .. "|" .. tostring(tinfo.mode or "") .. "|" .. tostring(tinfo.session_transport or "")
+    local sig = tostring(state) .. "|" .. tostring(tinfo.mode or "") .. "|" ..
+        tostring(tinfo.session_transport or "") .. "|" ..
+        tostring(tinfo.steam_overlay_enabled == true) .. "|" ..
+        tostring(tinfo.steam_lobby_id or "") .. "|" ..
+        tostring(tinfo.steam_can_invite == true)
     if sig ~= self.last_status then
         self.last_status = sig
         self:RefreshStatus()
@@ -421,8 +624,13 @@ local function on_main_menu_init(menu)
     end
 
     if xrrazom_lan.is_peering() and level.present() and menu.shniaga then
-        menu.shniaga:SetButtonDisabled("btn_save", true)
-        menu.shniaga:SetButtonDisabled("btn_load", true)
+        -- CUIMMShniaga inherits the CUIWindow API. Some menu layouts omit a button.
+        for _, name in ipairs({ "btn_save", "btn_load" }) do
+            local button = menu.shniaga:FindChild(name)
+            if button then
+                button:Enable(false)
+            end
+        end
     end
 end
 

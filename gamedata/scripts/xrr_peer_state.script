@@ -1,0 +1,170 @@
+-- Per-player state for PeerDb. The host stores these bytes and never evaluates guest Lua.
+local shared_keys = {
+    task_target_anomaly = true, task_target_anomaly_level = true,
+    task_target_anomaly_analyzed = true, warfare_escort_task_smart = true,
+    base_defense_level = true, zat_b30_days_cnt = true,
+}
+local tasks
+
+local function shared(key)
+    if shared_keys[key] or key:match("^drx_sl_") or key:match("^drx_df_.*_relations$") or
+       key:match("_target_id$") then return true end
+    if tasks == nil then
+        tasks = ini_file and ini_file("misc\\task\\task_manager.ltx") or false
+    end
+    local base = key:gsub("_fetch_count$", ""):gsub("_fetch$", "")
+    return tasks and tasks:section_exist(base)
+end
+
+local function actor_store()
+    local st = db and db.actor and db.storage and db.storage[db.actor:id()]
+    if st then
+        st.pstor = st.pstor or {}
+        return st.pstor
+    end
+    local saved = alife_storage_manager and alife_storage_manager.get_state()
+    local actor = saved and saved.game_object and saved.game_object[0]
+    return actor and actor.pstor_all
+end
+
+function shared_snapshot()
+    local result = {}
+    for key, value in pairs(actor_store() or {}) do
+        if type(key) == "string" and shared(key) then result[key] = value end
+    end
+    return next(result) and result
+end
+
+function apply_shared(snapshot)
+    local store = actor_store()
+    if not store or type(snapshot) ~= "table" then return false end
+    for key, value in pairs(snapshot) do
+        if type(key) == "string" and shared(key) then store[key] = value end
+    end
+    return true
+end
+
+local pending
+function queue_shared(snapshot)
+    pending = snapshot
+    if pending and apply_shared(pending) then pending = nil end
+end
+
+function flush_shared()
+    if pending and apply_shared(pending) then pending = nil end
+end
+
+local function simple_key(key)
+    return type(key) == "string" and #key <= 128 and key:match("^[%w_%.%-]+$")
+end
+
+local function hex(s)
+    return (s:gsub(".", function(c) return string.format("%02x", string.byte(c)) end))
+end
+
+local function clock_value(module, field, key)
+    if not (module and module.save_state) then return nil end
+    local saved = {}
+    module.save_state(saved)
+    return saved[field] and saved[field][key]
+end
+
+function capture()
+    local parts = {}
+    local function add(kind, key, value)
+        parts[#parts + 1] = kind .. ":" .. key .. ":" .. tostring(value) .. "\n"
+    end
+    local stats = game_statistics or {}
+    for key, stat in pairs(stats.actor_statistics or {}) do
+        if simple_key(key) and type(stat) == "table" and type(stat.count) == "number" then
+            add("c", key, stat.count)
+        end
+    end
+    for key, visited in pairs(stats.actor_visited_levels or {}) do
+        if visited and simple_key(key) then add("l", key, 1) end
+    end
+    for key, visited in pairs(stats.actor_visited_smarts or {}) do
+        if visited and simple_key(key) then add("m", key, 1) end
+    end
+    local drink = clock_value(actor_status_thirst, "drink", "last_drink")
+    local sleep = clock_value(actor_status_sleep, "sleep", "last_sleep")
+    if type(drink) == "number" then add("t", "drink", drink) end
+    if type(sleep) == "number" then add("t", "sleep", sleep) end
+    local icon = db and db.actor_binder and db.actor_binder.character_icon
+    if type(icon) == "string" and #icon > 0 and #icon <= 128 then
+        add("i", "icon", hex(icon))
+    end
+    for key, value in pairs(actor_store() or {}) do
+        if simple_key(key) and not shared(key) then
+            if type(value) == "boolean" then add("b", key, value and 1 or 0)
+            elseif type(value) == "number" then add("n", key, value)
+            elseif type(value) == "string" and #value <= 1024 then add("s", key, hex(value)) end
+        end
+    end
+    table.sort(parts)
+    local result = table.concat(parts)
+    if #result > 32768 then error("xrRazom personal data exceeds 32 KiB") end
+    return result
+end
+
+function restore(blob)
+    if type(blob) ~= "string" or #blob > 32768 then return false end
+    local parsed = {c = {}, l = {}, m = {}, t = {}, i = {}, p = {}}
+    local pos = 1
+    while pos <= #blob do
+        local nl = blob:find("\n", pos, true)
+        if not nl then return false end
+        local kind, key, raw = blob:sub(pos, nl - 1):match("^([clmtnbsi]):([^:]+):(.*)$")
+        if not simple_key(key) then return false end
+        local value = tonumber(raw)
+        if kind == "s" or kind == "i" then
+            local max_hex = (kind == "i") and 256 or 2048
+            if #raw > max_hex or #raw % 2 ~= 0 or raw:find("[^%x]") then return false end
+            value = raw:gsub("%x%x", function(pair) return string.char(tonumber(pair, 16)) end)
+        elseif not value or value ~= value or math.abs(value) > 9007199254740991 then
+            return false
+        end
+        if kind == "l" or kind == "m" or kind == "b" then
+            if raw ~= "0" and raw ~= "1" then return false end
+            value = raw == "1"
+        end
+        if kind == "t" and key ~= "drink" and key ~= "sleep" then return false end
+        if kind == "i" and key ~= "icon" then return false end
+        local target = parsed[kind] or parsed.p
+        if target[key] ~= nil or (target == parsed.p and shared(key)) then return false end
+        target[key] = value
+        pos = nl + 1
+    end
+
+    local store = actor_store()
+    if next(parsed.p) and not store then return false end
+    local stats = game_statistics or {}
+    for key, count in pairs(parsed.c) do
+        local stat = stats.actor_statistics and stats.actor_statistics[key]
+        if type(stat) == "table" then stat.count = count end
+    end
+    for key in pairs(parsed.l) do
+        if stats.actor_visited_levels and stats.actor_visited_levels[key] ~= nil then
+            stats.actor_visited_levels[key] = true
+        end
+    end
+    if stats.actor_visited_smarts then
+        for key in pairs(parsed.m) do stats.actor_visited_smarts[key] = true end
+    end
+    if parsed.t.drink and actor_status_thirst and actor_status_thirst.load_state then
+        actor_status_thirst.load_state({drink = {last_drink = parsed.t.drink}})
+    end
+    if parsed.t.sleep and actor_status_sleep and actor_status_sleep.load_state then
+        actor_status_sleep.load_state({sleep = {last_sleep = parsed.t.sleep}})
+    end
+    if parsed.i.icon and #parsed.i.icon > 0 then
+        if db and db.actor_binder then
+            db.actor_binder.character_icon = parsed.i.icon
+        end
+        if db and db.actor and db.actor.set_character_icon then
+            db.actor:set_character_icon(parsed.i.icon)
+        end
+    end
+    for key, value in pairs(parsed.p) do store[key] = value end
+    return true
+end

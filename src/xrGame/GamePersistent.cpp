@@ -986,6 +986,10 @@ static BOOL bEntryFlag = TRUE;
 void CGamePersistent::OnAppActivate()
 {
 	bool bIsMP = (g_pGameLevel && Level().game && GameID() != eGameIDSingle);
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (xrr::is_coop_session_active())
+		bIsMP = true;
+#endif
 	bIsMP &= !Device.Paused();
 
 	if (!bIsMP)
@@ -1007,6 +1011,10 @@ void CGamePersistent::OnAppDeactivate()
 	if (!bEntryFlag) return;
 
 	bool bIsMP = (g_pGameLevel && Level().game && GameID() != eGameIDSingle);
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (xrr::is_coop_session_active())
+		bIsMP = true;
+#endif
 
 	bRestorePause = FALSE;
 

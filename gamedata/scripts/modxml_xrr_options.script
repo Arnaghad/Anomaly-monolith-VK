@@ -2,6 +2,46 @@ if not xrrazom_lan then
     return
 end
 
+local function to_ui(s)
+    if not s or s == "" then
+        return ""
+    end
+    if xrrazom_lan and xrrazom_lan.utf8_to_ui then
+        return xrrazom_lan.utf8_to_ui(s)
+    end
+    return s
+end
+
+local function cont_voice_device()
+    local list = { { "default", "ui_xrr_voice_dev_default" } }
+    if xrrazom_lan and xrrazom_lan.voice_devices then
+        for _, name in ipairs(xrrazom_lan.voice_devices() or {}) do
+            if name and name ~= "" then
+                list[#list + 1] = { name, to_ui(name) }
+            end
+        end
+    end
+    return list
+end
+
+local function cont_voice_mode()
+    return {
+        { "ptt", "ui_xrr_voice_mode_ptt" },
+        { "open", "ui_xrr_voice_mode_open" },
+    }
+end
+
+local function toggle_voice_selftest()
+    if not (xrrazom_lan and xrrazom_lan.voice_selftest) then
+        return
+    end
+    local active = xrrazom_lan.voice_selftest_active and xrrazom_lan.voice_selftest_active() or false
+    local ok, err = xrrazom_lan.voice_selftest(not active)
+    if not ok and err and err ~= "" then
+        log("![xrRazom][voice] selftest refused: " .. tostring(err))
+    end
+end
+
 local function make_xrr_group()
     return {
         id = "xrrazom",
@@ -14,6 +54,12 @@ local function make_xrr_group()
                     { id = "xrr_online", type = "check", val = 1, def = true, cmd = "xrr_online" },
                     { id = "xrr_steam", type = "check", val = 1, def = false, cmd = "xrr_steam" },
                     { id = "xrr_host_steam", type = "check", val = 1, def = true, cmd = "xrr_host_steam" },
+                    { id = "xrr_allow_save_load", type = "check", val = 1, def = true, cmd = "xrr_allow_save_load" },
+                    { id = "xrr_allow_level_change", type = "check", val = 1, def = true, cmd = "xrr_allow_level_change" },
+                    { id = "xrr_friendly_fire", type = "check", val = 1, def = false, cmd = "xrr_friendly_fire" },
+                    { id = "xrr_voice_range", type = "track", val = 2, min = 5, max = 100, step = 1, def = 30, cmd = "xrr_voice_range" },
+                    { id = "xrr_voice_radio", type = "check", val = 1, def = true, cmd = "xrr_voice_radio" },
+                    { id = "xrr_voice_interference", type = "check", val = 1, def = true, cmd = "xrr_voice_interference" },
                     { id = "xrr_max_players", type = "track", val = 2, min = 2, max = 8, step = 1, def = 4, cmd = "xrr_max_players" },
                     { id = "xrr_lan_port", type = "track", val = 2, min = 1024, max = 65535, step = 1, def = 27015, cmd = "xrr_lan_port" },
                     { id = "divider_xrr_hud", type = "line" },
@@ -21,11 +67,43 @@ local function make_xrr_group()
                     { id = "xrr_show_party_hud", type = "check", val = 1, def = true, cmd = "xrr_show_party_hud" },
                 },
             },
+            {
+                id = "xrr_voice",
+                sh = true,
+                gr = {
+                    { id = "slide_xrr_voice", type = "slide", link = "ui_options_slider_other", text = "ui_mm_title_xrr_voice", size = { 512, 50 } },
+                    { id = "xrr_voice_enable", type = "check", val = 1, def = true, cmd = "xrr_voice_enable" },
+                    { id = "xrr_voice_device", type = "list", val = 0, def = "default", cmd = "xrr_voice_device", content = { cont_voice_device } },
+                    { id = "xrr_voice_mode", type = "list", val = 0, def = "ptt", cmd = "xrr_voice_mode", content = { cont_voice_mode } },
+                    { id = "xrr_voice_volume", type = "track", val = 2, min = 0, max = 200, step = 5, def = 100, cmd = "xrr_voice_volume" },
+                    { id = "xrr_voice_radio_volume", type = "track", val = 2, min = 0, max = 100, step = 5, def = 80, cmd = "xrr_voice_radio_volume" },
+                    { id = "xrr_voice_radio_noise", type = "track", val = 2, min = 0, max = 100, step = 5, def = 100, cmd = "xrr_voice_radio_noise" },
+                    { id = "xrr_voice_mic_volume", type = "track", val = 2, min = 0, max = 300, step = 5, def = 100, cmd = "xrr_voice_mic_volume" },
+                    { id = "xrr_voice_sensitivity", type = "track", val = 2, min = 0, max = 100, step = 1, def = 50, cmd = "xrr_voice_sensitivity" },
+                    { id = "xrr_voice_denoise", type = "check", val = 1, def = true, cmd = "xrr_voice_denoise" },
+                    { id = "xrr_voice_selftest", type = "button", functor_ui = { toggle_voice_selftest } },
+                },
+            },
         },
     }
 end
 
+local keybind_hooked = false
+
 function on_xml_read()
+    if not keybind_hooked and RegisterScriptCallback then
+        keybind_hooked = true
+        RegisterScriptCallback("on_xml_read", function(xml_file_name, xml_obj)
+            if xml_file_name == [[ui\ui_keybinding.xml]] then
+                local group_nodes = xml_obj:query("group[name=kb_grp_common]")
+                if group_nodes and group_nodes[1] then
+                    local group_node = group_nodes[1]
+                    local new_command = [[<command id="kb_xrr_voice_ptt" exe="xrr_voice_ptt"/>]]
+                    xml_obj:insertFromXMLString(new_command, group_node, #group_node.kids)
+                end
+            end
+        end)
+    end
     if ui_options._xrr_options_hooked then
         return
     end

@@ -22,6 +22,7 @@
 #include "level_graph.h"
 #include "inventory_upgrade_manager.h"
 #include "Level.h"
+#include "map_marks.h"
 #ifdef XRAY_ENABLE_XRRAZOM
 #include "xrRazom/bridge/xrr_bridge_creatures.h"
 #include "xrRazom/bridge/xrr_bridge_world.h"
@@ -81,6 +82,7 @@ void CALifeSimulatorBase::unload()
 
 	if (g_pGameLevel)
 		Level().OnAlifeSimulatorUnLoaded();
+	MapMarks().clear();
 }
 
 void CALifeSimulatorBase::reload(LPCSTR section)

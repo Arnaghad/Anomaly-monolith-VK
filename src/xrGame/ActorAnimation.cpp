@@ -652,6 +652,8 @@ void CActor::g_SetAnimation(u32 mstate_rl)
 			M_legs = ST->legs_idle;
 	}
 	if (!M_head)
+		M_head = xrr_head_motion();
+	if (!M_head)
 		M_head = ST->m_head_idle;
 
 	if (!M_torso)

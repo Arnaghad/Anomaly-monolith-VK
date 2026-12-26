@@ -1,16 +1,21 @@
 #include "xrr_transport.h"
 
-#ifdef XRAY_HAS_STEAMWORKS_HEADERS
-
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
 #endif
 #include <windows.h>
 #else
@@ -18,9 +23,173 @@
 #include <unistd.h>
 #endif
 
+namespace xrr
+{
+namespace
+{
+void set_env_str_impl(const char* key, const char* val)
+{
+#ifdef _WIN32
+    _putenv_s(key, val);
+#else
+    setenv(key, val, 1);
+#endif
+}
+
+std::string get_env_str_impl(const char* key)
+{
+    const char* v = std::getenv(key);
+    return v ? std::string(v) : std::string{};
+}
+
+#ifndef _WIN32
+std::string extract_json_library_path(const std::filesystem::path& json_path)
+{
+    std::ifstream in(json_path);
+    if (!in)
+        return {};
+    std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const std::string key = "\"library_path\"";
+    auto pos = content.find(key);
+    if (pos == std::string::npos)
+        return {};
+    pos = content.find(':', pos + key.size());
+    if (pos == std::string::npos)
+        return {};
+    pos = content.find('"', pos + 1);
+    if (pos == std::string::npos)
+        return {};
+    const auto end = content.find('"', pos + 1);
+    if (end == std::string::npos || end <= pos + 1)
+        return {};
+    return content.substr(pos + 1, end - pos - 1);
+}
+#endif
+} // namespace
+
+void prepare_steam_overlay_env(std::uint32_t app_id)
+{
+    const std::string app_str = std::to_string(app_id);
+    set_env_str_impl("SteamAppId", app_str.c_str());
+    set_env_str_impl("SteamGameId", app_str.c_str());
+    set_env_str_impl("SteamOverlayGameId", app_str.c_str());
+    if (get_env_str_impl("DISABLE_VK_LAYER_VALVE_steam_overlay_1") != "1")
+        set_env_str_impl("ENABLE_VK_LAYER_VALVE_steam_overlay_1", "1");
+}
+
+std::string find_linux_steam_overlay_so()
+{
+#ifdef _WIN32
+    return {};
+#else
+    std::error_code ec;
+    const std::string home = get_env_str_impl("HOME");
+    if (home.empty())
+        return {};
+    const std::filesystem::path home_path(home);
+
+    const std::filesystem::path manifest = home_path / ".local/share/vulkan/implicit_layer.d/steamoverlay_x86_64.json";
+    if (std::filesystem::is_regular_file(manifest, ec))
+    {
+        const std::string lib_path = extract_json_library_path(manifest);
+        if (!lib_path.empty())
+        {
+            const std::filesystem::path sibling = std::filesystem::path(lib_path).parent_path() / "gameoverlayrenderer.so";
+            if (std::filesystem::is_regular_file(sibling, ec))
+                return sibling.string();
+        }
+    }
+
+    const std::filesystem::path candidates[]{
+        home_path / ".local/share/Steam/steamrt64/gameoverlayrenderer.so",
+        home_path / ".local/share/Steam/ubuntu12_64/gameoverlayrenderer.so",
+        home_path / ".steam/steam/steamrt64/gameoverlayrenderer.so",
+        home_path / ".steam/steam/ubuntu12_64/gameoverlayrenderer.so",
+        home_path / ".steam/debian-installation/steamrt64/gameoverlayrenderer.so",
+        home_path / ".steam/debian-installation/ubuntu12_64/gameoverlayrenderer.so",
+        home_path / ".var/app/com.valvesoftware.Steam/.local/share/Steam/steamrt64/gameoverlayrenderer.so",
+        home_path / ".var/app/com.valvesoftware.Steam/.local/share/Steam/ubuntu12_64/gameoverlayrenderer.so",
+    };
+    for (const auto& candidate : candidates)
+    {
+        if (std::filesystem::is_regular_file(candidate, ec))
+            return candidate.string();
+    }
+    return {};
+#endif
+}
+
+bool try_load_steam_overlay_runtime(std::string& out_detail)
+{
+#ifdef _WIN32
+    if (GetModuleHandleW(L"GameOverlayRenderer64.dll") != nullptr)
+    {
+        out_detail = "GameOverlayRenderer64.dll already loaded";
+        return true;
+    }
+
+    auto read_reg_path = [](HKEY root, const wchar_t* subkey, const wchar_t* value_name) -> std::wstring
+    {
+        wchar_t buf[1024]{};
+        DWORD bytes = sizeof(buf) - sizeof(wchar_t);
+        DWORD type = 0;
+        if (RegGetValueW(root, subkey, value_name, RRF_RT_REG_SZ, &type, buf, &bytes) != ERROR_SUCCESS)
+            return {};
+        std::wstring result(buf);
+        for (auto& ch : result)
+        {
+            if (ch == L'/')
+                ch = L'\\';
+        }
+        while (!result.empty() && result.back() == L'\\')
+            result.pop_back();
+        return result;
+    };
+
+    const std::wstring roots[]{
+        read_reg_path(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath"),
+        read_reg_path(HKEY_LOCAL_MACHINE, L"SOFTWARE\\WOW6432Node\\Valve\\Steam", L"InstallPath"),
+        read_reg_path(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Valve\\Steam", L"InstallPath"),
+    };
+    std::error_code ec;
+    for (const auto& dir : roots)
+    {
+        if (dir.empty())
+            continue;
+        const std::filesystem::path dll_path = std::filesystem::path(dir) / L"GameOverlayRenderer64.dll";
+        if (!std::filesystem::is_regular_file(dll_path, ec))
+            continue;
+        if (LoadLibraryW(dll_path.c_str()) != nullptr)
+        {
+            out_detail = dll_path.string();
+            return true;
+        }
+        out_detail = "LoadLibraryW failed for " + dll_path.string();
+        return false;
+    }
+    out_detail = "GameOverlayRenderer64.dll not found in Steam install path";
+    return false;
+#else
+    if (dlsym(RTLD_DEFAULT, "VulkanSteamOverlayPresent") != nullptr ||
+        dlsym(RTLD_DEFAULT, "IsOverlayEnabled") != nullptr)
+    {
+        out_detail = "gameoverlayrenderer.so preloaded";
+        return true;
+    }
+    out_detail = "gameoverlayrenderer.so not preloaded (restart required)";
+    return false;
+#endif
+}
+} // namespace xrr
+
+#ifdef XRAY_HAS_STEAMWORKS_HEADERS
+
+#include <steam/isteamapps.h>
 #include <steam/isteamfriends.h>
+#include <steam/isteammatchmaking.h>
 #include <steam/isteamnetworkingsockets.h>
 #include <steam/isteamnetworkingutils.h>
+#include <steam/isteamutils.h>
 #include <steam/steam_api.h>
 #include <steam/steam_api_flat.h>
 
@@ -33,7 +202,6 @@ using LibHandle = HMODULE;
 void close_lib(LibHandle lib) { if (lib) FreeLibrary(lib); }
 void* load_sym(LibHandle lib, const char* name) { return reinterpret_cast<void*>(GetProcAddress(lib, name)); }
 LibHandle open_lib(const std::string& path) { return LoadLibraryA(path.c_str()); }
-void set_env_str(const char* key, const char* val) { _putenv_s(key, val); }
 
 std::filesystem::path current_exe_dir()
 {
@@ -61,7 +229,6 @@ using LibHandle = void*;
 void close_lib(LibHandle lib) { if (lib) dlclose(lib); }
 void* load_sym(LibHandle lib, const char* name) { return dlsym(lib, name); }
 LibHandle open_lib(const std::string& path) { return dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL); }
-void set_env_str(const char* key, const char* val) { setenv(key, val, 1); }
 
 std::filesystem::path current_exe_dir()
 {
@@ -107,6 +274,28 @@ ConnState translate_steam_state(ESteamNetworkingConnectionState state)
     }
 }
 
+bool ci_less(const std::string& a, const std::string& b)
+{
+    const std::size_t n = std::min(a.size(), b.size());
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        const unsigned char ca = static_cast<unsigned char>(std::tolower(static_cast<unsigned char>(a[i])));
+        const unsigned char cb = static_cast<unsigned char>(std::tolower(static_cast<unsigned char>(b[i])));
+        if (ca != cb)
+            return ca < cb;
+    }
+    return a.size() < b.size();
+}
+
+int friend_state_rank(int state)
+{
+    if (state == k_EPersonaStateOnline || state == k_EPersonaStateLookingToPlay || state == k_EPersonaStateLookingToTrade)
+        return 0;
+    if (state == k_EPersonaStateBusy || state == k_EPersonaStateAway || state == k_EPersonaStateSnooze)
+        return 1;
+    return 2;
+}
+
 struct SteamApiTable
 {
     ESteamAPIInitResult (S_CALLTYPE *InitFlat)(SteamErrMsg*) = nullptr;
@@ -117,6 +306,7 @@ struct SteamApiTable
     void (S_CALLTYPE *ManualDispatch_RunFrame)(HSteamPipe) = nullptr;
     bool (S_CALLTYPE *ManualDispatch_GetNextCallback)(HSteamPipe, CallbackMsg_t*) = nullptr;
     void (S_CALLTYPE *ManualDispatch_FreeLastCallback)(HSteamPipe) = nullptr;
+    bool (S_CALLTYPE *ManualDispatch_GetAPICallResult)(HSteamPipe, SteamAPICall_t, void*, int, int, bool*) = nullptr;
 
     ISteamUser* (S_CALLTYPE *SteamUser_v023)() = nullptr;
     uint64_steamid (S_CALLTYPE *ISteamUser_GetSteamID)(ISteamUser*) = nullptr;
@@ -125,6 +315,31 @@ struct SteamApiTable
     const char* (S_CALLTYPE *ISteamFriends_GetPersonaName)(ISteamFriends*) = nullptr;
     bool (S_CALLTYPE *ISteamFriends_SetRichPresence)(ISteamFriends*, const char*, const char*) = nullptr;
     void (S_CALLTYPE *ISteamFriends_ClearRichPresence)(ISteamFriends*) = nullptr;
+    int (S_CALLTYPE *ISteamFriends_GetFriendCount)(ISteamFriends*, int) = nullptr;
+    uint64_steamid (S_CALLTYPE *ISteamFriends_GetFriendByIndex)(ISteamFriends*, int, int) = nullptr;
+    EPersonaState (S_CALLTYPE *ISteamFriends_GetFriendPersonaState)(ISteamFriends*, uint64_steamid) = nullptr;
+    const char* (S_CALLTYPE *ISteamFriends_GetFriendPersonaName)(ISteamFriends*, uint64_steamid) = nullptr;
+    bool (S_CALLTYPE *ISteamFriends_GetFriendGamePlayed)(ISteamFriends*, uint64_steamid, FriendGameInfo_t*) = nullptr;
+    void (S_CALLTYPE *ISteamFriends_ActivateGameOverlay)(ISteamFriends*, const char*) = nullptr;
+    void (S_CALLTYPE *ISteamFriends_ActivateGameOverlayInviteDialog)(ISteamFriends*, uint64_steamid) = nullptr;
+    void (S_CALLTYPE *ISteamFriends_ActivateGameOverlayInviteDialogConnectString)(ISteamFriends*, const char*) = nullptr;
+    bool (S_CALLTYPE *ISteamFriends_InviteUserToGame)(ISteamFriends*, uint64_steamid, const char*) = nullptr;
+
+    ISteamUtils* (S_CALLTYPE *SteamUtils_v011)() = nullptr;
+    bool (S_CALLTYPE *ISteamUtils_IsOverlayEnabled)(ISteamUtils*) = nullptr;
+    void (S_CALLTYPE *ISteamUtils_SetOverlayNotificationPosition)(ISteamUtils*, ENotificationPosition) = nullptr;
+
+    ISteamMatchmaking* (S_CALLTYPE *SteamMatchmaking_v009)() = nullptr;
+    SteamAPICall_t (S_CALLTYPE *ISteamMatchmaking_CreateLobby)(ISteamMatchmaking*, ELobbyType, int) = nullptr;
+    SteamAPICall_t (S_CALLTYPE *ISteamMatchmaking_JoinLobby)(ISteamMatchmaking*, uint64_steamid) = nullptr;
+    void (S_CALLTYPE *ISteamMatchmaking_LeaveLobby)(ISteamMatchmaking*, uint64_steamid) = nullptr;
+    bool (S_CALLTYPE *ISteamMatchmaking_InviteUserToLobby)(ISteamMatchmaking*, uint64_steamid, uint64_steamid) = nullptr;
+    const char* (S_CALLTYPE *ISteamMatchmaking_GetLobbyData)(ISteamMatchmaking*, uint64_steamid, const char*) = nullptr;
+    bool (S_CALLTYPE *ISteamMatchmaking_SetLobbyData)(ISteamMatchmaking*, uint64_steamid, const char*, const char*) = nullptr;
+    uint64_steamid (S_CALLTYPE *ISteamMatchmaking_GetLobbyOwner)(ISteamMatchmaking*, uint64_steamid) = nullptr;
+
+    ISteamApps* (S_CALLTYPE *SteamApps_v009)() = nullptr;
+    int (S_CALLTYPE *ISteamApps_GetLaunchCommandLine)(ISteamApps*, char*, int) = nullptr;
 
     ISteamNetworkingSockets* (S_CALLTYPE *SteamNetworkingSockets_v013)() = nullptr;
     HSteamListenSocket (S_CALLTYPE *CreateListenSocketP2P)(ISteamNetworkingSockets*, int, int, const SteamNetworkingConfigValue_t*) = nullptr;
@@ -182,8 +397,36 @@ struct SteamApiTable
             bind(lib, "SteamAPI_ISteamNetworkingUtils_SetGlobalConfigValueInt32", SetGlobalConfigValueInt32) &&
             bind(lib, "SteamAPI_ISteamNetworkingUtils_SetGlobalConfigValueFloat", SetGlobalConfigValueFloat);
         if (!ok)
+        {
             out_error = "Steamworks runtime library is missing required flat API exports";
-        return ok;
+            return false;
+        }
+
+        // Optional lobby, friends, overlay, and launch command-line exports.
+        bind(lib, "SteamAPI_ManualDispatch_GetAPICallResult", ManualDispatch_GetAPICallResult);
+        bind(lib, "SteamAPI_ISteamFriends_GetFriendCount", ISteamFriends_GetFriendCount);
+        bind(lib, "SteamAPI_ISteamFriends_GetFriendByIndex", ISteamFriends_GetFriendByIndex);
+        bind(lib, "SteamAPI_ISteamFriends_GetFriendPersonaState", ISteamFriends_GetFriendPersonaState);
+        bind(lib, "SteamAPI_ISteamFriends_GetFriendPersonaName", ISteamFriends_GetFriendPersonaName);
+        bind(lib, "SteamAPI_ISteamFriends_GetFriendGamePlayed", ISteamFriends_GetFriendGamePlayed);
+        bind(lib, "SteamAPI_ISteamFriends_ActivateGameOverlay", ISteamFriends_ActivateGameOverlay);
+        bind(lib, "SteamAPI_ISteamFriends_ActivateGameOverlayInviteDialog", ISteamFriends_ActivateGameOverlayInviteDialog);
+        bind(lib, "SteamAPI_ISteamFriends_ActivateGameOverlayInviteDialogConnectString", ISteamFriends_ActivateGameOverlayInviteDialogConnectString);
+        bind(lib, "SteamAPI_ISteamFriends_InviteUserToGame", ISteamFriends_InviteUserToGame);
+        bind(lib, "SteamAPI_SteamUtils_v011", SteamUtils_v011);
+        bind(lib, "SteamAPI_ISteamUtils_IsOverlayEnabled", ISteamUtils_IsOverlayEnabled);
+        bind(lib, "SteamAPI_ISteamUtils_SetOverlayNotificationPosition", ISteamUtils_SetOverlayNotificationPosition);
+        bind(lib, "SteamAPI_SteamMatchmaking_v009", SteamMatchmaking_v009);
+        bind(lib, "SteamAPI_ISteamMatchmaking_CreateLobby", ISteamMatchmaking_CreateLobby);
+        bind(lib, "SteamAPI_ISteamMatchmaking_JoinLobby", ISteamMatchmaking_JoinLobby);
+        bind(lib, "SteamAPI_ISteamMatchmaking_LeaveLobby", ISteamMatchmaking_LeaveLobby);
+        bind(lib, "SteamAPI_ISteamMatchmaking_InviteUserToLobby", ISteamMatchmaking_InviteUserToLobby);
+        bind(lib, "SteamAPI_ISteamMatchmaking_GetLobbyData", ISteamMatchmaking_GetLobbyData);
+        bind(lib, "SteamAPI_ISteamMatchmaking_SetLobbyData", ISteamMatchmaking_SetLobbyData);
+        bind(lib, "SteamAPI_ISteamMatchmaking_GetLobbyOwner", ISteamMatchmaking_GetLobbyOwner);
+        bind(lib, "SteamAPI_SteamApps_v009", SteamApps_v009);
+        bind(lib, "SteamAPI_ISteamApps_GetLaunchCommandLine", ISteamApps_GetLaunchCommandLine);
+        return true;
     }
 };
 
@@ -194,6 +437,7 @@ public:
     {
         if (initialized_)
         {
+            leave_lobby();
             clear_rich_presence();
             if (api_.Shutdown)
                 api_.Shutdown();
@@ -208,6 +452,7 @@ public:
 
     bool init(std::uint32_t app_id, std::string& out_error)
     {
+        app_id_ = app_id;
         for (const auto& candidate : candidate_library_paths())
         {
             lib_ = open_lib(candidate);
@@ -226,9 +471,7 @@ public:
             return false;
         }
 
-        const std::string app_str = std::to_string(app_id);
-        set_env_str("SteamAppId", app_str.c_str());
-        set_env_str("SteamGameId", app_str.c_str());
+        prepare_steam_overlay_env(app_id);
 
         SteamErrMsg err_msg{};
         const ESteamAPIInitResult result = api_.InitFlat(&err_msg);
@@ -241,12 +484,22 @@ public:
         }
         initialized_ = true;
 
+#ifdef _WIN32
+        {
+            std::string overlay_detail;
+            try_load_steam_overlay_runtime(overlay_detail);
+        }
+#endif
+
         api_.ManualDispatch_Init();
         pipe_ = api_.GetHSteamPipe();
         user_ = api_.SteamUser_v023();
         friends_ = api_.SteamFriends_v018();
         sockets_ = api_.SteamNetworkingSockets_v013();
         utils_ = api_.SteamNetworkingUtils_v004();
+        steam_utils_ = api_.SteamUtils_v011 ? api_.SteamUtils_v011() : nullptr;
+        matchmaking_ = api_.SteamMatchmaking_v009 ? api_.SteamMatchmaking_v009() : nullptr;
+        apps_ = api_.SteamApps_v009 ? api_.SteamApps_v009() : nullptr;
         if (!sockets_ || !utils_)
         {
             out_error = "Steamworks networking interfaces are unavailable";
@@ -254,12 +507,28 @@ public:
         }
         api_.InitRelayNetworkAccess(utils_);
 
+        if (steam_utils_ && api_.ISteamUtils_SetOverlayNotificationPosition)
+            api_.ISteamUtils_SetOverlayNotificationPosition(steam_utils_, k_EPositionBottomRight);
+
         if (user_)
             steam_id_ = static_cast<std::uint64_t>(api_.ISteamUser_GetSteamID(user_));
         if (friends_)
         {
             if (const char* name = api_.ISteamFriends_GetPersonaName(friends_))
                 persona_name_ = name;
+        }
+
+        if (apps_ && api_.ISteamApps_GetLaunchCommandLine)
+        {
+            char launch_cmd[512]{};
+            if (api_.ISteamApps_GetLaunchCommandLine(apps_, launch_cmd, static_cast<int>(sizeof(launch_cmd))) > 0)
+            {
+                const std::string_view cmd_view(launch_cmd);
+                if (auto lobby = parse_steam_lobby_arg(cmd_view))
+                    join_lobby(*lobby);
+                else if (auto target = parse_steam_connect_arg(cmd_view))
+                    pending_steam_join_ = *target;
+            }
         }
         return true;
     }
@@ -414,6 +683,169 @@ public:
             api_.ISteamFriends_ClearRichPresence(friends_);
     }
 
+    bool create_lobby(int max_members) override
+    {
+        if (!matchmaking_ || !api_.ISteamMatchmaking_CreateLobby)
+            return false;
+        leave_lobby();
+        const int clamped = std::clamp(max_members, 2, 8);
+        const SteamAPICall_t call = api_.ISteamMatchmaking_CreateLobby(
+            matchmaking_, k_ELobbyTypeFriendsOnly, clamped);
+        if (call == k_uAPICallInvalid)
+            return false;
+        pending_create_lobby_call_ = call;
+        return true;
+    }
+
+    bool join_lobby(std::uint64_t lobby_id) override
+    {
+        if (!matchmaking_ || !api_.ISteamMatchmaking_JoinLobby || lobby_id == 0)
+            return false;
+        if (active_lobby_id_ != 0 && active_lobby_id_ != lobby_id)
+            leave_lobby();
+        const SteamAPICall_t call = api_.ISteamMatchmaking_JoinLobby(
+            matchmaking_, static_cast<uint64_steamid>(lobby_id));
+        if (call == k_uAPICallInvalid)
+            return false;
+        pending_join_lobby_call_ = call;
+        return true;
+    }
+
+    void leave_lobby() override
+    {
+        if (matchmaking_ && api_.ISteamMatchmaking_LeaveLobby && active_lobby_id_ != 0)
+            api_.ISteamMatchmaking_LeaveLobby(matchmaking_, static_cast<uint64_steamid>(active_lobby_id_));
+        active_lobby_id_ = 0;
+        pending_create_lobby_call_ = k_uAPICallInvalid;
+        pending_join_lobby_call_ = k_uAPICallInvalid;
+        pending_lobby_inviter_ = 0;
+        pending_open_invite_overlay_ = false;
+    }
+
+    std::uint64_t active_lobby_id() const override
+    {
+        return active_lobby_id_;
+    }
+
+    bool invite_user(std::uint64_t friend_steam64, std::string_view connect_str) override
+    {
+        if (friend_steam64 == 0)
+            return false;
+        if (active_lobby_id_ != 0 && matchmaking_ && api_.ISteamMatchmaking_InviteUserToLobby)
+        {
+            if (api_.ISteamMatchmaking_InviteUserToLobby(
+                    matchmaking_, static_cast<uint64_steamid>(active_lobby_id_),
+                    static_cast<uint64_steamid>(friend_steam64)))
+                return true;
+        }
+        if (friends_ && api_.ISteamFriends_InviteUserToGame && !connect_str.empty())
+        {
+            const std::string connect(connect_str);
+            return api_.ISteamFriends_InviteUserToGame(
+                friends_, static_cast<uint64_steamid>(friend_steam64), connect.c_str());
+        }
+        return false;
+    }
+
+    bool open_invite_overlay(std::string_view connect_str) override
+    {
+        if (!friends_ || !is_overlay_enabled())
+            return false;
+        if (active_lobby_id_ != 0 && api_.ISteamFriends_ActivateGameOverlayInviteDialog)
+        {
+            api_.ISteamFriends_ActivateGameOverlayInviteDialog(
+                friends_, static_cast<uint64_steamid>(active_lobby_id_));
+            return true;
+        }
+        if (!connect_str.empty() && api_.ISteamFriends_ActivateGameOverlayInviteDialogConnectString)
+        {
+            const std::string connect(connect_str);
+            api_.ISteamFriends_ActivateGameOverlayInviteDialogConnectString(friends_, connect.c_str());
+            return true;
+        }
+        if (pending_create_lobby_call_ != k_uAPICallInvalid)
+        {
+            pending_open_invite_overlay_ = true;
+            return true;
+        }
+        if (api_.ISteamFriends_ActivateGameOverlay)
+        {
+            api_.ISteamFriends_ActivateGameOverlay(friends_, "Friends");
+            return true;
+        }
+        return false;
+    }
+
+    bool open_overlay(std::string_view dialog) override
+    {
+        if (!friends_ || !api_.ISteamFriends_ActivateGameOverlay || !is_overlay_enabled())
+            return false;
+        const std::string dlg = dialog.empty() ? std::string("Friends") : std::string(dialog);
+        api_.ISteamFriends_ActivateGameOverlay(friends_, dlg.c_str());
+        return true;
+    }
+
+    bool is_overlay_enabled() const override
+    {
+        return steam_utils_ && api_.ISteamUtils_IsOverlayEnabled &&
+            api_.ISteamUtils_IsOverlayEnabled(steam_utils_);
+    }
+
+    bool is_overlay_active() const override
+    {
+        return overlay_active_;
+    }
+
+    std::vector<SteamFriendInfo> list_friends() const override
+    {
+        std::vector<SteamFriendInfo> out;
+        if (!friends_ || !api_.ISteamFriends_GetFriendCount || !api_.ISteamFriends_GetFriendByIndex)
+            return out;
+        const int count = api_.ISteamFriends_GetFriendCount(friends_, k_EFriendFlagImmediate);
+        if (count <= 0)
+            return out;
+        out.reserve(static_cast<std::size_t>(std::min(count, 256)));
+        for (int i = 0; i < count; ++i)
+        {
+            const uint64_steamid fid = api_.ISteamFriends_GetFriendByIndex(friends_, i, k_EFriendFlagImmediate);
+            if (fid == 0)
+                continue;
+            SteamFriendInfo info;
+            info.steam_id = static_cast<std::uint64_t>(fid);
+            if (api_.ISteamFriends_GetFriendPersonaName)
+            {
+                if (const char* name = api_.ISteamFriends_GetFriendPersonaName(friends_, fid))
+                    info.name = name;
+            }
+            if (api_.ISteamFriends_GetFriendPersonaState)
+                info.persona_state = static_cast<int>(api_.ISteamFriends_GetFriendPersonaState(friends_, fid));
+            if (api_.ISteamFriends_GetFriendGamePlayed)
+            {
+                FriendGameInfo_t gi{};
+                if (api_.ISteamFriends_GetFriendGamePlayed(friends_, fid, &gi))
+                    info.in_same_game = (gi.m_gameID.AppID() == app_id_);
+            }
+            out.push_back(std::move(info));
+        }
+        std::sort(out.begin(), out.end(), [](const SteamFriendInfo& a, const SteamFriendInfo& b)
+        {
+            if (a.in_same_game != b.in_same_game)
+                return a.in_same_game;
+            const bool a_online = (a.persona_state != k_EPersonaStateOffline);
+            const bool b_online = (b.persona_state != k_EPersonaStateOffline);
+            if (a_online != b_online)
+                return a_online;
+            const int ra = friend_state_rank(a.persona_state);
+            const int rb = friend_state_rank(b.persona_state);
+            if (ra != rb)
+                return ra < rb;
+            return ci_less(a.name, b.name);
+        });
+        if (out.size() > 128)
+            out.resize(128);
+        return out;
+    }
+
     std::optional<std::uint64_t> take_pending_steam_join() override
     {
         return std::exchange(pending_steam_join_, std::nullopt);
@@ -438,21 +870,124 @@ public:
                     .end_reason = ev->m_info.m_eEndReason,
                 });
             }
+            else if (cb.m_iCallback == GameOverlayActivated_t::k_iCallback &&
+                     cb.m_pubParam && cb.m_cubParam >= static_cast<int>(sizeof(GameOverlayActivated_t)))
+            {
+                const auto* ev = reinterpret_cast<const GameOverlayActivated_t*>(cb.m_pubParam);
+                overlay_active_ = (ev->m_bActive != 0);
+            }
             else if (cb.m_iCallback == GameRichPresenceJoinRequested_t::k_iCallback &&
                      cb.m_pubParam && cb.m_cubParam >= static_cast<int>(sizeof(GameRichPresenceJoinRequested_t)))
             {
                 const auto* ev = reinterpret_cast<const GameRichPresenceJoinRequested_t*>(cb.m_pubParam);
-                auto target = parse_steam_connect_arg(ev->m_rgchConnect);
-                if (!target)
-                    target = static_cast<std::uint64_t>(ev->m_steamIDFriend.ConvertToUint64());
-                if (target && *target != 0)
-                    pending_steam_join_ = *target;
+                if (auto lobby = parse_steam_lobby_arg(ev->m_rgchConnect))
+                {
+                    pending_lobby_inviter_ = static_cast<std::uint64_t>(ev->m_steamIDFriend.ConvertToUint64());
+                    join_lobby(*lobby);
+                }
+                else
+                {
+                    auto target = parse_steam_connect_arg(ev->m_rgchConnect);
+                    if (!target)
+                        target = static_cast<std::uint64_t>(ev->m_steamIDFriend.ConvertToUint64());
+                    if (target && *target != 0)
+                        pending_steam_join_ = *target;
+                }
+            }
+            else if (cb.m_iCallback == GameLobbyJoinRequested_t::k_iCallback &&
+                     cb.m_pubParam && cb.m_cubParam >= static_cast<int>(sizeof(GameLobbyJoinRequested_t)))
+            {
+                const auto* ev = reinterpret_cast<const GameLobbyJoinRequested_t*>(cb.m_pubParam);
+                pending_lobby_inviter_ = static_cast<std::uint64_t>(ev->m_steamIDFriend.ConvertToUint64());
+                const std::uint64_t lobby_id = static_cast<std::uint64_t>(ev->m_steamIDLobby.ConvertToUint64());
+                if (!join_lobby(lobby_id) && pending_lobby_inviter_ != 0 && pending_lobby_inviter_ != steam_id_)
+                {
+                    pending_steam_join_ = pending_lobby_inviter_;
+                    pending_lobby_inviter_ = 0;
+                }
+            }
+            else if (cb.m_iCallback == SteamAPICallCompleted_t::k_iCallback &&
+                     api_.ManualDispatch_GetAPICallResult &&
+                     cb.m_pubParam && cb.m_cubParam >= static_cast<int>(sizeof(SteamAPICallCompleted_t)))
+            {
+                const auto* completed = reinterpret_cast<const SteamAPICallCompleted_t*>(cb.m_pubParam);
+                if (completed->m_hAsyncCall == pending_create_lobby_call_ &&
+                    completed->m_iCallback == LobbyCreated_t::k_iCallback)
+                {
+                    pending_create_lobby_call_ = k_uAPICallInvalid;
+                    LobbyCreated_t res{};
+                    bool failed = false;
+                    if (api_.ManualDispatch_GetAPICallResult(
+                            pipe_, completed->m_hAsyncCall, &res,
+                            static_cast<int>(sizeof(res)), LobbyCreated_t::k_iCallback, &failed) &&
+                        !failed && res.m_eResult == k_EResultOK && res.m_ulSteamIDLobby != 0)
+                    {
+                        active_lobby_id_ = static_cast<std::uint64_t>(res.m_ulSteamIDLobby);
+                        if (matchmaking_ && api_.ISteamMatchmaking_SetLobbyData)
+                        {
+                            const std::string host_str = std::to_string(steam_id_);
+                            api_.ISteamMatchmaking_SetLobbyData(
+                                matchmaking_, res.m_ulSteamIDLobby, "host_steam64", host_str.c_str());
+                            api_.ISteamMatchmaking_SetLobbyData(
+                                matchmaking_, res.m_ulSteamIDLobby, "xrrazom", "1");
+                        }
+                        if (std::exchange(pending_open_invite_overlay_, false) &&
+                            is_overlay_enabled() && api_.ISteamFriends_ActivateGameOverlayInviteDialog)
+                        {
+                            api_.ISteamFriends_ActivateGameOverlayInviteDialog(friends_, res.m_ulSteamIDLobby);
+                        }
+                    }
+                    else
+                    {
+                        pending_open_invite_overlay_ = false;
+                    }
+                }
+                else if (completed->m_hAsyncCall == pending_join_lobby_call_ &&
+                         completed->m_iCallback == LobbyEnter_t::k_iCallback)
+                {
+                    pending_join_lobby_call_ = k_uAPICallInvalid;
+                    LobbyEnter_t res{};
+                    bool failed = false;
+                    std::uint64_t resolved_host = 0;
+                    if (api_.ManualDispatch_GetAPICallResult(
+                            pipe_, completed->m_hAsyncCall, &res,
+                            static_cast<int>(sizeof(res)), LobbyEnter_t::k_iCallback, &failed) &&
+                        !failed && res.m_EChatRoomEnterResponse == k_EChatRoomEnterResponseSuccess &&
+                        res.m_ulSteamIDLobby != 0)
+                    {
+                        active_lobby_id_ = static_cast<std::uint64_t>(res.m_ulSteamIDLobby);
+                        if (matchmaking_ && api_.ISteamMatchmaking_GetLobbyData)
+                        {
+                            if (const char* host_str = api_.ISteamMatchmaking_GetLobbyData(
+                                    matchmaking_, res.m_ulSteamIDLobby, "host_steam64"))
+                            {
+                                if (const auto parsed = parse_steam_id64(host_str))
+                                    resolved_host = *parsed;
+                            }
+                        }
+                        if (resolved_host == 0 && matchmaking_ && api_.ISteamMatchmaking_GetLobbyOwner)
+                        {
+                            resolved_host = static_cast<std::uint64_t>(
+                                api_.ISteamMatchmaking_GetLobbyOwner(matchmaking_, res.m_ulSteamIDLobby));
+                        }
+                        if (resolved_host == 0)
+                            resolved_host = pending_lobby_inviter_;
+                    }
+                    else
+                    {
+                        resolved_host = pending_lobby_inviter_;
+                    }
+                    pending_lobby_inviter_ = 0;
+                    if (resolved_host != 0 && resolved_host != steam_id_)
+                        pending_steam_join_ = resolved_host;
+                }
             }
             api_.ManualDispatch_FreeLastCallback(pipe_);
         }
     }
 
 private:
+    std::uint32_t app_id_ = steam_cop_app_id;
     LibHandle lib_ = nullptr;
     SteamApiTable api_{};
     bool initialized_ = false;
@@ -461,8 +996,17 @@ private:
     ISteamFriends* friends_ = nullptr;
     ISteamNetworkingSockets* sockets_ = nullptr;
     ISteamNetworkingUtils* utils_ = nullptr;
+    ISteamUtils* steam_utils_ = nullptr;
+    ISteamMatchmaking* matchmaking_ = nullptr;
+    ISteamApps* apps_ = nullptr;
     std::uint64_t steam_id_ = 0;
     std::string persona_name_;
+    std::uint64_t active_lobby_id_ = 0;
+    SteamAPICall_t pending_create_lobby_call_ = k_uAPICallInvalid;
+    SteamAPICall_t pending_join_lobby_call_ = k_uAPICallInvalid;
+    std::uint64_t pending_lobby_inviter_ = 0;
+    bool pending_open_invite_overlay_ = false;
+    bool overlay_active_ = false;
     std::optional<std::uint64_t> pending_steam_join_;
 };
 } // namespace

@@ -52,8 +52,6 @@ private:
 	POOL Pool; // Unused / Inactive
 	mutable xrCriticalSection m_pool_cs;
 	BOOL bLogging;
-	BOOL bForceDiscard;
-	BOOL bAllowChildrenDuplicate;
 
 	void Destroy();
 public:

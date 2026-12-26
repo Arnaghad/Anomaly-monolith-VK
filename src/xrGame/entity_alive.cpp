@@ -752,6 +752,8 @@ void CEntityAlive::net_Relcase(CObject* object)
 {
 	inherited::net_Relcase(object);
 	conditions().remove_links(object);
+	if (CCharacterPhysicsSupport* cs = character_physics_support())
+		cs->ForgetActiveWeaponCollision(object);
 }
 
 Fvector CEntityAlive::predict_position(const float& time_to_check) const

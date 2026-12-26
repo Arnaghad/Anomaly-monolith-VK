@@ -5,6 +5,7 @@
 class CMapLocationWrapper;
 class CInventoryOwner;
 class CMapLocation;
+class CPointMapLocation;
 
 class CMapManager
 {
@@ -31,6 +32,11 @@ public:
 	Locations& Locations(); //{return *m_locations;}
 	CMapLocation* AddMapLocation(const shared_str& spot_type, u16 id);
 	CMapLocation* AddRelationLocation(CInventoryOwner* pInvOwner);
+	CMapLocation* AddObjectLocation(const shared_str& spot_type, u16 id);
+	CPointMapLocation* AddPointLocation(const shared_str& spot_type, u8 kind, u64 id,
+	                                    const shared_str& level_name, const Fvector& pos);
+	CPointMapLocation* GetPointLocation(u8 kind, u64 id);
+	void RemovePointLocation(u8 kind, u64 id);
 	void RemoveMapLocation(const shared_str& spot_type, u16 id);
 
 	// demonized: remove all map object spots by id

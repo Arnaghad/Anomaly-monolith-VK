@@ -63,6 +63,7 @@ def main():
     run(server, client, port, "serve", "connect")
     run(server, client, port, "serve", "connect")
     if args.session:
+        run(server, client, port, "serve-char", "connect-char")
         run(server, client, port, "serve-lag-loss", "connect-lag-loss")
         run(server, client, port, "serve-reorder", "connect-reorder")
         run_multi_peer(server, client, port)

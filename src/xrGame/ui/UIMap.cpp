@@ -1205,7 +1205,7 @@ void CUIMiniMapWidget::clear_pointer_target()
 bool CUIMiniMapWidget::pointer_allowed(CMapLocation* loc) const
 {
 	if (!m_pointers_visible) return false;
-	if (loc->ObjectID() == m_pointer_target) return true;
+	if (m_pointer_target != u16(-1) && loc->ObjectID() == m_pointer_target) return true;
 
 	LPCSTR type = loc->CurrentSpotType();
 	return type && m_pointer_types.find(shared_str(type)) != m_pointer_types.end();

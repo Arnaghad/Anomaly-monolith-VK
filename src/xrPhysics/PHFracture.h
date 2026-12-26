@@ -104,6 +104,7 @@ private:
 	void PassEndFractures(u16 from, CPHElement* dest);
 public:
 	void SplitProcess(CPHElement* element, ELEMENT_PAIR_VECTOR& new_elements);
+	bool ForceBreak(u16 bone);
 	u16 AddFracture(const CPHFracture& fracture);
 	CPHFracture& Fracture(u16 num);
 	void PhTune(dBodyID body); //set feedback for joints called from PhTune of ShellSplitterHolder

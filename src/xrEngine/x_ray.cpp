@@ -24,6 +24,85 @@
 extern xray::render_select::RuntimeRendererState g_renderer_runtime_state;
 extern xr_token* vid_quality_token;
 
+#ifdef XRAY_ENABLE_XRRAZOM
+static bool parse_xrr_ltx_bool(std::string_view line, std::string_view key, bool& out_val)
+{
+	while (!line.empty() && (line.front() == ' ' || line.front() == '\t' || line.front() == '\r'))
+		line.remove_prefix(1);
+	while (!line.empty() && (line.back() == ' ' || line.back() == '\t' || line.back() == '\r'))
+		line.remove_suffix(1);
+	if (line.empty() || line[0] == ';' || line[0] == '#')
+		return false;
+	if (line.size() <= key.size())
+		return false;
+	for (std::size_t i = 0; i < key.size(); ++i)
+	{
+		const unsigned char a = static_cast<unsigned char>(line[i]);
+		const unsigned char b = static_cast<unsigned char>(key[i]);
+		const unsigned char la = (a >= 'A' && a <= 'Z') ? static_cast<unsigned char>(a + ('a' - 'A')) : a;
+		if (la != b)
+			return false;
+	}
+	if (line[key.size()] != ' ' && line[key.size()] != '\t')
+		return false;
+	std::string_view val = line.substr(key.size());
+	while (!val.empty() && (val.front() == ' ' || val.front() == '\t'))
+		val.remove_prefix(1);
+	while (!val.empty() && (val.back() == ' ' || val.back() == '\t' || val.back() == '\r'))
+		val.remove_suffix(1);
+	if (val == "on" || val == "ON" || val == "1" || val == "true" || val == "TRUE")
+	{
+		out_val = true;
+		return true;
+	}
+	if (val == "off" || val == "OFF" || val == "0" || val == "false" || val == "FALSE")
+	{
+		out_val = false;
+		return true;
+	}
+	return false;
+}
+
+static bool read_user_ltx_steam_enabled()
+{
+	LPCSTR cfg_name_src = "user.ltx";
+	string64 cfg_override = {};
+	if (Core.Params && strstr(Core.Params, "-ltx "))
+	{
+		sscanf(strstr(Core.Params, "-ltx ") + 5, "%63[^ ] ", cfg_override);
+		if (cfg_override[0])
+			cfg_name_src = cfg_override;
+	}
+	string_path cfg_name;
+	xr_strcpy(cfg_name, cfg_name_src);
+	if (!strext(cfg_name))
+		xr_strcat(cfg_name, ".ltx");
+
+	string_path cfg_full_name;
+	FS.update_path(cfg_full_name, "$app_data_root$", cfg_name);
+	if (NULL == FS.exist(cfg_full_name))
+		FS.update_path(cfg_full_name, "$fs_root$", cfg_name);
+	if (NULL == FS.exist(cfg_full_name))
+		xr_strcpy(cfg_full_name, cfg_name);
+
+	bool online = true;
+	bool steam = false;
+	IReader* F = FS.r_open(cfg_full_name);
+	if (F != NULL)
+	{
+		string1024 str;
+		while (!F->eof())
+		{
+			F->r_string(str, sizeof(str));
+			parse_xrr_ltx_bool(str, "xrr_online", online);
+			parse_xrr_ltx_bool(str, "xrr_steam", steam);
+		}
+		FS.r_close(F);
+	}
+	return online && steam;
+}
+#endif
+
 static std::string read_user_ltx_renderer_line(LPCSTR cfg_file)
 {
 	if (!cfg_file || !cfg_file[0])
@@ -68,7 +147,14 @@ static std::string read_user_ltx_renderer_line(LPCSTR cfg_file)
 #include <discord/discord.h>
 #else
 #include <atomic>
+#include <cctype>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <signal.h>
+#include <string>
+#include <vector>
+#include <unistd.h>
 #endif
 #include <locale.h>
 
@@ -632,6 +718,9 @@ void Startup()
 	g_renderer_runtime_state.executing_user_script = true;
 	execUserScript();
 	g_renderer_runtime_state.executing_user_script = false;
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr::sync_steam_startup();
+#endif
 	InitSound2();
 
 #ifndef DEDICATED_SERVER
@@ -987,7 +1076,7 @@ void foo()
 
     typedef void* pvoid;
 
-    LPCSTR path = "d:\\network\\stalker_net2";
+    LPCSTR path = "network\\stalker_net2";
     FILE* f = fopen(path, "rb");
     int file_handle = _fileno(f);
     u32 buffer_size = _filelength(file_handle);
@@ -1000,7 +1089,7 @@ void foo()
     pvoid compressed_buffer = xr_malloc(compressed_buffer_size);
     u32 compressed_size = rtc_compress(compressed_buffer, compressed_buffer_size, buffer, buffer_size);
 
-    LPCSTR compressed_path = "d:\\network\\stalker_net2.rtc";
+    LPCSTR compressed_path = "network\\stalker_net2.rtc";
     FILE* f1 = fopen(compressed_path, "wb");
     fwrite(compressed_buffer, compressed_size, 1, f1);
     fclose(f1);
@@ -1198,6 +1287,10 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 #endif
 #endif // DEDICATED_SERVER
 
+#ifdef XRAY_ENABLE_XRRAZOM
+		if (read_user_ltx_steam_enabled())
+			xrr::preinit_steam_for_overlay();
+#endif
 		FPU::m24r();
 		InitEngine();
 
@@ -1374,6 +1467,18 @@ extern BOOL DllMainXrPhysics(HANDLE hModule, DWORD ul_reason_for_call, LPVOID lp
 //extern BOOL DllMainXrRenderR4(HANDLE hModule, DWORD  ul_reason_for_call, LPVOID lpReserved);
 
 #ifdef _WIN32
+#ifdef _WIN32
+ENGINE_API void xr_request_relaunch_self()
+{
+	GetModuleFileNameA(nullptr, g_sLaunchOnExit_app, sizeof(g_sLaunchOnExit_app));
+	GetCurrentDirectoryA(sizeof(g_sLaunchWorkingFolder), g_sLaunchWorkingFolder);
+	if (LPCSTR cmd = GetCommandLineA())
+		strncpy_s(g_sLaunchOnExit_params, sizeof(g_sLaunchOnExit_params), cmd, _TRUNCATE);
+	Engine.Event.Defer("KERNEL:disconnect");
+	Engine.Event.Defer("KERNEL:quit");
+}
+#endif
+
 int APIENTRY WinMain(HINSTANCE hInstance,
                      HINSTANCE hPrevInstance,
                      char* lpCmdLine,
@@ -1444,13 +1549,159 @@ static void posix_signal_handler(int) noexcept
 	g_posix_quit_requested.store(true, std::memory_order_release);
 }
 
+static std::atomic<bool> g_posix_relaunch_requested{false};
+
 bool xr_poll_posix_quit_signal()
 {
 	return g_posix_quit_requested.exchange(false, std::memory_order_acq_rel);
 }
 
+ENGINE_API void xr_request_relaunch_self()
+{
+	g_posix_relaunch_requested.store(true, std::memory_order_release);
+	Engine.Event.Defer("KERNEL:disconnect");
+	Engine.Event.Defer("KERNEL:quit");
+}
+
+#ifdef XRAY_ENABLE_XRRAZOM
+static std::string xrr_extract_json_lib_path(const std::filesystem::path& json_path)
+{
+	std::ifstream in(json_path);
+	if (!in)
+		return {};
+	std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+	const std::string key = "\"library_path\"";
+	auto pos = content.find(key);
+	if (pos == std::string::npos)
+		return {};
+	pos = content.find(':', pos + key.size());
+	if (pos == std::string::npos)
+		return {};
+	pos = content.find('"', pos + 1);
+	if (pos == std::string::npos)
+		return {};
+	const auto end = content.find('"', pos + 1);
+	if (end == std::string::npos || end <= pos + 1)
+		return {};
+	return content.substr(pos + 1, end - pos - 1);
+}
+
+static std::string xrr_find_linux_overlay_so()
+{
+	const char* home_env = std::getenv("HOME");
+	if (!home_env || !*home_env)
+		return {};
+	const std::filesystem::path home(home_env);
+	std::error_code ec;
+	const std::filesystem::path manifest = home / ".local/share/vulkan/implicit_layer.d/steamoverlay_x86_64.json";
+	if (std::filesystem::is_regular_file(manifest, ec))
+	{
+		const std::string lib = xrr_extract_json_lib_path(manifest);
+		if (!lib.empty())
+		{
+			const std::filesystem::path sibling = std::filesystem::path(lib).parent_path() / "gameoverlayrenderer.so";
+			if (std::filesystem::is_regular_file(sibling, ec))
+				return sibling.string();
+		}
+	}
+	const std::filesystem::path candidates[]{
+		home / ".local/share/Steam/steamrt64/gameoverlayrenderer.so",
+		home / ".local/share/Steam/ubuntu12_64/gameoverlayrenderer.so",
+		home / ".steam/steam/steamrt64/gameoverlayrenderer.so",
+		home / ".steam/steam/ubuntu12_64/gameoverlayrenderer.so",
+		home / ".steam/debian-installation/steamrt64/gameoverlayrenderer.so",
+		home / ".steam/debian-installation/ubuntu12_64/gameoverlayrenderer.so",
+		home / ".var/app/com.valvesoftware.Steam/.local/share/Steam/steamrt64/gameoverlayrenderer.so",
+		home / ".var/app/com.valvesoftware.Steam/.local/share/Steam/ubuntu12_64/gameoverlayrenderer.so",
+	};
+	for (const auto& candidate : candidates)
+	{
+		if (std::filesystem::is_regular_file(candidate, ec))
+			return candidate.string();
+	}
+	return {};
+}
+
+static void xrr_maybe_reexec_for_steam_overlay(int argc, char** argv)
+{
+	if (std::getenv("XRAY_STEAM_OVERLAY_BOOTSTRAPPED") || std::getenv("XRAY_NO_STEAM_OVERLAY_REEXEC"))
+		return;
+	if (const char* drv = std::getenv("SDL_VIDEODRIVER"); drv && std::strcmp(drv, "dummy") == 0)
+		return;
+	const char* display = std::getenv("DISPLAY");
+	if (!display || !*display)
+		return;
+	std::string ltx_name = "user.ltx";
+	for (int i = 1; i < argc; ++i)
+	{
+		if (argv[i] && std::strcmp(argv[i], "-parity-probe") == 0)
+			return;
+		if (argv[i] && std::strcmp(argv[i], "-ltx") == 0 && i + 1 < argc && argv[i + 1] && argv[i + 1][0])
+			ltx_name = argv[i + 1];
+	}
+	const char* cur_preload = std::getenv("LD_PRELOAD");
+	if (cur_preload && std::strstr(cur_preload, "gameoverlayrenderer.so") != nullptr)
+		return;
+	std::error_code ec;
+	std::filesystem::path ltx_path = std::filesystem::path("appdata") / ltx_name;
+	if (!std::filesystem::is_regular_file(ltx_path, ec))
+		ltx_path = ltx_name;
+	if (!std::filesystem::is_regular_file(ltx_path, ec))
+		return;
+	std::ifstream in(ltx_path);
+	if (!in)
+		return;
+	bool online = true;
+	bool steam = false;
+	std::string line;
+	while (std::getline(in, line))
+	{
+		parse_xrr_ltx_bool(line, "xrr_online", online);
+		parse_xrr_ltx_bool(line, "xrr_steam", steam);
+	}
+	if (!online || !steam)
+		return;
+	const std::string overlay_so = xrr_find_linux_overlay_so();
+	if (overlay_so.empty())
+		return;
+	auto set_if_empty = [](const char* key, const char* value)
+	{
+		const char* cur = std::getenv(key);
+		if (!cur || !*cur)
+			::setenv(key, value, 1);
+	};
+	set_if_empty("SteamAppId", "41700");
+	set_if_empty("SteamGameId", "41700");
+	set_if_empty("SteamOverlayGameId", "41700");
+	if (const char* disabled = std::getenv("DISABLE_VK_LAYER_VALVE_steam_overlay_1");
+	    !disabled || std::strcmp(disabled, "1") != 0)
+		::setenv("ENABLE_VK_LAYER_VALVE_steam_overlay_1", "1", 1);
+	std::string preload = cur_preload ? cur_preload : "";
+	preload = preload.empty() ? overlay_so : (overlay_so + ":" + preload);
+	::setenv("LD_PRELOAD", preload.c_str(), 1);
+	if (const char* sdl_drv = std::getenv("SDL_VIDEODRIVER"); !sdl_drv || !*sdl_drv)
+		::setenv("SDL_VIDEODRIVER", "x11", 1);
+	::setenv("XRAY_STEAM_OVERLAY_BOOTSTRAPPED", "1", 1);
+	::execv("/proc/self/exe", argv);
+}
+#endif
+
 int main(int argc, char** argv)
 {
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr_maybe_reexec_for_steam_overlay(argc, argv);
+#endif
+	std::vector<std::string> saved_arg_strs;
+	std::vector<char*> saved_argv;
+	saved_arg_strs.reserve(static_cast<std::size_t>(argc));
+	saved_argv.reserve(static_cast<std::size_t>(argc) + 1);
+	for (int i = 0; i < argc; ++i)
+	{
+		saved_arg_strs.emplace_back(argv[i] ? argv[i] : "");
+		saved_argv.push_back(saved_arg_strs.back().data());
+	}
+	saved_argv.push_back(nullptr);
+
 	struct sigaction sa{};
 	sa.sa_handler = posix_signal_handler;
 	sigemptyset(&sa.sa_mask);
@@ -1465,6 +1716,12 @@ int main(int argc, char** argv)
 	int const rc = WinMain_impl(nullptr, nullptr, GetCommandLineA(), 0);
 
 	DllMainXrPhysics(nullptr, DLL_PROCESS_DETACH, nullptr);
+
+	if (g_posix_relaunch_requested.load(std::memory_order_acquire))
+	{
+		::unsetenv("XRAY_STEAM_OVERLAY_BOOTSTRAPPED");
+		::execv("/proc/self/exe", saved_argv.data());
+	}
 
 	return rc;
 }

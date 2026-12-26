@@ -33,7 +33,7 @@ XRCORE_API void dump_phase()
     static int phase_counter = 0;
 
     string256 temp;
-    xr_sprintf(temp, sizeof(temp), "x:\\$phase$%d.dump", ++phase_counter);
+    xr_sprintf(temp, sizeof(temp), "$phase$%d.dump", ++phase_counter);
     Memory.mem_statistic(temp);
 }
 #endif // DEBUG_MEMORY_MANAGER
@@ -176,6 +176,12 @@ void xrMemory::mem_statistic(LPCSTR fn)
     debug_mode = FALSE;
 
     FILE* Fa = fopen(fn, "w");
+    if (!Fa)
+    {
+        debug_mode = TRUE;
+        debug_cs.Leave();
+        return;
+    }
     fprintf(Fa, "$BEGIN CHUNK #0\n");
     fprintf(Fa, "POOL: %d %dKb\n", mem_pools_count, mem_pools_ebase);
 

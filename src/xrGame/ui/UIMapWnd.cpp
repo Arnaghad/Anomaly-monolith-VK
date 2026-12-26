@@ -8,6 +8,7 @@
 #include "UIInventoryUtilities.h"
 #include "../map_spot.h"
 #include "../map_location.h"
+#include "../map_marks.h"
 
 #include "UIFixedScrollBar.h"
 #include "UIFrameWindow.h"
@@ -563,6 +564,13 @@ void CUIMapWnd::SendMessage(CUIWindow* pWnd, s16 msg, void* pData)
 		{
 			if (o.item == clicked)
 			{
+				if (o.mark_id != 0)
+				{
+					::luabind::functor<void> mark_click;
+					if (ai().script_engine().functor("_G.COnMapMarkMenuClicked", mark_click))
+						mark_click(m_UIPropertiesBox, o.mark_id, clicked->GetText(), clicked->GetTAG());
+					return;
+				}
 				// Mods rebuild their dispatch state (stored target id, label->action maps)
 				// inside pda.property_box_add_properties; after a merged multi-spot build it
 				// reflects the last spot enumerated. Replay it for the clicked item's owner
@@ -666,8 +674,14 @@ void CUIMapWnd::GatherSpotsUnderCursor(CMapSpot* clicked, xr_vector<CMapSpot*>& 
 		if (!r.in(cur))
 			continue;
 		u16 id = sp->MapLocation()->ObjectID();
+		CMapLocation* ml = sp->MapLocation();
+		const bool is_point = smart_cast<CPointMapLocation*>(ml) != NULL;
 		if (std::none_of(out.begin(), out.end(),
-		                 [id](CMapSpot* o) { return o->MapLocation()->ObjectID() == id; }))
+		                 [id, ml, is_point](CMapSpot* o) {
+		                     return is_point ? (o->MapLocation() == ml)
+		                                     : (smart_cast<CPointMapLocation*>(o->MapLocation()) == NULL &&
+		                                        o->MapLocation()->ObjectID() == id);
+		                 }))
 			out.push_back(sp);
 	}
 	if (out.empty())
@@ -681,7 +695,7 @@ void CUIMapWnd::AddSpotProperties(CUIPropertiesBox* box, u16 id, const shared_st
 		funct(box, id, (LPCSTR)level.c_str(), hint);
 }
 
-void CUIMapWnd::TagSubmenuOwners(CUIPropertiesBox* box, CUIListBoxItem* owner_item, u16 id, const shared_str& level, const shared_str& hint)
+void CUIMapWnd::TagSubmenuOwners(CUIPropertiesBox* box, CUIListBoxItem* owner_item, u16 id, const shared_str& level, const shared_str& hint, u32 mark_id)
 {
 	auto& subs = box->GetItemSubmenus();
 	auto it = subs.find(owner_item);
@@ -691,8 +705,8 @@ void CUIMapWnd::TagSubmenuOwners(CUIPropertiesBox* box, CUIListBoxItem* owner_it
 	for (u32 i = 0, n = sub->GetItemsCount(); i < n; ++i)
 	{
 		CUIListBoxItem* leaf = sub->GetItemByIDX(i);
-		m_property_owners.push_back({leaf, id, level, hint});
-		TagSubmenuOwners(sub, leaf, id, level, hint);
+		m_property_owners.push_back({leaf, id, level, hint, mark_id});
+		TagSubmenuOwners(sub, leaf, id, level, hint, mark_id);
 	}
 }
 
@@ -710,10 +724,39 @@ void CUIMapWnd::ActivatePropertiesBox(const xr_vector<CMapSpot*>& spots)
 	m_UIPropertiesBox->RemoveAll();
 	m_property_owners.clear();
 
+	bool top_is_point = false;
 	for (CMapSpot* sp : spots)
 	{
 		if (!sp || !sp->MapLocation())
 			continue;
+		if (CPointMapLocation* pt = smart_cast<CPointMapLocation*>(sp->MapLocation()))
+		{
+			if (sp == spots.front())
+				top_is_point = true;
+			if (pt->PointKind() != CPointMapLocation::eMark)
+				continue;
+			const u32 mark_id = u32(pt->PointID());
+			string256 title;
+			clean_hint_title(pt->GetHint(), title);
+			u32 before = m_UIPropertiesBox->GetItemsCount();
+			CUIListBoxItem* header = m_UIPropertiesBox->AddHeader(title[0] ? title : pt->GetLevelName().c_str());
+			::luabind::functor<void> mark_rc;
+			if (ai().script_engine().functor("_G.COnMapMarkRightClick", mark_rc))
+				mark_rc(m_UIPropertiesBox, mark_id);
+			u32 after = m_UIPropertiesBox->GetItemsCount();
+			if (after == before + 1)
+			{
+				m_UIPropertiesBox->RemoveItem(header);
+				continue;
+			}
+			for (u32 i = before + 1; i < after; ++i)
+			{
+				CUIListBoxItem* root_item = m_UIPropertiesBox->GetItemByIDX(i);
+				m_property_owners.push_back({root_item, u16(65535), pt->GetLevelName(), pt->GetHint(), mark_id});
+				TagSubmenuOwners(m_UIPropertiesBox, root_item, u16(65535), pt->GetLevelName(), pt->GetHint(), mark_id);
+			}
+			continue;
+		}
 		u16 id = sp->MapLocation()->ObjectID();
 		shared_str level = sp->MapLocation()->GetLevelName();
 		LPCSTR hint = sp->MapLocation()->GetHint();
@@ -733,11 +776,12 @@ void CUIMapWnd::ActivatePropertiesBox(const xr_vector<CMapSpot*>& spots)
 		for (u32 i = before + 1; i < after; ++i)
 		{
 			CUIListBoxItem* root_item = m_UIPropertiesBox->GetItemByIDX(i);
-			m_property_owners.push_back({root_item, id, level, hint});
-			TagSubmenuOwners(m_UIPropertiesBox, root_item, id, level, hint);
+			m_property_owners.push_back({root_item, id, level, hint, 0});
+			TagSubmenuOwners(m_UIPropertiesBox, root_item, id, level, hint, 0);
 		}
 	}
 
+	if (!top_is_point)
 	{
 		CMapSpot* top = spots.empty() ? NULL : spots.front();
 		shared_str pos_level;
@@ -748,8 +792,8 @@ void CUIMapWnd::ActivatePropertiesBox(const xr_vector<CMapSpot*>& spots)
 		for (u32 i = before; i < after; ++i)
 		{
 			CUIListBoxItem* root_item = m_UIPropertiesBox->GetItemByIDX(i);
-			m_property_owners.push_back({root_item, pos_id, pos_level, pos_hint});
-			TagSubmenuOwners(m_UIPropertiesBox, root_item, pos_id, pos_level, pos_hint);
+			m_property_owners.push_back({root_item, pos_id, pos_level, pos_hint, 0});
+			TagSubmenuOwners(m_UIPropertiesBox, root_item, pos_id, pos_level, pos_hint, 0);
 		}
 	}
 
@@ -1167,10 +1211,22 @@ void CUIMapWnd::SpotSelected(CUIWindow* w)
 	}
 	CMapLocation* ml = sp->MapLocation();
 
+	if (CPointMapLocation* pt = smart_cast<CPointMapLocation*>(ml))
+	{
+		if (pt->PointKind() == CPointMapLocation::eMark)
+			MapMarks().select(u32(pt->PointID()));
+		return;
+	}
+
 	CGameTask* t = Level().GameTaskManager().HasGameTask(ml, true);
 	if (t)
 	{
+		MapMarks().select(0);
 		Level().GameTaskManager().SetActiveTask(t);
+	}
+	else if (ml->ObjectID() != u16(-1))
+	{
+		MapMarks().select_object(ml->ObjectID());
 	}
 
 	::luabind::functor<void> funct;

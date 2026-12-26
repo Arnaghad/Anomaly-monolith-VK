@@ -22,6 +22,7 @@
 #include "string_table.h"
 #include "../xrEngine/IGame_Persistent.h"
 #include "autosave_manager.h"
+#include "map_marks.h"
 #ifdef XRAY_ENABLE_XRRAZOM
 #include "xrRazom/bridge/xrr_bridge_world.h"
 #endif
@@ -74,6 +75,7 @@ void CALifeStorageManager::save(LPCSTR save_name_no_check, bool update_name)
 	}
 
 	//Alundaio: To get the savegame fname to make our own custom save states
+	MapMarks().save();
 #ifdef ENGINE_LUA_ALIFE_STORAGE_MANAGER_CALLBACKS
 	::luabind::functor<void> funct1;
 	if (ai().script_engine().functor("alife_storage_manager.CALifeStorageManager_before_save", funct1))
@@ -119,6 +121,7 @@ void CALifeStorageManager::save(LPCSTR save_name_no_check, bool update_name)
 #endif // DEBUG
 
 	//Alundaio: To get the savegame fname to make our own custom save states
+	MapMarks().save();
 #ifdef ENGINE_LUA_ALIFE_STORAGE_MANAGER_CALLBACKS
 	::luabind::functor<void> funct2;
 	if (ai().script_engine().functor("alife_storage_manager.CALifeStorageManager_save", funct2))
@@ -146,6 +149,7 @@ void CALifeStorageManager::load(void* buffer, const u32& buffer_size, LPCSTR fil
 		Msg("* [LuaJIT-GC64] Save migration: transparently lifted %llu legacy LuaJIT bytecode closure(s) from '%s'",
 			static_cast<unsigned long long>(migrated_delta), file_name);
 #endif
+	MapMarks().load();
 	//-Alundaio
 
 	IReader source(buffer, buffer_size);

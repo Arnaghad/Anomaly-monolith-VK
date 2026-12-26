@@ -42,6 +42,14 @@ option(XRAY_ENABLE_X86_64_V3 "Enable -march=x86-64-v3 (AVX2/FMA/BMI2) in non-Deb
 option(XRAY_ENABLE_LTO "Enable Link-Time Optimization (-flto=auto) in non-Debug GCC builds" ON)
 
 if(MINGW OR CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    # Keep __FILE__ in shipped assertions relative to the project, even in
+    # out-of-tree builds. Do not expose the builder's checkout or home path.
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        add_compile_options(
+            "$<$<COMPILE_LANGUAGE:C,CXX>:-ffile-prefix-map=${CMAKE_SOURCE_DIR}/=>"
+            "$<$<COMPILE_LANGUAGE:C,CXX>:-ffile-prefix-map=${CMAKE_BINARY_DIR}/=build/>"
+        )
+    endif()
     if(XRAY_ENABLE_X86_64_V3 AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64")
         add_compile_options("$<$<AND:$<COMPILE_LANGUAGE:C,CXX>,$<NOT:$<CONFIG:Debug>>>:-march=x86-64-v3>")
         add_link_options("$<$<NOT:$<CONFIG:Debug>>:-march=x86-64-v3>")

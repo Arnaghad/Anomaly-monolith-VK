@@ -18,6 +18,8 @@ public:
 	virtual bool IsVisibleForZones() { return true; }
 	virtual bool Enable();
 	virtual bool Disable();
+	float xrr_anim_time();
+	void xrr_seek_anim_time(float anim_time);
 
 	// Lain: added
 	virtual bool light_in_slow_mode();

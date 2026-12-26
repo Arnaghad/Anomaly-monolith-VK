@@ -95,6 +95,7 @@ private:
 
 	// xr_stack<IInputReceiver*> cbStack;
 	xr_vector<IInputReceiver*> cbStack;
+	bool m_steam_overlay_active = false;
 
 	void MouseUpdate();
 	void KeyUpdate();
@@ -128,11 +129,14 @@ public:
 	void DeactivateSoft();
 
 	IInputReceiver* CurrentIR();
+	IInputReceiver* ReceiverBelow(IInputReceiver* p);
 
 public:
 	void exclusive_mode(const bool& exclusive);
 	bool get_exclusive_mode();
 	void set_ui_cursor_visible(bool visible);
+	void set_steam_overlay_active(bool active);
+	bool is_steam_overlay_active() const noexcept { return m_steam_overlay_active; }
 	void reset_mouse_deltas();
 	void unacquire();
 	void acquire(const bool& exclusive);

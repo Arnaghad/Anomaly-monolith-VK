@@ -161,6 +161,31 @@ void CInput::set_ui_cursor_visible(bool visible)
 	UpdateSdlMouseMode();
 }
 
+void CInput::set_steam_overlay_active(bool active)
+{
+	if (m_steam_overlay_active == active)
+		return;
+	m_steam_overlay_active = active;
+	if (active)
+	{
+		if (Device.m_sdl_window && Device.m_sdl_window->valid())
+		{
+			xray::pal::SdlInputBackend::set_relative_mouse_mode(Device.m_sdl_window->sdl_handle(), false);
+			m_sdl_relative_mode = false;
+			Device.m_sdl_window->set_mouse_grab(false);
+			Device.m_sdl_window->set_cursor_visible(true);
+		}
+		if (m_sdl_backend)
+			m_sdl_backend->on_focus_lost();
+	}
+	else
+	{
+		if (m_sdl_backend)
+			m_sdl_backend->reset_deltas();
+		UpdateSdlMouseMode();
+	}
+}
+
 void CInput::reset_mouse_deltas()
 {
 	if (m_sdl_backend)
@@ -171,6 +196,18 @@ void CInput::UpdateSdlMouseMode()
 {
 	if (!Device.m_sdl_window || !Device.m_sdl_window->valid())
 		return;
+
+	if (m_steam_overlay_active)
+	{
+		if (m_sdl_relative_mode)
+		{
+			xray::pal::SdlInputBackend::set_relative_mouse_mode(Device.m_sdl_window->sdl_handle(), false);
+			m_sdl_relative_mode = false;
+		}
+		Device.m_sdl_window->set_mouse_grab(false);
+		Device.m_sdl_window->set_cursor_visible(true);
+		return;
+	}
 
 	const bool window_active = m_app_active && !Device.m_sdl_window->is_minimized();
 	const bool console_open = (Console != nullptr && Console->bVisible);
@@ -335,6 +372,8 @@ void CInput::iRelease(IInputReceiver* p)
 				auto it = cbStack.begin();
 				std::advance(it, cnt - 1);
 				cbStack.erase(it);
+				if (cnt - 1 < cbStack.size())
+					cbStack[cnt - 1]->IR_OnReleasedBelow(p);
 				break;
 			}
 		}
@@ -410,9 +449,9 @@ void CInput::OnFrame(void)
 		};
 
 #ifndef _EDITOR
-		const bool allow_dispatch = (Device.dwPrecacheFrame == 0);
+		const bool allow_dispatch = (Device.dwPrecacheFrame == 0) && !m_steam_overlay_active;
 #else
-		const bool allow_dispatch = true;
+		const bool allow_dispatch = !m_steam_overlay_active;
 #endif
 		m_sdl_backend->dispatch_frame(dwCurTime, allow_dispatch, cb);
 	}
@@ -423,6 +462,16 @@ void CInput::OnFrame(void)
 IInputReceiver* CInput::CurrentIR()
 {
 	return cbStack.size() ? cbStack.back() : nullptr;
+}
+
+// Returns the receiver directly below p in the input stack,
+// or nullptr if p is not in the stack or nothing is below it.
+IInputReceiver* CInput::ReceiverBelow(IInputReceiver* p)
+{
+	for (u32 i = cbStack.size(); i > 1; --i)
+		if (cbStack[i - 1] == p)
+			return cbStack[i - 2];
+	return nullptr;
 }
 
 void CInput::unacquire()
@@ -1085,6 +1134,8 @@ void CInput::iRelease(IInputReceiver* p)
 				xr_vector<IInputReceiver*>::iterator it = cbStack.begin();
 				std::advance(it, cnt - 1);
 				cbStack.erase(it);
+				if (cnt - 1 < cbStack.size())
+					cbStack[cnt - 1]->IR_OnReleasedBelow(p);
 				break;
 			}
 	}
@@ -1145,6 +1196,16 @@ IInputReceiver* CInput::CurrentIR()
 		return NULL;
 }
 
+// Returns the receiver directly below p in the input stack,
+// or nullptr if p is not in the stack or nothing is below it.
+IInputReceiver* CInput::ReceiverBelow(IInputReceiver* p)
+{
+	for (u32 i = cbStack.size(); i > 1; --i)
+		if (cbStack[i - 1] == p)
+			return cbStack[i - 2];
+	return nullptr;
+}
+
 void CInput::unacquire()
 {
 	pKeyboard->Unacquire();
@@ -1186,6 +1247,17 @@ bool CInput::get_exclusive_mode()
 
 void CInput::set_ui_cursor_visible(bool /*visible*/)
 {
+}
+
+void CInput::set_steam_overlay_active(bool active)
+{
+	if (m_steam_overlay_active == active)
+		return;
+	m_steam_overlay_active = active;
+	if (active)
+		unacquire();
+	else
+		acquire(g_exclusive);
 }
 
 void CInput::reset_mouse_deltas()

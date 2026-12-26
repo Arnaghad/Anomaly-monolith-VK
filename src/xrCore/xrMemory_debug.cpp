@@ -181,7 +181,7 @@ XRCORE_API void dbg_dump_leaks_prepare()
 
 XRCORE_API void dbg_dump_leaks()
 {
-    Memory.mem_statistic("x:\\$memory_leak$.dump");
+    Memory.mem_statistic("$memory_leak$.dump");
 }
 
 XRCORE_API void dbg_dump_str_leaks()

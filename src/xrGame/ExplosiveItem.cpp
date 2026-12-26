@@ -10,6 +10,9 @@
 #include "StdAfx.h"
 #include "script_game_object.h"
 #include "ExplosiveItem.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_physics.h"
+#endif
 
 
 CExplosiveItem::CExplosiveItem(void)
@@ -46,6 +49,10 @@ void CExplosiveItem::Hit(SHit* pHDS)
 {
 	//	inherited::Hit(P,dir,who,element,position_in_object_space,impulse,hit_type);
 	if (CDelayedActionFuse::isActive())pHDS->power = 0.f;
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (xrr::send_peer_destroyable_hit(ID(), *pHDS))
+		return;
+#endif
 	inherited::Hit(pHDS);
 	VERIFY(pHDS->who);
 	if (!CDelayedActionFuse::isActive() &&
@@ -119,3 +126,39 @@ void CExplosiveItem::GetRayExplosionSourcePos(Fvector& pos)
 {
 	random_point_in_object_box(pos, this);
 }
+
+#ifdef XRAY_ENABLE_XRRAZOM
+namespace xrr
+{
+bool is_explosive_item(CObject* obj)
+{
+	return smart_cast<CExplosiveItem*>(obj) != nullptr;
+}
+
+bool force_explode_object(CObject* obj, std::uint16_t initiator_id,
+                          const Fvector& pos, const Fvector& normal)
+{
+	CExplosive* explosive = smart_cast<CExplosive*>(obj);
+	if (!explosive)
+		return false;
+	NET_Packet P;
+	P.write_start();
+	P.read_start();
+	P.w_u16(initiator_id);
+	P.w_vec3(pos);
+	P.w_vec3(normal);
+	explosive->CExplosive::OnEvent(P, GE_GRENADE_EXPLODE);
+	return true;
+}
+
+bool hide_explosive_object(CObject* obj)
+{
+	CExplosiveItem* ei = smart_cast<CExplosiveItem*>(obj);
+	if (!ei)
+		return false;
+	ei->setVisible(FALSE);
+	ei->setEnabled(FALSE);
+	return true;
+}
+}
+#endif

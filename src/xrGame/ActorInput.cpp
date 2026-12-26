@@ -33,6 +33,9 @@
 #include "HUDManager.h"
 #include "Weapon.h"
 #include "Flashlight.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_physics.h"
+#endif
 #include "../xrPhysics/IElevatorState.h"
 #include "holder_custom.h"
 #include "Weapon.h"
@@ -539,6 +542,9 @@ void CActor::ActorUse()
 
 	if (character_physics_support()->movement()->PHCapture())
 		character_physics_support()->movement()->PHReleaseObject();
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr::corpse_drag_release();
+#endif
 
 
 	if (m_pUsableObject && NULL == m_pObjectWeLookingAt->cast_inventory_item())
@@ -578,8 +584,17 @@ void CActor::ActorUse()
 
 			if (b_allow && !character_physics_support()->movement()->PHCapture())
 			{
-				character_physics_support()->movement()->PHCaptureObject(object, element);
-				bCaptured = true;
+#ifdef XRAY_ENABLE_XRRAZOM
+				if (xrr::corpse_drag_capture(object, element))
+				{
+					bCaptured = true;
+				}
+				else
+#endif
+				{
+					character_physics_support()->movement()->PHCaptureObject(object, element);
+					bCaptured = true;
+				}
 			}
 		}
 		else

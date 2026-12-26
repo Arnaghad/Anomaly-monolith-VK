@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<w>
+    <xrr_mark_pin>
+        <level_map spot="xrr_mark_pin_spot" pointer="quest_pointer"/>
+        <mini_map spot="xrr_mark_pin_mini" pointer="quest_pointer"/>
+    </xrr_mark_pin>
+    <xrr_mark_pin_spot x="0" y="0" width="18" height="18" stretch="1" alignment="c" location_level="11">
+        <texture>ui_inGame2_PDA_icon_Primary_mission</texture>
+        <static_border x="-3" y="-3" width="24" height="24" stretch="1">
+            <texture r="255" g="255" b="255" a="210">ui_inGame2_PDA_icon_Secondary_mission</texture>
+        </static_border>
+    </xrr_mark_pin_spot>
+    <xrr_mark_pin_mini x="0" y="0" width="12" height="12" stretch="1" alignment="c" location_level="11">
+        <texture>ui_inGame2_PDA_icon_Primary_mission</texture>
+    </xrr_mark_pin_mini>
+
+    <xrr_mark_warning>
+        <level_map spot="xrr_mark_warning_spot" pointer="quest_pointer"/>
+        <mini_map spot="xrr_mark_warning_mini" pointer="quest_pointer"/>
+    </xrr_mark_warning>
+    <xrr_mark_warning_spot x="0" y="0" width="18" height="18" stretch="1" alignment="c" location_level="11">
+        <texture>ui_inGame2_PDA_icon_Secondary_mission</texture>
+        <static_border x="-3" y="-3" width="24" height="24" stretch="1">
+            <texture r="255" g="255" b="255" a="210">ui_inGame2_PDA_icon_Secondary_mission</texture>
+        </static_border>
+    </xrr_mark_warning_spot>
+    <xrr_mark_warning_mini x="0" y="0" width="12" height="12" stretch="1" alignment="c" location_level="11">
+        <texture>ui_inGame2_PDA_icon_Secondary_mission</texture>
+    </xrr_mark_warning_mini>
+
+    <xrr_mark_stash>
+        <level_map spot="xrr_mark_stash_spot" pointer="quest_pointer"/>
+        <mini_map spot="xrr_mark_stash_mini" pointer="quest_pointer"/>
+    </xrr_mark_stash>
+    <xrr_mark_stash_spot x="0" y="0" width="18" height="18" stretch="1" alignment="c" location_level="11">
+        <texture>ui_inGame2_PDA_icon_Secret_mission</texture>
+        <static_border x="-3" y="-3" width="24" height="24" stretch="1">
+            <texture r="255" g="255" b="255" a="210">ui_inGame2_PDA_icon_Secondary_mission</texture>
+        </static_border>
+    </xrr_mark_stash_spot>
+    <xrr_mark_stash_mini x="0" y="0" width="12" height="12" stretch="1" alignment="c" location_level="11">
+        <texture>ui_inGame2_PDA_icon_Secret_mission</texture>
+    </xrr_mark_stash_mini>
+
+    <xrr_mark_campfire>
+        <level_map spot="xrr_mark_campfire_spot" pointer="quest_pointer"/>
+        <mini_map spot="xrr_mark_campfire_mini" pointer="quest_pointer"/>
+    </xrr_mark_campfire>
+    <xrr_mark_campfire_spot x="0" y="0" width="18" height="18" stretch="1" alignment="c" location_level="11">
+        <texture>ui_inGame2_PDA_icon_Campfire</texture>
+        <static_border x="-3" y="-3" width="24" height="24" stretch="1">
+            <texture r="255" g="255" b="255" a="210">ui_inGame2_PDA_icon_Secondary_mission</texture>
+        </static_border>
+    </xrr_mark_campfire_spot>
+    <xrr_mark_campfire_mini x="0" y="0" width="12" height="12" stretch="1" alignment="c" location_level="11">
+        <texture>ui_inGame2_PDA_icon_Campfire</texture>
+    </xrr_mark_campfire_mini>
+
+    <xrr_mark_medical>
+        <level_map spot="xrr_mark_medical_spot" pointer="quest_pointer"/>
+        <mini_map spot="xrr_mark_medical_mini" pointer="quest_pointer"/>
+    </xrr_mark_medical>
+    <xrr_mark_medical_spot x="0" y="0" width="18" height="18" stretch="1" alignment="c" location_level="11">
+        <texture>ui_inGame2_PDA_icon_Medic</texture>
+        <static_border x="-3" y="-3" width="24" height="24" stretch="1">
+            <texture r="255" g="255" b="255" a="210">ui_inGame2_PDA_icon_Secondary_mission</texture>
+        </static_border>
+    </xrr_mark_medical_spot>
+    <xrr_mark_medical_mini x="0" y="0" width="12" height="12" stretch="1" alignment="c" location_level="11">
+        <texture>ui_inGame2_PDA_icon_Medic</texture>
+    </xrr_mark_medical_mini>
+</w>

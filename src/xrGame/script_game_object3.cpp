@@ -23,6 +23,9 @@
 #include "patrol_path_manager.h"
 #include "object_handler_planner.h"
 #include "object_handler_space.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_creatures.h"
+#endif
 #include "memory_manager.h"
 #include "visual_memory_manager.h"
 #include "enemy_manager.h"
@@ -1125,6 +1128,9 @@ void CScriptGameObject::clear_animations()
 		return;
 	}
 	stalker->animation().clear_script_animations();
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr::on_host_npc_script_anim(stalker->ID(), 0xffu, "");
+#endif
 }
 
 int CScriptGameObject::animation_count() const

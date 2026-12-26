@@ -568,6 +568,11 @@ void* xrMemory::mem_realloc(void* P, size_t size
 		else
 		{
 			size_t old_size = P ? mi_usable_size(P) : 0;
+#ifdef PURE_MEMORY_FILL_ZERO
+			// A shrink can stay in place with old_size still covering the dropped tail.
+			if (P && size && size < old_size)
+				memset((u8*)P + size, 0, old_size - size);
+#endif
 			result = mi_realloc_aligned(P, size ? size : 1, PURE_MEMORY_ALIGNMENT);
 			if (result && size > old_size)
 				memset((u8*)result + old_size, 0, size - old_size);

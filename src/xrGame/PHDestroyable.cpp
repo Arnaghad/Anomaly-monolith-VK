@@ -21,6 +21,9 @@
 #endif
 
 #include "../Include/xrRender/Kinematics.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_world.h"
+#endif
 
 /*
 [impulse_transition_to_parts]
@@ -149,11 +152,18 @@ void CPHDestroyable::Destroy(u16 source_id/*=u16(-1)*/, LPCSTR section/*="ph_ske
 	}
 	xr_vector<shared_str>::iterator i = m_destroyed_obj_visual_names.begin(), e = m_destroyed_obj_visual_names.end();
 
-	if (IsGameTypeSingle())
+#ifdef XRAY_ENABLE_XRRAZOM
+	const bool peer_skip_debris = xrr::is_lan_guest();
+#else
+	const bool peer_skip_debris = false;
+#endif
+	if (IsGameTypeSingle() && !peer_skip_debris)
 	{
 		for (; e != i; i++)
 			GenSpawnReplace(source_id, section, *i);
 	};
+	if (peer_skip_debris && !m_destroyed_obj_visual_names.empty() && obj->PPhysicsShell())
+		PhysicallyRemoveSelf();
 	///////////////////////////////////////////////////////////////////////////
 	m_flags.set(fl_destroyed,TRUE);
 	return;

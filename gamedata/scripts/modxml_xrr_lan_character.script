@@ -2,77 +2,505 @@ if not xrrazom_lan then
     return
 end
 
-class "XrrLanCharacterDialog" (CUIScriptWnd)
+local KNOWN_MAP_TEXTURES = {
+    l01_escape = true,
+    l02_garbage = true,
+    l03_agroprom = true,
+    l03u_agr_underground = true,
+    l04_darkvalley = true,
+    l05_bar = true,
+    l06_rostok = true,
+    l07_military = true,
+    l08_yantar = true,
+    l09_deadcity = true,
+    l10_radar = true,
+    l10_red_forest = true,
+    l10_limansk = true,
+    l11_pripyat = true,
+    l11_hospital = true,
+    l12_stancia = true,
+    l12_stancia_2 = true,
+    k00_marsh = true,
+    k01_darkscape = true,
+    k02_trucks_cemetery = true,
+    jupiter = true,
+    zaton = true,
+    pripyat = true,
+}
 
-function XrrLanCharacterDialog:__init(owner) super()
-    self.owner = owner
-    self.buttons = {}
-    self:SetWndRect(Frect():set(0, 0, 1024, 768))
-    self:Enable(true)
-
-    local xml = CScriptXmlInit()
-    xml:ParseFile("ui_mm_xrr_lan_character.xml")
-    local panel = xml:InitStatic("panel", self)
-    self.prompt = xml:InitTextWnd("panel:prompt", panel)
-
-    for index, faction in ipairs(xrrazom_lan.factions()) do
-        local button = xml:Init3tButton("panel:faction", panel)
-        local column = (index - 1) % 3
-        local row = math.floor((index - 1) / 3)
-        button:SetWndPos(vector2():set(38 + column * 168, 88 + row * 42))
-        button:TextControl():SetTextST("ui_xrr_lan_faction_" .. faction)
-        self.buttons[#self.buttons + 1] = button
-        self:Register(button, faction)
-        self:AddCallback(faction, ui_events.BUTTON_CLICKED, function() self:Submit(faction) end, self)
+local function tr(id)
+    if game and game.translate_string then
+        return game.translate_string(id)
     end
-
-    local back = xml:Init3tButton("panel:back", panel)
-    self:Register(back, "back")
-    self:AddCallback("back", ui_events.BUTTON_CLICKED, self.Leave, self)
+    return id
 end
 
-function XrrLanCharacterDialog:Submit(faction)
-    if not xrrazom_lan.select_character(faction) then
-        self.prompt:SetTextST("ui_xrr_lan_character_failed")
+local function to_ui(s)
+    if not s or s == "" then
+        return ""
+    end
+    if xrrazom_lan.utf8_to_ui then
+        return xrrazom_lan.utf8_to_ui(s)
+    end
+    return s
+end
+
+local function find_child(root, name)
+    if root and root.FindChild then
+        return root:FindChild(name)
+    end
+    return nil
+end
+
+local function set_enabled(ctrl, enabled)
+    if ctrl and ctrl.Enable then
+        ctrl:Enable(enabled)
     end
 end
 
-function XrrLanCharacterDialog:Close()
-    self:HideDialog()
-    self.owner.xrr_lan_character = nil
-end
-
-function XrrLanCharacterDialog:Leave()
-    xrrazom_lan.leave()
-    self:Close()
-end
-
-function XrrLanCharacterDialog:OnKeyboard(dik, action)
-    if dik == DIK_keys.DIK_ESCAPE and action == ui_events.WINDOW_KEY_PRESSED then
-        self:Leave()
-        return true
+local function show_error(dlg, err_key)
+    local msg = tr((err_key and err_key ~= "") and err_key or "ui_xrr_lan_character_failed")
+    if dlg._xrr_msg_box then
+        dlg._xrr_msg_box:InitMessageBox("message_box_ok")
+        dlg._xrr_msg_box:SetText(msg)
+        dlg._xrr_msg_box:ShowDialog(true)
+    elseif log then
+        log("![xrRazom] character error: " .. tostring(msg))
     end
-    return CUIScriptWnd.OnKeyboard(self, dik, action)
 end
 
-function XrrLanCharacterDialog:Update()
-    CUIScriptWnd.Update(self)
-    local state, faction = xrrazom_lan.character_status()
-    if state == "unavailable" then
-        self:Close()
+local function apply_locked_map(dlg)
+    local info = dlg._xrr_info or {}
+    local level_name = info.level_name or ""
+    if level_name ~= "" then
+        dlg.selected_map = level_name
+        if dlg.list_map then
+            if dlg.list_map.ClearList then
+                dlg.list_map:ClearList()
+            end
+            local label = tr(level_name)
+            if dlg.list_map.AddItem then
+                dlg.list_map:AddItem(label, 1)
+            end
+            if dlg.list_map.SetText then
+                dlg.list_map:SetText(label)
+            end
+        end
+    end
+    dlg:UpdateMap()
+end
+
+local function set_editable_enabled(dlg, enabled)
+    dlg._xrr_submitting = not enabled
+    set_enabled(dlg.character_name, enabled)
+    set_enabled(dlg._xrr_btn_icon, enabled)
+    set_enabled(dlg._xrr_btn_random, enabled)
+    set_enabled(dlg._xrr_btn_start, enabled)
+    set_enabled(dlg.ck_reset, enabled)
+end
+
+local function close_peer_dialog(dlg)
+    if not dlg or dlg._xrr_closed then
         return
     end
-    if state == self.state then return end
-    self.state = state
-    if state == "selected" then
-        self.prompt:SetText(string.format(game.translate_string("ui_xrr_lan_character_selected"),
-            game.translate_string("ui_xrr_lan_faction_" .. faction)))
-    else
-        self.prompt:SetTextST("ui_xrr_lan_character_" .. state)
+    dlg._xrr_closed = true
+    if dlg.HideDialog then
+        dlg:HideDialog()
     end
-    for _, button in ipairs(self.buttons) do
-        button:Enable(state == "choosing")
+    if dlg.Show then
+        dlg:Show(false)
     end
+    if dlg.owner and dlg.owner.xrr_lan_character == dlg then
+        dlg.owner.xrr_lan_character = nil
+    end
+end
+
+local function collect_loadout_sections(dlg)
+    local items = {}
+    local inv = dlg.CC and dlg.CC["inventory"]
+    if not (inv and inv.cell) then
+        return items
+    end
+    for _, ci in pairs(inv.cell) do
+        if ci and ci:IsShown() then
+            local count = (ci.CountChilds and ci:CountChilds() or 0) + 1
+            for _ = 1, count do
+                items[#items + 1] = ci.section
+            end
+        end
+    end
+    return items
+end
+
+local function select_table_match(list_ctrl, tbl, predicate, fallback_idx)
+    if not (tbl and #tbl > 0) then
+        return nil
+    end
+    local picked = tbl[fallback_idx or 1]
+    for i = 1, #tbl do
+        if predicate(tbl[i]) then
+            picked = tbl[i]
+            break
+        end
+    end
+    if list_ctrl and list_ctrl.SetText and picked then
+        local str = ""
+        if picked[1] ~= nil then
+            str = tostring(picked[1])
+        end
+        list_ctrl:SetText(str .. " " .. tr(picked[2] or ""))
+    end
+    return picked
+end
+
+local hooks_installed = false
+
+local function install_new_game_hooks()
+    if hooks_installed or not (ui_mm_faction_select and ui_mm_faction_select.UINewGame) then
+        return
+    end
+    hooks_installed = true
+    local cls = ui_mm_faction_select.UINewGame
+
+    local function guard_block(method)
+        local orig = cls[method]
+        if type(orig) == "function" then
+            cls[method] = function(self, ...)
+                if self._xrr_peer_mode then
+                    return
+                end
+                return orig(self, ...)
+            end
+        end
+    end
+
+    for _, method in ipairs({
+        "OnFactionClicked",
+        "OnFactionSelect",
+        "OnSelectMap",
+        "OnSelectDifficulty",
+        "OnSelectEconomy",
+        "OnSelectHardcoreLives",
+        "OnSelectHardcoreRegen",
+        "OnSelectTimer",
+        "OnCheckSetStory",
+        "OnCheckSetAzazel",
+        "OnCheckSetWarfare",
+        "OnCheckSetSurvival",
+    }) do
+        guard_block(method)
+    end
+
+    local orig_popup_faction_show = cls.PopupFaction_Show
+    if type(orig_popup_faction_show) == "function" then
+        cls.PopupFaction_Show = function(self, state, ...)
+            if self._xrr_peer_mode and state then
+                return orig_popup_faction_show(self, false, ...)
+            end
+            return orig_popup_faction_show(self, state, ...)
+        end
+    end
+
+    local function guard_editable(method)
+        local orig = cls[method]
+        if type(orig) == "function" then
+            cls[method] = function(self, ...)
+                if self._xrr_peer_mode and self._xrr_submitting then
+                    return
+                end
+                return orig(self, ...)
+            end
+        end
+    end
+
+    guard_editable("OnIconClicked")
+    guard_editable("OnCheckResetList")
+    guard_editable("On_CC_Mouse1")
+
+    local orig_load_map = cls.LoadMap
+    cls.LoadMap = function(self, ...)
+        if self._xrr_peer_mode then
+            return apply_locked_map(self)
+        end
+        if type(orig_load_map) == "function" then
+            return orig_load_map(self, ...)
+        end
+    end
+
+    local orig_update_map = cls.UpdateMap
+    cls.UpdateMap = function(self, ...)
+        if self._xrr_peer_mode then
+            local level_name = self._xrr_info and self._xrr_info.level_name or ""
+            if level_name ~= "" and KNOWN_MAP_TEXTURES[level_name] and self.box_map then
+                self.box_map:InitTexture("ui_new_game_map_" .. level_name)
+                if self.box_map.SetStretchTexture then
+                    self.box_map:SetStretchTexture(true)
+                end
+                if self.box_map.SetWndSize then
+                    self.box_map:SetWndSize(vector2():set(self.box_map:GetWidth(), self.box_map:GetHeight()))
+                end
+                return
+            end
+            if type(orig_update_map) == "function" then
+                pcall(orig_update_map, self, ...)
+            end
+            return
+        end
+        if type(orig_update_map) == "function" then
+            return orig_update_map(self, ...)
+        end
+    end
+
+    local orig_randomize = cls.OnRandomize
+    cls.OnRandomize = function(self, ...)
+        if not self._xrr_peer_mode then
+            if type(orig_randomize) == "function" then
+                return orig_randomize(self, ...)
+            end
+            return
+        end
+        if not self.access or self._xrr_submitting then
+            return
+        end
+        local fac = self.selected_faction
+        local subset
+        if fac == "army" or fac == "dolg" or fac == "isg" then
+            subset = random_choice("private", "sergeant", "senior_sergeant", "lieutenant", "captain")
+        else
+            subset = random_choice("stalker", "bandit", "science")
+        end
+        if ini_sys and ini_sys.r_float_ex and subset and self.character_name then
+            local name_cnt = ini_sys:r_float_ex("stalker_names_" .. subset, "name_cnt") or 0
+            local last_name_cnt = ini_sys:r_float_ex("stalker_names_" .. subset, "last_name_cnt") or 0
+            if name_cnt > 0 and last_name_cnt > 0 then
+                local first_name = tr(string.format("name_%s_%s", subset, math.random(0, name_cnt - 1)))
+                local last_name = tr(string.format("lname_%s_%s", subset, math.random(0, last_name_cnt - 1)))
+                self.character_name:SetText(first_name .. " " .. last_name)
+            end
+        end
+        self:LoadIcon(true)
+        self:LoadLoadout(true)
+    end
+
+    local orig_keyboard = cls.OnKeyboard
+    cls.OnKeyboard = function(self, dik, keyboard_action, ...)
+        if not self._xrr_peer_mode then
+            if type(orig_keyboard) == "function" then
+                return orig_keyboard(self, dik, keyboard_action, ...)
+            end
+            return false
+        end
+        if not self.access then
+            if dik == DIK_keys.DIK_ESCAPE and keyboard_action == ui_events.WINDOW_KEY_PRESSED then
+                self:PopupIcon_Show(false)
+            end
+            return true
+        end
+        local res = CUIScriptWnd.OnKeyboard(self, dik, keyboard_action)
+        if res == false then
+            if self.CC then
+                for _, cc in pairs(self.CC) do
+                    if cc and cc:IsShown() and cc.OnKeyboard then
+                        cc:OnKeyboard(dik, keyboard_action)
+                    end
+                end
+            end
+            if keyboard_action == ui_events.WINDOW_KEY_PRESSED and dik == DIK_keys.DIK_ESCAPE then
+                self:OnQuit()
+                return true
+            end
+        end
+        return res
+    end
+
+    local orig_quit = cls.OnQuit
+    cls.OnQuit = function(self, ...)
+        if not self._xrr_peer_mode then
+            if type(orig_quit) == "function" then
+                return orig_quit(self, ...)
+            end
+            return
+        end
+        if not self.access then
+            return
+        end
+        xrrazom_lan.leave()
+        close_peer_dialog(self)
+    end
+
+    local orig_start = cls.OnStartGame
+    cls.OnStartGame = function(self, ...)
+        if not self._xrr_peer_mode then
+            if type(orig_start) == "function" then
+                return orig_start(self, ...)
+            end
+            return
+        end
+        if not self.access or self._xrr_submitting then
+            return
+        end
+        local raw_name = (self.character_name and self.character_name:GetText()) or ""
+        local name = raw_name:match("^%s*(.-)%s*$") or ""
+        if name == "" then
+            show_error(self, "ui_xrr_lan_character_name_required")
+            return
+        end
+        local items = collect_loadout_sections(self)
+        local ok, err_key = xrrazom_lan.select_character({
+            faction = self.selected_faction,
+            name = name,
+            icon = self.selected_icon or "",
+            money = math.floor(tonumber(self.selected_money) or 0),
+            loadout = items,
+        })
+        if not ok then
+            show_error(self, err_key or "ui_xrr_lan_character_failed")
+            return
+        end
+        set_editable_enabled(self, false)
+    end
+
+    local orig_update = cls.Update
+    cls.Update = function(self, ...)
+        if type(orig_update) == "function" then
+            orig_update(self, ...)
+        end
+        if not self._xrr_peer_mode then
+            return
+        end
+        local state, _, _, err_key = xrrazom_lan.character_status()
+        if state == "unavailable" then
+            close_peer_dialog(self)
+            return
+        end
+        if state == "choosing" and err_key and err_key ~= "" then
+            if xrrazom_lan.clear_character_error then
+                xrrazom_lan.clear_character_error()
+            end
+            set_editable_enabled(self, true)
+            self._xrr_last_state = state
+            show_error(self, err_key)
+            return
+        end
+        if state ~= self._xrr_last_state then
+            self._xrr_last_state = state
+            set_editable_enabled(self, state == "choosing")
+        end
+    end
+end
+
+local function apply_host_settings(dlg, info)
+    local host_faction = (info.faction and info.faction ~= "") and info.faction or "stalker"
+    dlg.table_faction = dlg.table_faction or {}
+    dlg.table_faction[host_faction] = true
+
+    local diff = tonumber(info.difficulty) or 1
+    if diff < 1 then diff = 1 elseif diff > 3 then diff = 3 end
+    dlg.selected_difficulty = "st_diff_" .. tostring(math.floor(diff))
+    if dlg.list_difficulty and dlg.list_difficulty.SetText then
+        dlg.list_difficulty:SetText(tr(dlg.selected_difficulty))
+    end
+
+    local eco = tonumber(info.economy) or 1
+    if eco < 1 then eco = 1 elseif eco > 3 then eco = 3 end
+    dlg.selected_economy = "st_econ_" .. tostring(math.floor(eco))
+    if dlg.list_economy and dlg.list_economy.SetText then
+        dlg.list_economy:SetText(tr(dlg.selected_economy))
+    end
+
+    local checkboxes = {
+        { dlg.ck_story, info.story == true },
+        { dlg.ck_hardcore, info.hardcore == true },
+        { dlg.ck_azazel_mode, info.azazel == true },
+        { dlg.ck_survival, info.survival == true },
+        { dlg.ck_warfare, info.warfare == true },
+        { dlg.ck_campfire, info.campfire == true },
+        { dlg.ck_routes, info.routes == true },
+        { dlg.ck_conditions, info.conditions == true },
+    }
+    for _, pair in ipairs(checkboxes) do
+        local ck, val = pair[1], pair[2]
+        if ck then
+            if ck.SetCheck then ck:SetCheck(val) end
+            set_enabled(ck, false)
+        end
+    end
+
+    if dlg.table_hardcore_lives then
+        local target = tonumber(info.hardcore_lives) or 1
+        dlg.selected_hardcore_lives = select_table_match(dlg.list_hardcore_lives, dlg.table_hardcore_lives,
+            function(e) return tonumber(e[1]) == target end, 1)
+    end
+    if dlg.table_hardcore_regen then
+        local target = tonumber(info.hardcore_regen) or 0
+        dlg.selected_hardcore_regen = select_table_match(dlg.list_hardcore_regen, dlg.table_hardcore_regen,
+            function(e) return target > 0 and tonumber(e[1]) == target or (target == 0 and e[1] == nil) end, 1)
+        if target > 0 and dlg.selected_hardcore_regen and dlg.selected_hardcore_regen[1] and dlg.list_hardcore_regen and dlg.list_hardcore_regen.SetText then
+            dlg.list_hardcore_regen:SetText(tostring(math.floor(tonumber(dlg.selected_hardcore_regen[1]) / 24)) .. " " .. tr(dlg.selected_hardcore_regen[2] or ""))
+        end
+    end
+    if dlg.table_timer then
+        local target = tonumber(info.timer) or 0
+        dlg.selected_timer = select_table_match(dlg.list_timer, dlg.table_timer,
+            function(e) return target > 0 and tonumber(e[1]) == target or (target == 0 and e[1] == nil) end, 1)
+    end
+
+    dlg:UpdateAll(false, host_faction)
+    apply_locked_map(dlg)
+
+    local nick = xrrazom_lan.nickname and xrrazom_lan.nickname() or ""
+    if nick ~= "" and dlg.character_name and dlg.character_name.SetText then
+        dlg.character_name:SetText(to_ui(nick))
+    end
+end
+
+local function open_peer_new_game_dialog(menu)
+    install_new_game_hooks()
+    local info = (xrrazom_lan.show_start_info and xrrazom_lan.show_start_info()) or {}
+    local dlg = ui_mm_faction_select.UINewGame(menu)
+    dlg._xrr_peer_mode = true
+    dlg._xrr_info = info
+    dlg._xrr_last_state = "choosing"
+    dlg._xrr_submitting = false
+    dlg._xrr_closed = false
+
+    dlg._xrr_btn_faction = find_child(dlg.dialog, "btn_faction")
+    dlg._xrr_btn_start = find_child(dlg.dialog, "btn_start")
+    dlg._xrr_btn_back = find_child(dlg.dialog, "btn_back")
+    dlg._xrr_btn_random = find_child(dlg.dialog, "btn_random")
+    dlg._xrr_btn_icon = find_child(dlg.dialog, "btn_icon")
+
+    apply_host_settings(dlg, info)
+
+    for _, locked in ipairs({
+        dlg._xrr_btn_faction,
+        dlg.list_map,
+        dlg.list_difficulty,
+        dlg.list_economy,
+        dlg.ck_story,
+        dlg.ck_hardcore,
+        dlg.ck_azazel_mode,
+        dlg.ck_survival,
+        dlg.ck_warfare,
+        dlg.ck_campfire,
+        dlg.ck_routes,
+        dlg.ck_conditions,
+        dlg.list_hardcore_lives,
+        dlg.list_hardcore_regen,
+        dlg.list_timer,
+    }) do
+        set_enabled(locked, false)
+    end
+
+    if CUIMessageBoxEx then
+        dlg._xrr_msg_box = CUIMessageBoxEx()
+        if dlg.Register then
+            dlg:Register(dlg._xrr_msg_box, "xrr_char_err_box")
+        end
+    end
+
+    dlg:ShowDialog(true)
+    return dlg
 end
 
 local installed = false
@@ -87,21 +515,22 @@ local function on_main_menu_init()
         original_update(self, ...)
         local state, _, hosting = xrrazom_lan.character_status()
         if not hosting and state == "choosing" and self:IsShown() and not self.xrr_lan_character then
-            self.xrr_lan_character = XrrLanCharacterDialog(self)
-            self.xrr_lan_character:ShowDialog(true)
+            self.xrr_lan_character = open_peer_new_game_dialog(self)
         end
         if not hosting and xrrazom_lan.world_join_status then
             local join_state, _, _, join_gen = xrrazom_lan.world_join_status()
             join_gen = join_gen or 0
             if join_state == "idle" then
                 booted_gen = 0
-            elseif join_state == "loading" and not level.present() and join_gen ~= booted_gen then
-                booted_gen = join_gen
+            elseif join_state == "loading" then
                 if self.xrr_lan_character then
-                    self.xrr_lan_character:Close()
+                    close_peer_dialog(self.xrr_lan_character)
                 end
-                device():pause(false)
-                exec_console_cmd("start server(all/single/alife/new) client(localhost)")
+                if not level.present() and join_gen ~= booted_gen then
+                    booted_gen = join_gen
+                    device():pause(false)
+                    exec_console_cmd("start server(all/single/alife/new) client(localhost)")
+                end
             end
         end
     end

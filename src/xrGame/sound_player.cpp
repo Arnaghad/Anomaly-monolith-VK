@@ -20,6 +20,9 @@
 #include "profiler.h"
 #include "sound_collection_storage.h"
 #include "object_broker.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_creatures.h"
+#endif
 
 
 CSoundPlayer::CSoundPlayer(CObject* object)
@@ -251,7 +254,17 @@ void CSoundPlayer::play(u32 internal_type, u32 max_start_time, u32 min_start_tim
 			funct(name, g_obj->lua_game_object());
 	};
 	if (Device.dwTimeGlobal >= m_playing_sounds.back().m_start_time)
-		m_playing_sounds.back().play_at_pos(m_object, compute_sound_point(m_playing_sounds.back()));
+	{
+		const Fvector snd_pos = compute_sound_point(m_playing_sounds.back());
+		m_playing_sounds.back().play_at_pos(m_object, snd_pos);
+#ifdef XRAY_ENABLE_XRRAZOM
+		if (m_object && m_playing_sounds.back().m_sound && m_playing_sounds.back().m_sound->_handle())
+		{
+			if (const char* fname = m_playing_sounds.back().m_sound->_handle()->file_name(); fname && *fname)
+				xrr::on_host_npc_sound(m_object->ID(), fname, snd_pos, 1.f);
+		}
+#endif
+	}
 }
 
 IC Fvector CSoundPlayer::compute_sound_point(const CSoundSingle& sound)

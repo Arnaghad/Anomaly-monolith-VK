@@ -50,4 +50,5 @@ std::uint32_t current_device_frame();
 std::string lookup_level_name_for_gvid(std::uint16_t gvid);
 bool send_host_change_level_packet(const PeerLevelRequest& req);
 void show_guest_game_saved_notification(std::string_view save_name);
+bool show_guest_rule_denied(const char* message_key);
 }

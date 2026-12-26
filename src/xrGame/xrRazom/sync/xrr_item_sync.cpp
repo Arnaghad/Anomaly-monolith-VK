@@ -1,6 +1,10 @@
 #include "../../StdAfx.h"
+#include "../../Actor.h"
 #include "../../GameObject.h"
+#include "../../InventoryOwner.h"
 #include "../../Level.h"
+#include "../../Weapon.h"
+#include "../../eatable_item.h"
 #include "../../ai_object_location.h"
 #include "../../ai_space.h"
 #include "../../alife_object_registry.h"
@@ -20,6 +24,7 @@
 #include "xrServerEntities/xrMessages.h"
 #include "xrServerEntities/xrServer_Objects_ALife.h"
 #include "xrServerEntities/xrServer_Objects_ALife_Items.h"
+#include "xrServerEntities/xrServer_Objects_ALife_Monsters.h"
 
 #include <algorithm>
 #include <bitset>
@@ -59,7 +64,79 @@ bool is_shared_world_item_record(const CALifeSimulator& alife, const CSE_ALifeDy
     if (obj.ID_Parent == no_entity_id)
         return true;
     const auto* parent = alife.objects().object(obj.ID_Parent, true);
-    return parent && smart_cast<const CSE_ALifeInventoryBox*>(parent) != nullptr;
+    if (!parent)
+        return false;
+    if (smart_cast<const CSE_ALifeInventoryBox*>(parent) != nullptr)
+        return true;
+    const auto* creature = smart_cast<const CSE_ALifeCreatureAbstract*>(parent);
+    return creature && creature->get_health() <= 0.f &&
+        !parent->s_flags.test(M_SPAWN_OBJECT_ASPLAYER);
+}
+
+void sync_client_item_to_server(CALifeSimulator& alife, CSE_ALifeDynamicObject& se);
+
+ItemState capture_item_state(CALifeSimulator& alife, CSE_ALifeDynamicObject& se)
+{
+    sync_client_item_to_server(alife, se);
+    ItemState st;
+    st.item_id = se.ID;
+    if (const auto* se_item = smart_cast<const CSE_ALifeInventoryItem*>(&se))
+    {
+        st.condition = std::isfinite(se_item->m_fCondition)
+            ? std::clamp(se_item->m_fCondition, 0.f, 1.f) : 1.f;
+        for (const auto& upg : se_item->m_upgrades)
+        {
+            if (st.upgrades.size() >= max_item_state_upgrades)
+                break;
+            if (upg.size() > 0 && upg.size() <= max_item_upgrade_len)
+                st.upgrades.emplace_back(upg.c_str());
+        }
+        if (!st.upgrades.empty())
+            st.field_mask |= item_state_upgrades;
+    }
+    if (const auto* se_wpn = smart_cast<const CSE_ALifeItemWeapon*>(&se))
+    {
+        st.field_mask |= item_state_ammo | item_state_addons;
+        st.ammo_elapsed = se_wpn->a_elapsed;
+        st.ammo_type = se_wpn->ammo_type;
+        st.addons_state = se_wpn->m_addon_flags.get();
+    }
+    if (g_pGameLevel)
+    {
+        if (auto* cli = smart_cast<CInventoryItem*>(Level().Objects.net_Find(se.ID)))
+        {
+            const float cond = cli->GetCondition();
+            if (std::isfinite(cond))
+                st.condition = std::clamp(cond, 0.f, 1.f);
+            if (auto* wpn = smart_cast<CWeapon*>(cli))
+            {
+                st.field_mask |= item_state_ammo | item_state_addons;
+                const int elapsed = wpn->GetAmmoElapsed();
+                st.ammo_elapsed = static_cast<std::uint16_t>(std::clamp(elapsed, 0, 0xffff));
+                st.ammo_type = wpn->GetAmmoType();
+                st.addons_state = wpn->GetAddonsState();
+            }
+            if (auto* eatable = cli->cast_eatable_item(); eatable && eatable->GetMaxUses() > 0)
+            {
+                st.field_mask |= item_state_uses;
+                st.remaining_uses = eatable->GetRemainingUses();
+            }
+            if (cli->xrr_upgrades().size() > 0)
+            {
+                st.upgrades.clear();
+                for (const auto& upg : cli->xrr_upgrades())
+                {
+                    if (st.upgrades.size() >= max_item_state_upgrades)
+                        break;
+                    if (upg.size() > 0 && upg.size() <= max_item_upgrade_len)
+                        st.upgrades.emplace_back(upg.c_str());
+                }
+                if (!st.upgrades.empty())
+                    st.field_mask |= item_state_upgrades;
+            }
+        }
+    }
+    return st;
 }
 
 void queue_host_item(u16 id)
@@ -173,7 +250,8 @@ void remove_alife_item(CALifeSimulator& alife, CSE_ALifeDynamicObject& se)
 }
 
 bool spawn_item_from_row(
-    CALifeSimulator& alife, std::uint16_t id, std::uint16_t parent_id, std::span<const std::uint8_t> row)
+    CALifeSimulator& alife, std::uint16_t id, std::uint16_t parent_id,
+    std::span<const std::uint8_t> row, bool allow_npc_parent = false)
 {
     const auto parsed = verify_item_save_row(row, id, parent_id);
     if (!parsed)
@@ -186,9 +264,12 @@ bool spawn_item_from_row(
     if (parent_id != no_entity_id)
     {
         parent_box = std::as_const(alife).objects().object(parent_id, true);
-        if (!parent_box || !smart_cast<CSE_ALifeInventoryBox*>(parent_box))
+        const bool valid_parent = parent_box &&
+            (smart_cast<CSE_ALifeInventoryBox*>(parent_box) != nullptr ||
+             (allow_npc_parent && smart_cast<CSE_ALifeCreatureAbstract*>(parent_box) != nullptr));
+        if (!valid_parent)
         {
-            Msg("![xrRazom] Skipped item id=%u: parent box id=%u is missing or invalid", u32(id), u32(parent_id));
+            Msg("![xrRazom] Skipped item id=%u: parent id=%u is missing or invalid", u32(id), u32(parent_id));
             return false;
         }
     }
@@ -476,12 +557,7 @@ bool apply_host_item_intent(
             return true;
         }
 
-        sync_client_item_to_server(*alife, *se);
-        float cond = 1.f;
-        if (const auto* se_item = smart_cast<const CSE_ALifeInventoryItem*>(se))
-            cond = std::isfinite(se_item->m_fCondition) ? std::clamp(se_item->m_fCondition, 0.f, 1.f) : 1.f;
-
-        out_replies.emplace_back(ItemState{intent.item_id, cond});
+        out_replies.emplace_back(capture_item_state(*alife, *se));
         out_replies.emplace_back(ItemMove{intent.item_id, ItemMoveTarget::to_peer_actor, no_entity_id});
 
         host_shared_items.reset(intent.item_id);
@@ -510,6 +586,165 @@ bool apply_host_item_intent(
         host_item_parents.erase(intent.item_id);
         out_replies.emplace_back(ItemRemove{intent.item_id, ItemRemoveCause::denied});
     }
+    return true;
+}
+
+bool apply_host_trade_intent(
+    const ItemIntent& intent, HostIdLeaseBook& leases, std::uint64_t peer_id,
+    std::uint32_t peer_money, TradeOutcome& out_outcome,
+    std::vector<HostItemEvent>& out_replies)
+{
+    out_outcome = TradeOutcome{false, 0, ItemRemoveCause::denied};
+    auto* alife = const_cast<CALifeSimulator*>(ai().get_alife());
+    if (!alife || !g_pGameLevel || !Level().Server)
+        return true;
+
+    auto* npc_obj = Level().Objects.net_Find(intent.container_id);
+    auto* npc_owner = (npc_obj && !npc_obj->getDestroy() && !smart_cast<CActor*>(npc_obj))
+        ? smart_cast<CInventoryOwner*>(npc_obj) : nullptr;
+    if (!npc_owner || !npc_owner->is_alive())
+    {
+        out_replies.emplace_back(ItemRemove{intent.item_id, ItemRemoveCause::denied});
+        return true;
+    }
+
+    const bool npc_inf = npc_owner->InfinitiveMoney();
+    const std::uint32_t npc_money = npc_owner->get_money();
+
+    if (intent.op == ItemIntentOp::buy)
+    {
+        auto* se = std::as_const(*alife).objects().object(intent.item_id, true);
+        if (!se || !smart_cast<CSE_ALifeInventoryItem*>(se) || se->ID_Parent != intent.container_id)
+        {
+            out_replies.emplace_back(ItemRemove{intent.item_id, ItemRemoveCause::denied});
+            return true;
+        }
+        const ItemState item_state = capture_item_state(*alife, *se);
+        std::uint32_t base_cost = 0;
+        if (auto* cli = smart_cast<CInventoryItem*>(Level().Objects.net_Find(intent.item_id)))
+            base_cost = cli->Cost();
+        if (!validate_trade_price(true, base_cost, item_state.condition, intent.price) ||
+            !check_trade_balance(true, peer_money, npc_money, npc_inf, intent.price))
+        {
+            out_replies.emplace_back(ItemRemove{intent.item_id, ItemRemoveCause::denied});
+            return true;
+        }
+
+        if (!npc_inf && intent.price > 0)
+            npc_owner->set_money(clamp_money_add(npc_money, intent.price), false);
+
+        out_replies.emplace_back(item_state);
+        out_replies.emplace_back(ItemMove{intent.item_id, ItemMoveTarget::to_peer_actor, no_entity_id});
+        host_shared_items.reset(intent.item_id);
+        host_item_parents.erase(intent.item_id);
+        host_pending_conditions.erase(intent.item_id);
+        host_pending_peer_holds[intent.item_id] = peer_id;
+        remove_alife_item(*alife, *se);
+        out_outcome = TradeOutcome{true, intent.price, ItemRemoveCause::taken};
+        return true;
+    }
+
+    // ItemIntentOp::sell or ItemIntentOp::gift
+    const std::uint32_t price = intent.op == ItemIntentOp::gift ? 0u : intent.price;
+    if (std::as_const(*alife).objects().object(intent.item_id, true) ||
+        Level().Server->ID_to_entity(intent.item_id))
+        return false;
+
+    if (!check_trade_balance(false, peer_money, npc_money, npc_inf, price))
+    {
+        out_replies.emplace_back(ItemRemove{intent.item_id, ItemRemoveCause::denied});
+        return true;
+    }
+
+    host_pending_peer_holds.erase(intent.item_id);
+    consume_host_lease_id(leases, peer_id, intent.item_id);
+    if (Level().Server->xrr_id_is_free(intent.item_id))
+        Level().Server->PerformIDgen(intent.item_id);
+
+    if (!spawn_item_from_row(*alife, intent.item_id, intent.container_id, intent.row, true))
+    {
+        out_replies.emplace_back(ItemRemove{intent.item_id, ItemRemoveCause::denied});
+        return true;
+    }
+
+    if (intent.op == ItemIntentOp::sell && price > 0)
+    {
+        std::uint32_t base_cost = 0;
+        float cond = 1.f;
+        if (auto* cli = smart_cast<CInventoryItem*>(Level().Objects.net_Find(intent.item_id)))
+        {
+            base_cost = cli->Cost();
+            cond = cli->GetCondition();
+        }
+        if (!validate_trade_price(false, base_cost, cond, price))
+        {
+            if (auto* spawned = std::as_const(*alife).objects().object(intent.item_id, true))
+                remove_alife_item(*alife, *spawned);
+            out_replies.emplace_back(ItemRemove{intent.item_id, ItemRemoveCause::denied});
+            return true;
+        }
+    }
+
+    if (!npc_inf && price > 0)
+        npc_owner->set_money(clamp_money_sub(npc_money, price), false);
+    out_replies.emplace_back(ItemSpawn{intent.item_id, intent.container_id, intent.row});
+    out_outcome = TradeOutcome{true, price, ItemRemoveCause::taken};
+    return true;
+}
+
+bool inspect_host_container(
+    ContainerKind kind, std::uint16_t id,
+    std::uint32_t& out_money, std::uint8_t& out_flags)
+{
+    out_money = 0;
+    out_flags = 0;
+    const auto* alife = ai().get_alife();
+    if (!alife || !g_pGameLevel)
+        return false;
+    const auto* se = alife->objects().object(id, true);
+    if (!se)
+    {
+        out_flags = container_ready_denied;
+        return false;
+    }
+    if (kind == ContainerKind::box)
+    {
+        if (!smart_cast<const CSE_ALifeInventoryBox*>(se))
+        {
+            out_flags = container_ready_denied;
+            return false;
+        }
+    }
+    else if (kind == ContainerKind::corpse)
+    {
+        const auto* creature = smart_cast<const CSE_ALifeCreatureAbstract*>(se);
+        if (!creature || creature->get_health() > 0.f)
+        {
+            out_flags = container_ready_denied;
+            return false;
+        }
+        if (const auto* owner = smart_cast<const CInventoryOwner*>(Level().Objects.net_Find(id)))
+            out_money = owner->get_money();
+    }
+    else if (kind == ContainerKind::npc)
+    {
+        auto* obj = Level().Objects.net_Find(id);
+        auto* owner = (obj && !obj->getDestroy() && !smart_cast<CActor*>(obj))
+            ? smart_cast<CInventoryOwner*>(obj) : nullptr;
+        if (!owner || !owner->is_alive())
+        {
+            out_flags = container_ready_denied;
+            return false;
+        }
+        out_money = owner->InfinitiveMoney() ? 0u : owner->get_money();
+    }
+    else
+    {
+        out_flags = container_ready_denied;
+        return false;
+    }
+    if (!se->children.empty())
+        out_flags |= container_ready_nonempty;
     return true;
 }
 
@@ -588,6 +823,41 @@ std::vector<ItemIntent> take_guest_item_intents()
         out.push_back({ItemIntentOp::drop, id, se->ID_Parent, std::move(row)});
     }
     return out;
+}
+
+bool capture_guest_item_row_for_parent(
+    std::uint16_t item_id, std::uint16_t target_parent_id, WireBytes& out)
+{
+    auto* alife = const_cast<CALifeSimulator*>(ai().get_alife());
+    if (!alife || !is_leasable_id(item_id) || !is_leasable_id(target_parent_id))
+        return false;
+    auto* se = std::as_const(*alife).objects().object(item_id, true);
+    if (!se || !smart_cast<CSE_ALifeInventoryItem*>(se) || se->ID_Parent != 0)
+        return false;
+    sync_client_item_to_server(*alife, *se);
+    const u16 saved_parent = se->ID_Parent;
+    se->ID_Parent = target_parent_id;
+    WireWriter writer(max_fixture_row_size);
+    write_world_save_row(writer, *se);
+    se->ID_Parent = saved_parent;
+    if (!writer.good())
+        return false;
+    out = std::move(writer).take();
+    return true;
+}
+
+void move_guest_sold_item_to_npc(std::uint16_t item_id, std::uint16_t npc_id)
+{
+    auto* alife = ai().get_alife();
+    if (!alife || !g_pGameLevel)
+        return;
+    auto* se = alife->objects().object(item_id, true);
+    if (!se || se->ID_Parent != 0)
+        return;
+    guest_shared_items.set(item_id);
+    authorized_item_rejects.set(item_id);
+    send_ownership_reject(0, item_id, true);
+    send_ownership_take(npc_id, item_id, true);
 }
 
 bool apply_peer_item_event(const HostItemEvent& event, PeerIdLeasePool& leases)
@@ -675,10 +945,58 @@ bool apply_peer_item_event(const HostItemEvent& event, PeerIdLeasePool& leases)
         if (auto* se = std::as_const(*alife).objects().object(state->item_id, true))
         {
             if (auto* se_item = smart_cast<CSE_ALifeInventoryItem*>(se))
+            {
                 se_item->m_fCondition = state->condition;
+                if (state->field_mask & item_state_upgrades)
+                {
+                    se_item->m_upgrades.clear();
+                    for (const auto& upg : state->upgrades)
+                        se_item->m_upgrades.emplace_back(upg.c_str());
+                }
+            }
+            if (auto* se_wpn = smart_cast<CSE_ALifeItemWeapon*>(se))
+            {
+                if (state->field_mask & item_state_ammo)
+                {
+                    se_wpn->a_elapsed = state->ammo_elapsed;
+                    se_wpn->ammo_type = state->ammo_type;
+                }
+                if (state->field_mask & item_state_addons)
+                    se_wpn->m_addon_flags.assign(state->addons_state);
+            }
         }
         if (auto* cli = smart_cast<CInventoryItem*>(Level().Objects.net_Find(state->item_id)))
+        {
             cli->ChangeCondition(state->condition - cli->GetCondition());
+            if (auto* wpn = smart_cast<CWeapon*>(cli))
+            {
+                if (state->field_mask & item_state_ammo)
+                {
+                    wpn->SetAmmoType(state->ammo_type);
+                    wpn->SetAmmoElapsed(state->ammo_elapsed);
+                }
+                if (state->field_mask & item_state_addons)
+                {
+                    wpn->SetAddonsState(state->addons_state);
+                    wpn->InitAddons();
+                    wpn->UpdateAddonsVisibility();
+                }
+            }
+            if ((state->field_mask & item_state_uses) != 0)
+            {
+                if (auto* eatable = cli->cast_eatable_item(); eatable && eatable->GetMaxUses() > 0)
+                    eatable->SetRemainingUses(std::min(state->remaining_uses, eatable->GetMaxUses()));
+            }
+            if (state->field_mask & item_state_upgrades)
+            {
+                for (const auto& upg : state->upgrades)
+                {
+                    shared_str upg_id(upg.c_str());
+                    if (!cli->has_upgrade(upg_id))
+                        cli->add_upgrade(upg_id, true);
+                }
+            }
+        }
         return true;
     }
 

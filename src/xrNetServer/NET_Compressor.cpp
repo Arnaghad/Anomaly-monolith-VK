@@ -294,8 +294,8 @@ void NET_Compressor::Initialize	()
 #if 1//def DEBUG
 	if( strstr(Core.Params,"-dump_traffic") ) 
 	{
-		OriginalTrafficDump     = fopen( "x:/network_out_original.dat", "wb" );
-		CompressedTrafficDump   = fopen( "x:/network_out_compressed.dat", "wb" );
+		OriginalTrafficDump     = fopen( "network_out_original.dat", "wb" );
+		CompressedTrafficDump   = fopen( "network_out_compressed.dat", "wb" );
 	}
 #endif // DEBUG
 

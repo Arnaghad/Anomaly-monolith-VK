@@ -1,4 +1,9 @@
+#include "mirror/xrr_npc_behavior.h"
+#include "player/xrr_player_combat.h"
 #include "player/xrr_player_wire.h"
+#include "sync/xrr_stage6_wire.h"
+#include "sync/xrr_stage7_wire.h"
+#include "sync/xrr_stage8_wire.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -345,6 +350,691 @@ void test_player_roster()
         too_many.entries.push_back({i, "P", "stalker", i == 1});
     check(!xrr::encode_player_roster(too_many), "PLAYER_ROSTER rejects >max_roster_entries");
 }
+
+void test_combat_and_revive()
+{
+    const xrr::ActorShots shots{2u, 7u, 3u, {1.f, 2.f, 3.f}, {0.f, 0.f, 1.f}, "wpn_ak74"};
+    auto sw = xrr::encode_actor_shots(shots);
+    check(sw && xrr::decode_actor_shots(*sw) == shots, "ACTOR_SHOTS roundtrip");
+    check(!xrr::encode_actor_shots({0u, 1u, 1u, {}, {}, "wpn_ak74"}), "ACTOR_SHOTS rejects 0 player");
+    check(!xrr::encode_actor_shots({2u, 1u, 0u, {}, {}, "wpn_ak74"}), "ACTOR_SHOTS rejects 0 shells");
+
+    const xrr::PlayerGrenadeThrow gren{2u, 15u, "grenade_f1", {1.f, 2.f, 3.f}, {0.f, 0.5f, 0.8f}, 18.f};
+    auto gw = xrr::encode_player_grenade_throw(gren);
+    check(gw && xrr::decode_player_grenade_throw(*gw) == gren, "PLAYER_GRENADE_THROW roundtrip");
+    check(!xrr::encode_player_grenade_throw({2u, 0u, "grenade_f1", {}, {}, 10.f}), "GRENADE rejects 0 event_id");
+    check(!xrr::encode_player_grenade_throw({2u, 1u, "", {}, {}, 10.f}), "GRENADE rejects empty section");
+
+    const xrr::PeerActorHit hit{2u, 3u, 9u, 0.35f, 6u, 12.f, {0.f, 0.f, 1.f}, 15u};
+    auto hw = xrr::encode_peer_actor_hit(hit);
+    check(hw && xrr::decode_peer_actor_hit(*hw) == hit, "PEER_ACTOR_HIT roundtrip");
+    check(!xrr::encode_peer_actor_hit({2u, 2u, 9u, 0.35f, 6u, 12.f, {}, 15u}), "HIT rejects self-hit");
+    check(!xrr::encode_peer_actor_hit({2u, 3u, 9u, -0.1f, 6u, 12.f, {}, 15u}), "HIT rejects negative dmg");
+
+    const xrr::PeerAnim anim{2u, "wave", "medkit"};
+    auto aw = xrr::encode_peer_anim(anim);
+    check(aw && xrr::decode_peer_anim(*aw) == anim, "PEER_ANIM roundtrip");
+    check(!xrr::encode_peer_anim({2u, "", "medkit"}), "PEER_ANIM rejects empty gesture");
+
+    const xrr::PeerPush push{2u, 3u, {1.f, 0.f, 0.f}, 8.f};
+    auto pw = xrr::encode_peer_push(push);
+    check(pw && xrr::decode_peer_push(*pw) == push, "PEER_PUSH roundtrip");
+    check(!xrr::encode_peer_push({2u, 2u, {1.f, 0.f, 0.f}, 8.f}), "PEER_PUSH rejects self-push");
+
+    xrr::WoundedStateEvent req;
+    req.sub = xrr::WoundedSub::rescue_request;
+    req.target_id = 2u;
+    req.actor_id = 3u;
+    req.medkit_section = "medkit";
+    auto ww = xrr::encode_wounded_state(req);
+    check(ww && xrr::decode_wounded_state(*ww) == req, "WOUNDED_STATE rescue_request roundtrip");
+    for (std::size_t n = 0; n < ww->size(); ++n)
+        check(!xrr::decode_wounded_state(std::span(*ww).first(n)), "WOUNDED_STATE rejects truncation");
+
+    // Dedupe window
+    xrr::EventDedupeWindow<2> dedupe;
+    check(dedupe.claim(2u, 1u) && !dedupe.claim(2u, 1u), "dedupe rejects replay");
+    check(dedupe.claim(3u, 1u), "dedupe scopes by sender");
+    check(dedupe.claim(2u, 2u), "dedupe evicts oldest");
+    check(dedupe.claim(2u, 1u), "dedupe accepts evicted key");
+
+    // RescueArbiter: simultaneous rescuers -> exactly 1 granted; bleedout -> exactly 1 death.
+    xrr::RescueArbiter arbiter;
+    check(arbiter.enter_downed(10u, 1000u), "enter downed");
+    check(!arbiter.enter_downed(10u, 1000u), "double enter ignored");
+    check(arbiter.request_rescue(10u, 20u, "medkit"), "first rescuer granted");
+    check(!arbiter.request_rescue(10u, 30u, "medkit"), "second rescuer denied");
+    check(arbiter.tick(5000u).empty(), "no bleedout while rescue granted");
+    check(arbiter.exit_downed(10u), "exit downed");
+
+    check(arbiter.enter_downed(11u, 1000u), "enter downed for bleedout");
+    check(arbiter.tick(600u).empty(), "no early bleedout");
+    auto died = arbiter.tick(500u);
+    check(died.size() == 1 && died[0] == 11u, "exact one bleedout death");
+    check(arbiter.tick(500u).empty(), "no duplicate bleedout death");
+    check(!arbiter.request_rescue(11u, 20u, "medkit"), "no rescue after bleedout death");
+}
+
+void test_npc_behavior_and_factions()
+{
+    const xrr::NpcScriptAnim sa{1200u, 1u, "sit_ass"};
+    auto saw = xrr::encode_npc_script_anim(sa);
+    check(saw && xrr::decode_npc_script_anim(*saw) == sa, "ALIFE_NPC_SCRIPT_ANIM roundtrip");
+    check(!xrr::encode_npc_script_anim({1200u, 0u, ""}), "ALIFE_NPC_SCRIPT_ANIM rejects empty non-clear");
+    check(xrr::encode_npc_script_anim({1200u, xrr::npc_script_anim_clear_all, ""}).has_value(),
+          "ALIFE_NPC_SCRIPT_ANIM allows empty on clear-all");
+    for (std::size_t n = 0; n < saw->size(); ++n)
+        check(!xrr::decode_npc_script_anim(std::span(*saw).first(n)), "ALIFE_NPC_SCRIPT_ANIM rejects truncation");
+    auto saw_extra = *saw;
+    saw_extra.push_back(0);
+    check(!xrr::decode_npc_script_anim(saw_extra), "ALIFE_NPC_SCRIPT_ANIM rejects trailing byte");
+
+    const xrr::NpcShots ns{1200u, 4u, {1.f, 2.f, 3.f}, {0.f, 0.f, 1.f}};
+    auto nsw = xrr::encode_npc_shots(ns);
+    check(nsw && xrr::decode_npc_shots(*nsw) == ns, "NPC_SHOTS roundtrip");
+    check(!xrr::encode_npc_shots({1200u, 0u, {}, {0.f, 0.f, 1.f}}), "NPC_SHOTS rejects 0 shells");
+    check(!xrr::encode_npc_shots({1200u, 65u, {}, {0.f, 0.f, 1.f}}), "NPC_SHOTS rejects >64 shells");
+    check(!xrr::encode_npc_shots({1200u, 1u, {std::numeric_limits<float>::quiet_NaN(), 0.f, 0.f}, {0.f, 0.f, 1.f}}),
+          "NPC_SHOTS rejects NaN");
+
+    const xrr::NpcGrenadeThrow ng{1200u, 99u, "grenade_rgd5", {1.f, 2.f, 3.f}, {2.f, 4.f, 6.f}};
+    auto ngw = xrr::encode_npc_grenade_throw(ng);
+    check(ngw && xrr::decode_npc_grenade_throw(*ngw) == ng, "GRENADE_THROW roundtrip");
+    check(!xrr::encode_npc_grenade_throw({1200u, 99u, "", {}, {}}), "GRENADE_THROW rejects empty section");
+
+    const xrr::NpcStateEdge ne{1200u, xrr::NpcEdgeAction::reload, 2u};
+    auto new_w = xrr::encode_npc_state_edge(ne);
+    check(new_w && xrr::decode_npc_state_edge(*new_w) == ne, "NPC_STATE_EDGE roundtrip");
+    auto bad_ne = *new_w;
+    bad_ne[3] = 99u;
+    check(!xrr::decode_npc_state_edge(bad_ne), "NPC_STATE_EDGE rejects invalid action");
+
+    const xrr::MonsterAbilityEffect ma{1300u, 3u, xrr::MonsterAbilityKind::controller_psy, 1.5f, 2500u};
+    auto maw = xrr::encode_monster_ability(ma);
+    check(maw && xrr::decode_monster_ability(*maw) == ma, "MONSTER_ABILITY_EFFECT roundtrip");
+    check(!xrr::encode_monster_ability({1300u, 0u, xrr::MonsterAbilityKind::controller_psy, 1.f, 100u}),
+          "MONSTER_ABILITY_EFFECT rejects 0 target");
+    check(!xrr::encode_monster_ability({1300u, 3u, xrr::MonsterAbilityKind::controller_psy, 11.f, 100u}),
+          "MONSTER_ABILITY_EFFECT rejects intensity > 10");
+
+    const xrr::NpcSound snd{1200u, "characters_voice\\human\\stalker_1\\fight\\attack\\attack_1", {1.f, 2.f, 3.f}, 1.2f};
+    auto sndw = xrr::encode_npc_sound(snd);
+    check(sndw && xrr::decode_npc_sound(*sndw) == snd, "SOUND roundtrip");
+    check(!xrr::encode_npc_sound({1200u, "a", {}, 5.f}), "SOUND rejects volume > 4");
+
+    const xrr::NpcFlags nf{1200u, true, false};
+    auto nfw = xrr::encode_npc_flags(nf);
+    check(nfw && xrr::decode_npc_flags(*nfw) == nf, "NPC_FLAGS roundtrip");
+    auto bad_nf = *nfw;
+    bad_nf[3] = 0x04;
+    check(!xrr::decode_npc_flags(bad_nf), "NPC_FLAGS rejects unknown bits");
+
+    const xrr::NpcInfoPortion nip{1200u, "esc_trader_talked", true};
+    auto nipw = xrr::encode_npc_info_portion(nip);
+    check(nipw && xrr::decode_npc_info_portion(*nipw) == nip, "NPC_INFO_PORTION roundtrip");
+
+    const xrr::CommunityRelations cr{true, {{"stalker", "bandit", -1000}, {"dolg", "freedom", -5000}}};
+    auto crw = xrr::encode_community_relations(cr);
+    check(crw && xrr::decode_community_relations(*crw) == cr, "COMMUNITY_RELATIONS roundtrip");
+
+    const xrr::NpcCommunityChange ncc{1200u, "dolg"};
+    auto nccw = xrr::encode_npc_community_change(ncc);
+    check(nccw && xrr::decode_npc_community_change(*nccw) == ncc, "NPC_COMMUNITY_CHANGE roundtrip");
+
+    const xrr::PeerDisguise pd{2u, "bandit", true};
+    auto pdw = xrr::encode_peer_disguise(xrr::MessageType::PEER_DISGUISE, pd);
+    check(pdw && xrr::decode_peer_disguise(xrr::MessageType::PEER_DISGUISE, *pdw) == pd, "PEER_DISGUISE roundtrip");
+    auto dmw = xrr::encode_peer_disguise(xrr::MessageType::DISGUISE_MIRROR, {2u, "", false});
+    check(dmw && xrr::decode_peer_disguise(xrr::MessageType::DISGUISE_MIRROR, *dmw) == xrr::PeerDisguise{2u, "", false},
+          "DISGUISE_MIRROR clear roundtrip");
+    check(!xrr::encode_peer_disguise(xrr::MessageType::PEER_DISGUISE, {2u, "", true}),
+          "PEER_DISGUISE rejects empty active community");
+
+    const xrr::DisguiseExpose de{2u, 1200u};
+    auto dew = xrr::encode_disguise_expose(de);
+    check(dew && xrr::decode_disguise_expose(*dew) == de, "DISGUISE_EXPOSE roundtrip");
+
+    const xrr::PeerFactionChange pfc{2u, "freedom"};
+    auto pfcw = xrr::encode_peer_faction_change(pfc);
+    check(pfcw && xrr::decode_peer_faction_change(*pfcw) == pfc, "PEER_FACTION_CHANGE roundtrip");
+
+    const xrr::TeleEvent tg{false, 1301u, 2005u, {1.f, 2.f, 3.f}, {0.f, 1.f, 0.f}};
+    auto tgw = xrr::encode_tele_event(tg);
+    check(tgw && xrr::decode_tele_event(*tgw) == tg, "TELE_GRAB roundtrip");
+    const xrr::TeleEvent tr{true, 1301u, 2005u, {1.f, 3.f, 3.f}, {5.f, 0.f, 2.f}};
+    auto trw = xrr::encode_tele_event(tr);
+    check(trw && xrr::decode_tele_event(*trw) == tr, "TELE_RELEASE roundtrip");
+
+    // TelekinesisBook: one caster owns one object until released or caster cleaned up.
+    xrr::TelekinesisBook tele;
+    check(tele.try_grab(1301u, 2005u), "burer grabs object");
+    check(!tele.try_grab(1302u, 2005u), "second burer denied same object");
+    check(tele.owner(2005u) == 1301u, "object owner is first burer");
+    check(!tele.release(1302u, 2005u), "wrong caster cannot release");
+    check(tele.release(1301u, 2005u), "owning caster releases");
+    check(!tele.owner(2005u).has_value(), "released object has no owner");
+    check(tele.try_grab(1302u, 2005u) && tele.try_grab(1302u, 2006u), "second caster grabs two objects");
+    auto rel = tele.release_for_caster(1302u);
+    check(rel.size() == 2 && rel[0] == 2005u && rel[1] == 2006u, "caster cleanup releases both");
+    check(tele.empty(), "tele book empty after caster cleanup");
+
+    // DisguiseBook: disguise overrides faction until exposed, expose drops disguise once.
+    xrr::DisguiseBook disb;
+    disb.set_faction(2u, "stalker");
+    check(disb.effective_community(2u) == "stalker", "base faction active");
+    check(disb.set_disguise(2u, true, "bandit"), "set disguise");
+    check(disb.effective_community(2u) == "bandit", "disguise overrides community");
+    check(disb.expose(2u), "first expose reports change");
+    check(disb.effective_community(2u) == "stalker", "exposed falls back to base faction");
+    check(!disb.expose(2u), "second expose is idempotent");
+    disb.set_faction(2u, "dolg");
+    check(disb.effective_community(2u) == "dolg" && !disb.get(2u)->exposed, "faction change clears exposed");
+
+    // seed_base_faction preserves active disguise, then expose reverts to the seeded base.
+    disb.set_disguise(3u, true, "bandit");
+    disb.seed_base_faction(3u, "freedom");
+    check(disb.effective_community(3u) == "bandit", "seed_base_faction keeps active disguise");
+    check(disb.expose(3u) && disb.effective_community(3u) == "freedom",
+          "expose reverts to seeded base faction");
+
+    // CommunityRelationBook: snapshot resets, delta updates.
+    xrr::CommunityRelationBook rels;
+    rels.set("old", "pair", 500);
+    rels.apply(cr);
+    check(!rels.get("old", "pair").has_value(), "snapshot clears prior pairs");
+    check(rels.get("stalker", "bandit") == -1000, "snapshot applied pair");
+    rels.apply({false, {{"stalker", "bandit", 250}}});
+    check(rels.get("stalker", "bandit") == 250, "delta updates pair");
+    auto batches = rels.snapshot_batches();
+    check(batches.size() == 1 && batches[0].is_snapshot && batches[0].entries.size() == 2,
+          "snapshot_batches produces single snapshot batch");
+}
+
+void test_stage6_wire_and_books()
+{
+    const xrr::TimeAdvanceRequest tar{11u, 3600u};
+    auto tarw = xrr::encode_time_advance_request(tar);
+    check(tarw && xrr::decode_time_advance_request(*tarw) == tar, "TIME_ADVANCE_REQUEST roundtrip");
+    check(!xrr::encode_time_advance_request({0u, 100u}), "TIME_ADVANCE_REQUEST rejects 0 id");
+    check(!xrr::encode_time_advance_request({1u, xrr::max_time_advance_seconds + 1u}),
+          "TIME_ADVANCE_REQUEST rejects > 7d");
+    for (std::size_t n = 0; n < tarw->size(); ++n)
+        check(!xrr::decode_time_advance_request(std::span(*tarw).first(n)), "TIME_ADVANCE_REQUEST rejects truncation");
+
+    const xrr::SleepRequest sr{5u, 8u, true};
+    auto srw = xrr::encode_sleep_request(sr);
+    check(srw && xrr::decode_sleep_request(*srw) == sr, "SLEEP_REQUEST roundtrip");
+    check(!xrr::encode_sleep_request({5u, 25u, true}), "SLEEP_REQUEST rejects > 24h");
+
+    const xrr::SleepBegin sb{8u, 987654321ULL};
+    auto sbw = xrr::encode_sleep_begin(sb);
+    check(sbw && xrr::decode_sleep_begin(*sbw) == sb, "SLEEP_BEGIN roundtrip");
+    check(!xrr::encode_sleep_begin({8u, 0ULL}), "SLEEP_BEGIN rejects 0 target");
+
+    const xrr::EmissionState em{xrr::EmissionKind::psi_storm, xrr::EmissionPhase::active, 12000u, 90000u, 777u};
+    auto emw = xrr::encode_emission(xrr::MessageType::EMISSION, em);
+    auto emsw = xrr::encode_emission(xrr::MessageType::EMISSION_SYNC_WITH, em);
+    check(emw && xrr::decode_emission(xrr::MessageType::EMISSION, *emw) == em, "EMISSION roundtrip");
+    check(emsw && xrr::decode_emission(xrr::MessageType::EMISSION_SYNC_WITH, *emsw) == em,
+          "EMISSION_SYNC_WITH roundtrip");
+    check(!xrr::decode_emission(xrr::MessageType::EMISSION_SYNC_WITH, *emw), "EMISSION type mismatch rejected");
+
+    const xrr::AnomalyZonesSync az{3u, true, {{1200u, "zone_mine_acidic", 2u, true}, {1201u, "zone_gravi", 4u, false}}};
+    auto azw = xrr::encode_anomaly_zones_sync(az);
+    check(azw && xrr::decode_anomaly_zones_sync(*azw) == az, "ANOMALY_ZONES_SYNC roundtrip");
+    check(!xrr::encode_anomaly_zones_sync({1u, false, {{1200u, "z", 5u, true}}}),
+          "ANOMALY_ZONES_SYNC rejects invalid state");
+
+    const xrr::ZoneStateEvent zs{1200u, 3u};
+    auto zsw = xrr::encode_zone_state(zs);
+    check(zsw && xrr::decode_zone_state(*zsw) == zs, "ZONE_STATE roundtrip");
+
+    const xrr::PulseAnomalyEvent pa{1200u, {10.f, 2.f, -5.f}, 1.5f};
+    auto paw = xrr::encode_pulse_anomaly(pa);
+    check(paw && xrr::decode_pulse_anomaly(*paw) == pa, "PULSE_ANOMALY roundtrip");
+    check(!xrr::encode_pulse_anomaly({1200u, {std::numeric_limits<float>::infinity(), 0.f, 0.f}, 1.f}),
+          "PULSE_ANOMALY rejects Inf");
+
+    const xrr::WorldEffectorEvent we{xrr::WorldEffectorKind::pp, "surge_fade.ppe", 0.8f, 3000u, true, false};
+    auto wew = xrr::encode_world_effector(we);
+    check(wew && xrr::decode_world_effector(*wew) == we, "WORLD_EFFECTOR roundtrip");
+    auto wew_extra = *wew;
+    wew_extra.push_back(1);
+    check(!xrr::decode_world_effector(wew_extra), "WORLD_EFFECTOR rejects trailing byte");
+
+    const xrr::LevelMusicEvent lm{"music\\wasteland2", 14500u, false};
+    auto lmw = xrr::encode_level_music(lm);
+    check(lmw && xrr::decode_level_music(*lmw) == lm, "LEVEL_MUSIC roundtrip");
+    check(xrr::encode_level_music({"", 0u, true}).has_value(), "LEVEL_MUSIC allows empty track on stop");
+    check(!xrr::encode_level_music({"", 0u, false}), "LEVEL_MUSIC rejects empty track when playing");
+
+    const xrr::JoinTorridZones tz{{{1210u, 4.25f}, {1211u, 0.5f}}};
+    auto tzw = xrr::encode_join_torrid_zones(tz);
+    check(tzw && xrr::decode_join_torrid_zones(*tzw) == tz, "JOIN_TORRID_ZONES roundtrip");
+
+    const xrr::JoinArtifactPaths jap{{{1300u, "esc_af_path_1", 2u, {0.f, 1.5f, 0.f}}}};
+    auto japw = xrr::encode_join_artifact_paths(jap);
+    check(japw && xrr::decode_join_artifact_paths(*japw) == jap, "JOIN_ARTIFACT_PATHS roundtrip");
+
+    const xrr::ArtifactPosEvent ap{1300u, 42u, {1.f, 2.f, 3.f}};
+    auto apw = xrr::encode_artifact_pos(ap);
+    check(apw && xrr::decode_artifact_pos(*apw) == ap, "ARTIFACT_POS roundtrip");
+
+    const xrr::ArtifactRevealEvent ar{1300u, true};
+    auto arw = xrr::encode_artifact_reveal(ar);
+    check(arw && xrr::decode_artifact_reveal(*arw) == ar, "ARTIFACT_REVEAL roundtrip");
+
+    const xrr::DetectorBeepEvent db{2u, 1300u, 4.5f};
+    auto dbw = xrr::encode_detector_beep(db);
+    check(dbw && xrr::decode_detector_beep(*dbw) == db, "DETECTOR_BEEP roundtrip");
+    check(!xrr::encode_detector_beep({2u, 1300u, 0.f}), "DETECTOR_BEEP rejects <=0 frequency");
+
+    const xrr::PeerTeleportRequest ptr{3u, "l02_garbage", 300u, 12345u, {5.f, 1.f, -2.f}, 1.25f};
+    auto ptrw = xrr::encode_peer_teleport_request(ptr);
+    check(ptrw && xrr::decode_peer_teleport_request(*ptrw) == ptr, "PEER_TELEPORT_REQUEST roundtrip");
+
+    const xrr::TeleportAllEvent tpa{3u, 77u, 555u, {-10.f, 2.f, 30.f}, 0.5f, 45.f};
+    auto tpaw = xrr::encode_teleport_all(tpa);
+    check(tpaw && xrr::decode_teleport_all(*tpaw) == tpa, "TELEPORT_ALL roundtrip");
+
+    const xrr::AlifeTeleportEvent alt{1400u, "stalker_outfit", 120u, 9876u, {2.f, 0.f, 4.f}};
+    auto altw = xrr::encode_alife_teleport(alt);
+    check(altw && xrr::decode_alife_teleport(*altw) == alt, "ALIFE_TELEPORT roundtrip");
+
+    const xrr::RestrictorEffectEvent re{1450u, 1u, "%+esc_quest_done%"};
+    auto rew = xrr::encode_restrictor_effect(re);
+    check(rew && xrr::decode_restrictor_effect(*rew) == re, "RESTRICTOR_EFFECT roundtrip");
+
+    const xrr::JoinRoutes jr{true, {{"l01_escape", "l02_garbage"}, {"l02_garbage", "l03_agroprom"}}};
+    auto jrw = xrr::encode_join_routes(jr);
+    check(jrw && xrr::decode_join_routes(*jrw) == jr, "JOIN_ROUTES roundtrip");
+
+    const xrr::RoutePair rp{"l01_escape", "l04_darkvalley"};
+    auto rpw = xrr::encode_route_opened(rp);
+    check(rpw && xrr::decode_route_opened(*rpw) == rp, "ROUTE_OPENED roundtrip");
+
+    // Stage 6 arbiters / books.
+    xrr::EmissionSyncBook em_book;
+    em_book.set(em);
+    check(em_book.active_states().size() == 1, "EmissionSyncBook tracks active emission");
+    em_book.tick(80000u);
+    check(em_book.active_states().empty(), "EmissionSyncBook expires finished emission");
+
+    xrr::SleepVoteBook sleep_book;
+    const std::array<std::uint64_t, 3> sleep_peers{1u, 2u, 3u};
+    check(!sleep_book.set_vote(1u, 8u, true, sleep_peers).has_value(), "sleep waits for all peers");
+    check(!sleep_book.set_vote(2u, 6u, true, sleep_peers).has_value(), "sleep still waits for peer 3");
+    check(sleep_book.set_vote(3u, 10u, true, sleep_peers) == 6u, "sleep consensus uses min hours");
+    check(sleep_book.ready_count() == 0, "sleep consensus resets votes");
+
+    xrr::AnomalyZoneBook az_book;
+    az_book.apply(az);
+    az_book.set_state(1200u, 4u);
+    check(az_book.get(1200u) && !az_book.get(1200u)->enabled, "AnomalyZoneBook state=4 disables zone");
+    auto az_batches = az_book.snapshot_batches();
+    check(az_batches.size() == 1 && az_batches[0].is_snapshot && az_batches[0].zones.size() == 2,
+          "AnomalyZoneBook snapshot");
+
+    xrr::ArtifactSyncBook af_book;
+    af_book.apply_paths(jap);
+    check(af_book.apply_pos({1300u, 10u, {1.f, 0.f, 0.f}}), "ArtifactSyncBook accepts seq 10");
+    check(!af_book.apply_pos({1300u, 9u, {9.f, 0.f, 0.f}}), "ArtifactSyncBook drops older seq 9");
+    check(af_book.apply_pos({1300u, 11u, {2.f, 0.f, 0.f}}), "ArtifactSyncBook accepts seq 11");
+    af_book.set_visible(1300u, true);
+    check(af_book.revealed_events().size() == 1 && af_book.snapshot_paths().paths.size() == 1,
+          "ArtifactSyncBook tracks paths and reveals");
+
+    xrr::RouteBook route_book;
+    route_book.apply_snapshot(jr);
+    check(route_book.has("l01_escape", "l02_garbage"), "RouteBook has snapshot route");
+    check(!route_book.add({"l01_escape", "l02_garbage"}), "RouteBook deduplicates existing route");
+    check(route_book.add(rp) && route_book.has("l01_escape", "l04_darkvalley"), "RouteBook adds new route");
+}
+
+void test_stage7_wire_and_books()
+{
+    // Helper to verify truncation and trailing bytes for any codec.
+    auto check_bounds = [](const char* label, const xrr::WireBytes& bytes, auto&& decode_fn)
+    {
+        for (std::size_t n = 0; n < bytes.size(); ++n)
+            check(!decode_fn(std::span(bytes).first(n)), label);
+        auto extra = bytes;
+        extra.push_back(0x42);
+        check(!decode_fn(extra), label);
+    };
+
+    const xrr::JoinMapSpots jms{true, {{xrr::MapSpotFamily::sterrain, 100u, "circle_stalker", "hint_a", "esc_smart"}}};
+    auto jmsw = xrr::encode_join_map_spots(jms);
+    check(jmsw && xrr::decode_join_map_spots(*jmsw) == jms, "JOIN_MAP_SPOTS roundtrip");
+    check_bounds("JOIN_MAP_SPOTS bounds", *jmsw, xrr::decode_join_map_spots);
+
+    const xrr::MapSpotDelta msd{xrr::MapSpotDeltaOp::add, xrr::MapSpotFamily::stash, 101u, "treasure", "st_stash", "inv_box"};
+    auto msdw = xrr::encode_map_spot_delta(msd);
+    check(msdw && xrr::decode_map_spot_delta(*msdw) == msd, "MAP_SPOT_DELTA roundtrip");
+    check_bounds("MAP_SPOT_DELTA bounds", *msdw, xrr::decode_map_spot_delta);
+
+    const xrr::JoinStashSpots jss{true, {{101u, "treasure", "inv_box", "st_stash"}}};
+    auto jssw = xrr::encode_join_stash_spots(jss);
+    check(jssw && xrr::decode_join_stash_spots(*jssw) == jss, "JOIN_STASH_SPOTS roundtrip");
+    check_bounds("JOIN_STASH_SPOTS bounds", *jssw, xrr::decode_join_stash_spots);
+
+    const xrr::PdaStashReveal psr{101u, "st_secret"};
+    auto psrw = xrr::encode_pda_stash_reveal(psr);
+    check(psrw && xrr::decode_pda_stash_reveal(*psrw) == psr, "PDA_STASH_REVEAL roundtrip");
+    check_bounds("PDA_STASH_REVEAL bounds", *psrw, xrr::decode_pda_stash_reveal);
+
+    const xrr::SquadEntry sq{200u, 201u, "stalker", 77u, 555u, {1.f, 2.f, 3.f}, {201u, 202u}};
+    const xrr::JoinSquadRegistry jsr{4u, true, {sq}};
+    auto jsrw = xrr::encode_join_squad_registry(jsr);
+    check(jsrw && xrr::decode_join_squad_registry(*jsrw) == jsr, "JOIN_SQUAD_REGISTRY roundtrip");
+    check_bounds("JOIN_SQUAD_REGISTRY bounds", *jsrw, xrr::decode_join_squad_registry);
+
+    const xrr::SquadDelta sqd{5u, xrr::SquadDeltaOp::move, sq};
+    auto sqdw = xrr::encode_squad_registry(sqd);
+    check(sqdw && xrr::decode_squad_registry(*sqdw) == sqd, "SQUAD_REGISTRY roundtrip");
+    check_bounds("SQUAD_REGISTRY bounds", *sqdw, xrr::decode_squad_registry);
+
+    xrr::MapMarkEvent mm_up;
+    mm_up.op = xrr::MapMarkOp::upsert;
+    mm_up.mark = {7u, "l01_escape", {3.f, 4.f, 5.f}, 2u, "Camp", 2u, 0xFF55CCFFu};
+    auto mmw = xrr::encode_map_mark(mm_up);
+    check(mmw && xrr::decode_map_mark(*mmw) == mm_up, "MAP_MARK upsert roundtrip");
+    check_bounds("MAP_MARK upsert bounds", *mmw, xrr::decode_map_mark);
+
+    xrr::MapMarkEvent mm_rm;
+    mm_rm.op = xrr::MapMarkOp::remove;
+    mm_rm.mark.id = 7u;
+    auto mmrw = xrr::encode_map_mark(mm_rm);
+    check(mmrw && xrr::decode_map_mark(*mmrw) == mm_rm, "MAP_MARK remove roundtrip");
+
+    xrr::MapMarkEvent mm_snap;
+    mm_snap.op = xrr::MapMarkOp::snapshot;
+    mm_snap.next_id = 8u;
+    mm_snap.snapshot = {mm_up.mark};
+    auto mmsw = xrr::encode_map_mark(mm_snap);
+    check(mmsw && xrr::decode_map_mark(*mmsw) == mm_snap, "MAP_MARK snapshot roundtrip");
+
+    xrr::MapMarkEvent mm_foc;
+    mm_foc.op = xrr::MapMarkOp::focus;
+    mm_foc.focus = {2u, xrr::PartyFocusKind::task, "esc_task_1"};
+    auto mmfw = xrr::encode_map_mark(mm_foc);
+    check(mmfw && xrr::decode_map_mark(*mmfw) == mm_foc, "MAP_MARK focus roundtrip");
+
+    const xrr::PlayerTagEvent pte{xrr::PlayerTagOp::place, 2u, "Wolf", xrr::PlayerTagKind::spot,
+                                  true, 0xffffu, "l01_escape", {10.f, 1.f, -5.f}, 8000u, 0xFF55CCFFu};
+    auto ptew = xrr::encode_player_tag(pte);
+    check(ptew && xrr::decode_player_tag(*ptew) == pte, "PLAYER_TAG place roundtrip");
+    check_bounds("PLAYER_TAG place bounds", *ptew, xrr::decode_player_tag);
+    check(!xrr::encode_player_tag({xrr::PlayerTagOp::place, 0u, "X", xrr::PlayerTagKind::spot, false, 0xffffu, "l01_escape", {}, 0u, 0u}),
+          "PLAYER_TAG rejects owner=0");
+
+    const xrr::GameNewsEvent gn{"st_cap", "st_body", "ui_icon", 100u, 5000u, 1u, "snd_beep", true, true};
+    auto gnw = xrr::encode_game_news(gn);
+    check(gnw && xrr::decode_game_news(*gnw) == gn, "GAME_NEWS roundtrip");
+    check_bounds("GAME_NEWS bounds", *gnw, xrr::decode_game_news);
+
+    const xrr::PeerScreenMsgEvent psm{1u, "Stash"};
+    auto psmw = xrr::encode_peer_screen_msg(psm);
+    check(psmw && xrr::decode_peer_screen_msg(*psmw) == psm, "PEER_SCREEN_MSG roundtrip");
+    check_bounds("PEER_SCREEN_MSG bounds", *psmw, xrr::decode_peer_screen_msg);
+
+    const xrr::StatIncrementEvent sti{"killed_stalkers", 2u, 15, -5};
+    auto stiw = xrr::encode_stat_increment(sti);
+    check(stiw && xrr::decode_stat_increment(*stiw) == sti, "STAT_INCREMENT roundtrip");
+    check_bounds("STAT_INCREMENT bounds", *stiw, xrr::decode_stat_increment);
+
+    const xrr::RankingRequest rreq{1234u};
+    auto rreqw = xrr::encode_ranking_request(rreq);
+    check(rreqw && xrr::decode_ranking_request(*rreqw) == rreq, "RANKING_REQUEST roundtrip");
+    check_bounds("RANKING_REQUEST bounds", *rreqw, xrr::decode_ranking_request);
+
+    const xrr::RankingResponse rrsp{3u, {{"Host", 1500u, "stalker", 250, "ui_icon", "veteran", "good"}}};
+    auto rrspw = xrr::encode_ranking_response(rrsp);
+    check(rrspw && xrr::decode_ranking_response(*rrspw) == rrsp, "RANKING_RESPONSE roundtrip");
+    check_bounds("RANKING_RESPONSE bounds", *rrspw, xrr::decode_ranking_response);
+
+    const xrr::StringListBulk achv_bulk{true, {"tourist", "detective"}};
+    auto abw = xrr::encode_string_list_bulk(xrr::MessageType::JOIN_ACHIEVEMENTS, achv_bulk);
+    check(abw && xrr::decode_string_list_bulk(xrr::MessageType::JOIN_ACHIEVEMENTS, *abw) == achv_bulk,
+          "JOIN_ACHIEVEMENTS roundtrip");
+    check_bounds("JOIN_ACHIEVEMENTS bounds", *abw,
+        [](auto sp) { return xrr::decode_string_list_bulk(xrr::MessageType::JOIN_ACHIEVEMENTS, sp); });
+
+    auto aew = xrr::encode_named_unlock(xrr::MessageType::ACHIEVEMENT_EARNED, "tourist");
+    check(aew && xrr::decode_named_unlock(xrr::MessageType::ACHIEVEMENT_EARNED, *aew) == "tourist",
+          "ACHIEVEMENT_EARNED roundtrip");
+
+    const xrr::StringListBulk enc_bulk{true, {"encyclopedia__notes_1"}};
+    auto ebw = xrr::encode_string_list_bulk(xrr::MessageType::JOIN_ENCYCLOPEDIA, enc_bulk);
+    check(ebw && xrr::decode_string_list_bulk(xrr::MessageType::JOIN_ENCYCLOPEDIA, *ebw) == enc_bulk,
+          "JOIN_ENCYCLOPEDIA roundtrip");
+
+    auto euw = xrr::encode_named_unlock(xrr::MessageType::ENCYCLOPEDIA_UNLOCKED, "encyclopedia__notes_1");
+    check(euw && xrr::decode_named_unlock(xrr::MessageType::ENCYCLOPEDIA_UNLOCKED, *euw) == "encyclopedia__notes_1",
+          "ENCYCLOPEDIA_UNLOCKED roundtrip");
+
+    const xrr::RfBindEvent rfb{true, {{"l01_escape", 150u, 240u}}, {{151u, 180u, 250u}}, {152u}};
+    auto rfbw = xrr::encode_rf_bind(rfb);
+    check(rfbw && xrr::decode_rf_bind(*rfbw) == rfb, "RF_BIND roundtrip");
+    check_bounds("RF_BIND bounds", *rfbw, xrr::decode_rf_bind);
+
+    const xrr::RadioChannelState rch{2u, 1u, "ident_01"};
+    auto rchw = xrr::encode_radio_channel_state(rch);
+    check(rchw && xrr::decode_radio_channel_state(*rchw) == rch, "RADIO_CHANNEL_STATE roundtrip");
+    check_bounds("RADIO_CHANNEL_STATE bounds", *rchw, xrr::decode_radio_channel_state);
+    check(!xrr::encode_radio_channel_state({0u, 0u, "x"}), "RADIO_CHANNEL_STATE rejects channel=0");
+
+    // Stage 7 books invariants.
+    xrr::MapSpotBook spots;
+    spots.apply_delta(msd);
+    check(spots.has_spot(101u, "treasure"), "MapSpotBook adds stash");
+    spots.apply_delta({xrr::MapSpotDeltaOp::remove, xrr::MapSpotFamily::stash, 101u, "treasure", {}, {}});
+    check(!spots.has_spot(101u, "treasure") && spots.is_removed(101u, "treasure"), "MapSpotBook tombstones remove");
+    check(spots.apply_join_stashes(jss).empty(), "MapSpotBook blocks removed stash resurrection on join");
+
+    xrr::MapMarkBook marks;
+    auto added = marks.add({0u, "l01_escape", {1.f, 2.f, 3.f}, 1u, "Base", 0u, 0xFFFFFFFFu}, 2u);
+    check(added && added->id == 1u && added->owner == 2u, "MapMarkBook stamps owner");
+    auto edited = marks.edit({1u, "l01_escape", {1.f, 2.f, 3.f}, 3u, "Camp", 999u, 0xFF00FF00u});
+    check(edited && edited->owner == 2u && edited->text == "Camp", "MapMarkBook preserves original owner on edit");
+    check(marks.remove(1u) && marks.snapshot_event().snapshot.empty(), "MapMarkBook removes permanently");
+
+    xrr::PingTagBook pings;
+    check(pings.place(pte, 1000u), "PingTagBook places ping");
+    check(!pings.place(pte, 1100u), "PingTagBook toggles off same-owner re-ping");
+    check(pings.place(pte, 2000u), "PingTagBook re-places after toggle");
+    check(pings.tick(10500u).size() == 1 && pings.size() == 0, "PingTagBook expires ping");
+    check(pings.place({xrr::PlayerTagOp::place, 2u, "W", xrr::PlayerTagKind::entity, true, 500u, "", {}, 0u, 0u}, 100u),
+          "PingTagBook places entity ping");
+    check(pings.place({xrr::PlayerTagOp::place, 3u, "G", xrr::PlayerTagKind::spot, false, 0xffffu, "l01_escape", {1.f, 0.f, 1.f}, 0u, 0u}, 100u),
+          "PingTagBook places spot ping");
+    check(pings.on_level_change().size() == 1 && pings.size() == 1 && pings.get(3u) != nullptr,
+          "PingTagBook drops entity ping but keeps spot ping across level change");
+
+    xrr::SquadRegistryBook squads;
+    squads.upsert(sq);
+    check(!squads.catchup_deltas_for_peer(2u).has_value(), "SquadRegistryBook requires full snapshot for new peer");
+    squads.mark_peer_synced(2u);
+    auto mv = sq;
+    mv.pos.x = 12.f;
+    squads.move(mv);
+    auto catchup = squads.catchup_deltas_for_peer(2u);
+    check(catchup && catchup->size() == 1 && (*catchup)[0].op == xrr::SquadDeltaOp::move,
+          "SquadRegistryBook sends delta catchup after level change");
+    squads.on_peer_disconnected(2u);
+    check(!squads.catchup_deltas_for_peer(2u).has_value(), "SquadRegistryBook resets peer on disconnect");
+
+    xrr::SharedProgressBook prog;
+    check(prog.earn_achievement("tourist") && !prog.earn_achievement("tourist"), "SharedProgressBook dedupes achv");
+    check(prog.unlock_encyclopedia("encyclopedia__notes_1") && !prog.unlock_encyclopedia("encyclopedia__notes_1"),
+          "SharedProgressBook dedupes ency");
+    prog.apply_rf_bind(rfb);
+    check(prog.rf_stash_count() == 1 && prog.rf_target_count() == 1, "SharedProgressBook applies RF bulk");
+    prog.apply_rf_bind({false, {}, {}, {151u}});
+    check(prog.rf_target_count() == 0, "SharedProgressBook removes RF target");
+    prog.set_radio_channel(rch);
+    check(prog.radio_channels().size() == 1, "SharedProgressBook tracks Zone FM channel");
+}
+
+void test_stage8_wire_and_books()
+{
+    // 1. JOIN_DESTROYED_OBJECTS
+    const xrr::JoinDestroyedObjects jdo{{2500u, 2501u, 2502u}};
+    auto b = xrr::encode_join_destroyed_objects(jdo);
+    check(b.has_value(), "encode_join_destroyed_objects");
+    auto djdo = xrr::decode_join_destroyed_objects(*b);
+    check(djdo && *djdo == jdo, "decode_join_destroyed_objects");
+
+    // 2. DESTROYABLE_DESTROY
+    const xrr::DestroyableDestroy dd{2503u, {0.f, 1.f, 0.f}};
+    b = xrr::encode_destroyable_destroy(dd);
+    check(b.has_value(), "encode_destroyable_destroy");
+    auto ddd = xrr::decode_destroyable_destroy(*b);
+    check(ddd && *ddd == dd, "decode_destroyable_destroy");
+
+    // 3. EXPLOSIVE_EXPLODE
+    const xrr::ExplosiveExplode ex{2504u, 2u, {10.f, 2.f, -3.f}, {0.f, 1.f, 0.f}};
+    b = xrr::encode_explosive_explode(ex);
+    check(b.has_value(), "encode_explosive_explode");
+    auto dex = xrr::decode_explosive_explode(*b);
+    check(dex && *dex == ex, "decode_explosive_explode");
+
+    // 4. PEER_DESTROYABLE_HIT
+    const xrr::PeerDestroyableHit pdh{2u, 2505u, 3u, 6u, 0.5f, 12.f, {1.f, 0.f, 0.f}, {0.1f, 0.2f, 0.3f}, 0.25f, true};
+    b = xrr::encode_peer_destroyable_hit(pdh);
+    check(b.has_value(), "encode_peer_destroyable_hit");
+    auto dpdh = xrr::decode_peer_destroyable_hit(*b);
+    check(dpdh && *dpdh == pdh, "decode_peer_destroyable_hit");
+    check(!xrr::encode_peer_destroyable_hit({0u, 2505u, 0u, 0u, 1.f, 1.f, {}, {}, 0.f, false}).has_value(),
+          "reject zero sender on PEER_DESTROYABLE_HIT");
+
+    // 5. PHYS_STATE_BULK (quantized quat & vel)
+    const xrr::PhysStateBulk psb{1000u, {{2510u, xrr::phys_flag_enabled, {1.f, 2.f, 3.f}, {0.f, 0.f, 0.f, 1.f}, {1.f, 0.f, -2.f}, {0.f, 0.5f, 0.f}}}};
+    b = xrr::encode_phys_state_bulk(psb);
+    check(b.has_value(), "encode_phys_state_bulk");
+    auto dpsb = xrr::decode_phys_state_bulk(*b);
+    check(dpsb && dpsb->server_ms == 1000u && dpsb->entries.size() == 1 &&
+          dpsb->entries[0].object_id == 2510u &&
+          (dpsb->entries[0].flags & xrr::phys_flag_has_linvel) != 0 &&
+          (dpsb->entries[0].flags & xrr::phys_flag_has_angvel) != 0,
+          "decode_phys_state_bulk");
+
+    // 6. PHYS_IMPULSE
+    const xrr::PhysImpulseEvent imp{2510u, {0.f, 0.1f, 0.f}, {0.f, 0.f, 1.f}, 25.f, 0u};
+    b = xrr::encode_phys_impulse(imp);
+    check(b.has_value(), "encode_phys_impulse");
+    auto dimp = xrr::decode_phys_impulse(*b);
+    check(dimp && *dimp == imp, "decode_phys_impulse");
+    check(!xrr::encode_phys_impulse({2510u, {}, {0.f, 1.f, 0.f}, -5.f, 0u}).has_value(),
+          "reject negative impulse");
+    check(!xrr::encode_phys_impulse({2510u, {}, {0.f, 1.f, 0.f}, std::numeric_limits<float>::quiet_NaN(), 0u}).has_value(),
+          "reject NaN impulse");
+
+    // 7. CORPSE_POSE
+    const xrr::CorpsePoseBulk cpb{2000u, {{2520u, xrr::corpse_flag_settled, {{{1.f, 0.f, 2.f}, {0.f, 0.f, 0.f, 1.f}}, {{1.5f, 0.f, 2.f}, {0.f, 0.f, 0.f, 1.f}}}}}};
+    b = xrr::encode_corpse_pose(cpb);
+    check(b.has_value(), "encode_corpse_pose");
+    auto dcpb = xrr::decode_corpse_pose(*b);
+    check(dcpb && dcpb->server_ms == 2000u && dcpb->corpses.size() == 1 &&
+          dcpb->corpses[0].corpse_id == 2520u && dcpb->corpses[0].flags == xrr::corpse_flag_settled &&
+          dcpb->corpses[0].elems.size() == 2,
+          "decode_corpse_pose");
+
+    // 8. CORPSE_DRAG
+    const xrr::CorpseDragEvent cd{2u, 2520u, true, 7u};
+    b = xrr::encode_corpse_drag(cd);
+    check(b.has_value(), "encode_corpse_drag");
+    auto dcd = xrr::decode_corpse_drag(*b);
+    check(dcd && *dcd == cd, "decode_corpse_drag");
+
+    // 9. WORLD_OBJECT_SPAWN
+    const xrr::WorldObjectSpawn wos{2530u, "ph_skeleton_object", "physics\\box\\box_wood_01", {4.f, 1.f, -2.f}, {0.f, 0.f, 0.f, 1.f}, 555u, 77u, 2529u, 3u};
+    b = xrr::encode_world_object_spawn(wos);
+    check(b.has_value(), "encode_world_object_spawn");
+    auto dwos = xrr::decode_world_object_spawn(*b);
+    check(dwos && *dwos == wos, "decode_world_object_spawn");
+
+    // 10. WORLD_OBJECT_REMOVE
+    const xrr::WorldObjectRemove wor{2530u, "ph_skeleton_object"};
+    b = xrr::encode_world_object_remove(wor);
+    check(b.has_value(), "encode_world_object_remove");
+    auto dwor = xrr::decode_world_object_remove(*b);
+    check(dwor && *dwor == wor, "decode_world_object_remove");
+    check(!xrr::encode_world_object_remove({2530u, ""}).has_value(), "reject empty section WORLD_OBJECT_REMOVE");
+
+    // 11. STATIC_RELEASED
+    const xrr::StaticReleasedBulk srb{{{2540u, "physic_object"}, {2541u, "lights_hanging_lamp"}}};
+    b = xrr::encode_static_released(srb);
+    check(b.has_value(), "encode_static_released");
+    auto dsrb = xrr::decode_static_released(*b);
+    check(dsrb && *dsrb == srb, "decode_static_released");
+    check(!xrr::encode_static_released({{{2540u, ""}}}).has_value(), "reject empty section STATIC_RELEASED");
+
+    // 12. DESPAWN_REQUEST
+    const xrr::DespawnRequest dr{2550u, "item_sleepbag"};
+    b = xrr::encode_despawn_request(dr);
+    check(b.has_value(), "encode_despawn_request");
+    auto ddr = xrr::decode_despawn_request(*b);
+    check(ddr && *ddr == dr, "decode_despawn_request");
+    check(!xrr::encode_despawn_request({0u, "actor"}).has_value(), "reject id=0 DESPAWN_REQUEST");
+    check(!xrr::encode_despawn_request({2550u, ""}).has_value(), "reject empty section DESPAWN_REQUEST");
+
+    // 13. PEER_MINE_PLANT
+    const xrr::PeerMinePlant pmp{"mine_new", 1u, 5u, {10.f, 0.f, 15.f}, 555u, 77u};
+    b = xrr::encode_peer_mine_plant(pmp);
+    check(b.has_value(), "encode_peer_mine_plant");
+    auto dpmp = xrr::decode_peer_mine_plant(*b);
+    check(dpmp && *dpmp == pmp, "decode_peer_mine_plant");
+
+    // --- State books ---
+    xrr::DestroyedObjectBook dbook;
+    check(dbook.mark_exploded(2504u) && !dbook.mark_exploded(2504u), "DestroyedObjectBook prevents double explosion");
+    check(dbook.is_destroyed(2504u) && dbook.is_exploded(2504u), "DestroyedObjectBook records destroyed+exploded");
+    dbook.prune(2504u);
+    check(!dbook.is_destroyed(2504u) && dbook.mark_exploded(2504u), "DestroyedObjectBook prunes recycled ID");
+    check(!dbook.snapshot_chunks().empty(), "DestroyedObjectBook produces join snapshot chunks");
+
+    xrr::PhysKinRingBook kbook;
+    check(kbook.push(2510u, 100u, false, {0.f, 0.f, 0.f}, {0.f, 0.f, 0.f, 1.f}), "PhysKinRingBook push 1");
+    check(!kbook.push(2510u, 90u, false, {9.f, 0.f, 0.f}, {0.f, 0.f, 0.f, 1.f}), "PhysKinRingBook drops reordered stamp");
+    check(kbook.push(2510u, 200u, false, {10.f, 0.f, 0.f}, {0.f, 0.f, 0.f, 1.f}), "PhysKinRingBook push 2");
+    xrr::Stage8Vec3 sp{}, lv{};
+    xrr::Stage8Quat sq{};
+    check(kbook.sample(2510u, 270u, 16u, sp, sq, lv) && sp.x > 0.f && sp.x < 10.f && lv.x > 90.f,
+          "PhysKinRingBook interpolates position and velocity");
+
+    xrr::CorpseDragBook dragbook;
+    auto c1 = dragbook.claim(2u, 2520u);
+    check(!c1.displaced_owner && dragbook.holder_of(2520u) == 2u, "CorpseDragBook claim");
+    auto c2 = dragbook.claim(3u, 2520u);
+    check(c2.displaced_owner == 2u && dragbook.holder_of(2520u) == 3u && !dragbook.corpse_of(2u),
+          "CorpseDragBook displaces previous owner");
+    check(dragbook.on_peer_disconnected(3u) == 2520u && dragbook.size() == 0,
+          "CorpseDragBook releases on disconnect");
+
+    xrr::CorpsePoseRingBook cbook;
+    const std::array<xrr::CorpseElemPoseWire, 2> e1{{{{0.f, 0.f, 0.f}, {}}, {{1.f, 0.f, 0.f}, {}}}};
+    const std::array<xrr::CorpseElemPoseWire, 2> e2{{{{2.f, 0.f, 0.f}, {}}, {{3.f, 0.f, 0.f}, {}}}};
+    check(cbook.push(2520u, 100u, false, e1, 100u) && cbook.push(2520u, 200u, true, e2, 200u),
+          "CorpsePoseRingBook pushes awake + settled");
+    std::vector<xrr::CorpseElemPoseWire> out_e;
+    bool settled_done = false;
+    check(cbook.sample(2520u, 250u, out_e, settled_done) && settled_done && out_e.size() == 2 && out_e[0].pos.x == 2.f,
+          "CorpsePoseRingBook signals settled completion");
+
+    xrr::WorldObjectTracker wot;
+    wot.park_spawn(wos);
+    check(wot.has_parked(2530u) && wot.parked_count() == 1, "WorldObjectTracker parks spawn");
+    wot.forget(2530u);
+    check(wot.parked_count() == 0, "WorldObjectTracker forgets spawn");
+    check(xrr::WorldObjectTracker::section_matches("box_a", "box_a") &&
+          !xrr::WorldObjectTracker::section_matches("box_a", "box_b"),
+          "WorldObjectTracker section fingerprint");
+    check(!xrr::WorldObjectTracker::can_despawn_entity(0u, "actor", "actor", false) &&
+          !xrr::WorldObjectTracker::can_despawn_entity(2550u, "stalker", "stalker", true) &&
+          xrr::WorldObjectTracker::can_despawn_entity(2550u, "sleepbag", "sleepbag", false),
+          "WorldObjectTracker despawn guard");
+}
 } // namespace
 
 int main()
@@ -356,5 +1046,10 @@ int main()
     test_weapon_state_edge();
     test_player_chat();
     test_player_roster();
+    test_combat_and_revive();
+    test_npc_behavior_and_factions();
+    test_stage6_wire_and_books();
+    test_stage7_wire_and_books();
+    test_stage8_wire_and_books();
     return 0;
 }

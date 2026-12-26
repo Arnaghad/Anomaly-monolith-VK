@@ -11,6 +11,160 @@ end
 function bind_avatar(obj)
 end
 
+local function to_ui(s)
+    if not s or s == "" then
+        return ""
+    end
+    if xrrazom_lan and xrrazom_lan.utf8_to_ui then
+        return xrrazom_lan.utf8_to_ui(s)
+    end
+    return s
+end
+
+local function split_csv(str)
+    local out = {}
+    if type(str) ~= "string" or str == "" then
+        return out
+    end
+    for part in str:gmatch("([^,]+)") do
+        out[#out + 1] = part:match("^%s*(.-)%s*$")
+    end
+    return out
+end
+
+local function spawn_peer_loadout(loadout)
+    if type(loadout) ~= "table" or #loadout == 0 or not (ini_sys and alife_create_item and db and db.actor) then
+        return
+    end
+    local ini_itm = ini_file and ini_file("items\\settings\\new_game_loadouts.ltx") or nil
+    local ammo_to_spawn = {}
+    local saved_bolt = nil
+    for _, sec in ipairs(loadout) do
+        if type(sec) == "string" and ini_sys:section_exist(sec) then
+            local to_change_state = false
+            local weapon_sec, orig_ammo_sec, chosen_ammo_sec
+            local ammo_class = ini_sys:r_string_ex(sec, "ammo_class")
+            if ammo_class then
+                local slot = ini_sys:r_float_ex(sec, "slot")
+                local ani_slot = ini_sys:r_float_ex(sec, "animation_slot")
+                if slot and (((slot == 0) and (ani_slot == 1)) or (slot == 1) or (slot == 2)) then
+                    local ammo_tbl = split_csv(ammo_class)
+                    local ammo_type = ini_itm and ini_itm:r_string_ex("ammo_type_per_wpn", sec) or nil
+                    local sec_ammo = ammo_tbl[1]
+                    if ammo_type and ini_sys:section_exist(ammo_type) then
+                        to_change_state = true
+                        weapon_sec = sec
+                        orig_ammo_sec = sec_ammo
+                        sec_ammo = ammo_type
+                    end
+                    if sec_ammo then
+                        chosen_ammo_sec = sec_ammo
+                        local box_size = ini_sys:r_float_ex(sec_ammo, "box_size") or 50
+                        local count = ini_itm and ini_itm:r_float_ex("ammo_count", sec_ammo) or nil
+                        if not count then
+                            count = (box_size < 30) and (2 * box_size) or box_size
+                        end
+                        ammo_to_spawn[sec_ammo] = (ammo_to_spawn[sec_ammo] or 0) + count
+                    end
+                end
+            end
+            local se_obj = alife_create_item(sec, db.actor)
+            if se_obj and to_change_state and weapon_sec and orig_ammo_sec and chosen_ammo_sec and
+               alife_storage_manager and alife_storage_manager.get_state then
+                local st = alife_storage_manager.get_state()
+                if st then
+                    st.start_wpn_ammo = st.start_wpn_ammo or {}
+                    st.start_wpn_ammo[se_obj.id] = chosen_ammo_sec
+                end
+            end
+            if sec == "bolt" or sec == "bolt_bullet" then
+                saved_bolt = sec
+            end
+        end
+    end
+    for sec, cnt in pairs(ammo_to_spawn) do
+        alife_create_item(sec, db.actor, { ammo = cnt })
+    end
+    if saved_bolt and alife_storage_manager and alife_storage_manager.get_state then
+        local st = alife_storage_manager.get_state()
+        if st then
+            st.bolt_first = saved_bolt
+        end
+    end
+end
+
+local pending_peer_money = nil
+
+local function apply_peer_money_on_first_update()
+    if pending_peer_money == nil then
+        return
+    end
+    local target = pending_peer_money
+    pending_peer_money = nil
+    if db and db.actor and db.actor.give_money and db.actor.money then
+        db.actor:give_money(-db.actor:money() + target)
+    end
+end
+
+local function apply_peer_character_on_load()
+    if not (xrrazom_lan and xrrazom_lan.is_peering and xrrazom_lan.is_peering()) then
+        return
+    end
+    local se_actor = alife and alife() and alife():actor()
+    local nick = xrrazom_lan.nickname and xrrazom_lan.nickname() or ""
+    if se_actor and nick ~= "" and se_actor.set_character_name then
+        se_actor:set_character_name(to_ui(nick))
+    end
+    local is_returning = xrrazom_lan.is_returning_peer and xrrazom_lan.is_returning_peer() or false
+    if is_returning or not (xrrazom_lan.take_pending_character_choice) then
+        return
+    end
+    local choice = xrrazom_lan.take_pending_character_choice()
+    if not choice then
+        return
+    end
+    local faction = choice.faction
+    if faction and faction ~= "" then
+        if db and db.actor and db.actor.set_character_community then
+            db.actor:set_character_community("actor_" .. faction, 0, 0)
+        end
+        if alife_storage_manager and alife_storage_manager.get_state then
+            local st = alife_storage_manager.get_state()
+            if st then
+                st.default_faction = faction
+            end
+        end
+        -- Must run BEFORE set_character_name and set_character_icon so profile loading doesn't overwrite them.
+        if se_actor and se_actor.set_profile_name then
+            se_actor:set_profile_name("actor_" .. faction)
+        end
+    end
+    if choice.name and choice.name ~= "" and se_actor and se_actor.set_character_name then
+        se_actor:set_character_name(to_ui(choice.name))
+    end
+    if choice.icon and choice.icon ~= "" then
+        if db and db.actor_binder then
+            db.actor_binder.character_icon = choice.icon
+        end
+        if db and db.actor and db.actor.set_character_icon then
+            db.actor:set_character_icon(choice.icon)
+        end
+    end
+    pending_peer_money = tonumber(choice.money) or 0
+    spawn_peer_loadout(choice.loadout)
+end
+
+-- Skip vanilla New Game config consumption/ChangeLevel when joining a host as a peer.
+if ui_mm_faction_select and type(ui_mm_faction_select.on_game_load) == "function" then
+    local orig_faction_on_game_load = ui_mm_faction_select.on_game_load
+    ui_mm_faction_select.on_game_load = function(binder, ...)
+        if xrrazom_lan and xrrazom_lan.is_peering and xrrazom_lan.is_peering() then
+            return
+        end
+        return orig_faction_on_game_load(binder, ...)
+    end
+end
+
 function on_game_start()
     if not (xrrazom_lan and xrrazom_lan.is_peering()) then
         return
@@ -61,6 +215,9 @@ function on_game_start()
         stub(level_weathers.WeatherManager, "forced_weather_change", NOP)
     end
 
+    RegisterScriptCallback("on_game_load", apply_peer_character_on_load)
+    RegisterScriptCallback("actor_on_first_update", apply_peer_money_on_first_update)
+    RegisterScriptCallback("actor_on_update", xrr_peer_state.flush_shared)
     log("[xrRazom] Peer simulation stubs installed")
 end
 

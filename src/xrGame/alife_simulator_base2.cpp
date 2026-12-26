@@ -21,6 +21,7 @@
 #include "xrRazom/bridge/xrr_bridge_creatures.h"
 #include "xrRazom/bridge/xrr_bridge_fixtures.h"
 #include "xrRazom/bridge/xrr_bridge_items.h"
+#include "xrRazom/bridge/xrr_bridge_physics.h"
 #endif
 
 using namespace ALife;
@@ -59,6 +60,7 @@ void CALifeSimulatorBase::register_object(CSE_ALifeDynamicObject* object, bool a
 #ifdef XRAY_ENABLE_XRRAZOM
 	if (add_object)
 	{
+		xrr::on_alife_entity_spawned_id(object->ID);
 		xrr::on_fixture_registered(*object);
 		xrr::on_item_registered(*object);
 	}
@@ -73,6 +75,7 @@ void CALifeSimulatorBase::unregister_object(CSE_ALifeDynamicObject* object, bool
 	xrr::on_creature_released(*object);
 	xrr::on_fixture_unregistered(*object);
 	xrr::on_item_unregistered(*object);
+	xrr::on_world_object_released(*object);
 #endif
 	object->on_unregister();
 #ifdef XRAY_ENABLE_XRRAZOM
@@ -110,7 +113,10 @@ void CALifeSimulatorBase::on_death(CSE_Abstract* killed, CSE_Abstract* killer)
 		creature->on_death(killer);
 #ifdef XRAY_ENABLE_XRRAZOM
 	if (killed)
+	{
 		xrr::on_creature_died(*killed, killer ? killer->ID : u16(0xffff));
+		xrr::on_corpse_died(killed->ID);
+	}
 #endif
 
 	GROUP_MEMBER* member = smart_cast<GROUP_MEMBER*>(killed);

@@ -3,7 +3,9 @@
 #include "../core/xrr_wire.h"
 #include "xrr_player_wire.h"
 
+#include <array>
 #include <cstdint>
+#include <optional>
 #include <expected>
 #include <span>
 #include <string>
@@ -13,10 +15,12 @@
 namespace xrr
 {
 inline constexpr std::uint32_t peer_db_magic = 0x50525258u; // "XRRP" little-endian
-inline constexpr std::uint32_t peer_db_version = 20;
+inline constexpr std::uint32_t peer_db_version = 22;
 inline constexpr std::size_t max_peer_db_records = 64;
 inline constexpr std::size_t max_peer_saved_items = 512;
 inline constexpr std::size_t max_peer_item_upgrades = 64;
+inline constexpr std::size_t max_peer_claimed_rewards = 512;
+inline constexpr std::size_t max_peer_reward_key_len = 160;
 inline constexpr std::uint8_t peer_item_slot_ruck = 0xFF;
 inline constexpr std::uint8_t peer_item_slot_belt = 0xFE;
 inline constexpr std::string_view peer_var_inventory_restore_key = "__xrr_inv_restore";
@@ -30,11 +34,46 @@ constexpr bool is_steam_player_id(std::uint64_t player_id) noexcept
 std::string normalize_peer_key(std::string_view name);
 bool valid_peer_nickname(std::string_view name);
 
+struct PeerWound
+{
+    std::uint16_t bone = 0xffff;
+    std::array<float, 11> damage{};
+    bool operator==(const PeerWound&) const = default;
+};
+
+struct PeerBooster
+{
+    std::uint8_t type = 0;
+    float time = 0.f;
+    float value = 0.f;
+    bool operator==(const PeerBooster&) const = default;
+};
+
+struct PeerPersonalState
+{
+    static constexpr unsigned booster_count = 17;
+    static constexpr std::size_t max_script_size = 32768;
+    std::array<std::string, 4> quick_slots;
+    float satiety = 1.f;
+    float radiation = 0.f;
+    float psy_health = 1.f;
+    float power = 1.f;
+    float max_power = 1.f;
+    std::vector<PeerWound> wounds;
+    std::vector<PeerBooster> boosters;
+    std::string script_state;
+    bool operator==(const PeerPersonalState&) const = default;
+};
+
 struct PeerProgress
 {
     std::int32_t money = 0;
     std::int32_t rank = 0;
     std::int32_t reputation = 0;
+    // Absent for a v20 record or a peer that has not reported yet.
+    std::optional<PeerPersonalState> personal;
+    // Claimed QUEST_REWARD idempotency keys (persisted in PeerDb v22+; omitted on wire when empty).
+    std::vector<std::string> claimed_rewards;
 
     bool operator==(const PeerProgress&) const = default;
 };
@@ -151,7 +190,7 @@ std::expected<PeerInventorySnapshot, const char*> decode_peer_inventory_restore(
 std::expected<WireBytes, const char*> encode_player_name_change(const PlayerNameChange& change);
 std::expected<PlayerNameChange, const char*> decode_player_name_change(std::span<const std::uint8_t> packet);
 
-// File codec (<save>.xrr_peers, version 20).
+// File codec (<save>.xrr_peers). Reads v20, v21, and v22; writes v22.
 std::expected<WireBytes, const char*> encode_peer_db(const PeerDb& db);
 std::expected<PeerDb, const char*> decode_peer_db(
     std::span<const std::uint8_t> bytes, std::uint64_t expected_world_uid, std::uint32_t expected_world_crc);

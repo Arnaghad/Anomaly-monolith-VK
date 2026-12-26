@@ -968,8 +968,7 @@ void vk_game_scene::unload()
     m_cull_clusters.clear();
     m_unavailable_textures.clear();
     m_grass_level = {};
-    m_grass_center[0] = m_grass_center[1] = m_grass_center[2] = 1e9f;
-    m_grass_effective_radius = 0.0f;
+    m_grass_window = {};
     m_has_grass = false;
     m_grass_snap_cache.clear();
     m_grass_cells = {};
@@ -1001,11 +1000,7 @@ void vk_game_scene::unload()
     m_capture_cull_other.clear();
     m_capture_worker_opaque.clear();
     m_capture_worker_other.clear();
-    m_capture_grass_center[0] = m_capture_grass_center[1] = m_capture_grass_center[2] = 1e9f;
-    m_capture_grass_spacing = 0.0f;
-    m_capture_grass_height = 0.0f;
-    m_capture_grass_radius = 0.0f;
-    m_capture_grass_effective_radius = 0.0f;
+    m_capture_grass_window = {};
     m_capture_grass_cells = {};
     std::memset(m_capture_grass_cell_grid, 0, sizeof(m_capture_grass_cell_grid));
     m_capture_skin_cache.clear();
@@ -1029,8 +1024,8 @@ void vk_game_scene::set_level_details(grass_level_data&& details)
         textures.push_back(material != RHI_INVALID_HANDLE ? material : atlas);
     }
     m_context.grass.set_models(m_grass_level.models, textures);
-    m_grass_center[0] = m_grass_center[1] = m_grass_center[2] = 1e9f;
-    m_grass_effective_radius = 0.0f;
+    m_grass_window = {};
+    m_capture_grass_window = {};
     m_grass_snap_cache.clear();
     m_has_grass = !m_grass_level.slots.empty() && m_context.grass.model_count() > 0;
 }
@@ -1482,7 +1477,7 @@ bool vk_game_scene::begin_frame(scene_camera const& camera, scene_lighting const
     return true;
 }
 
-void vk_game_scene::compute_grass_window_instances(
+float vk_game_scene::compute_grass_window_instances(
     float const cam_pos[3],
     grass_snap_fn const& snap_y,
     float spacing,
@@ -1490,20 +1485,17 @@ void vk_game_scene::compute_grass_window_instances(
     float clamped_radius,
     std::array<grass_cell_bound, 256>& out_cells,
     float (&out_cell_grid)[4],
-    float& out_effective_radius,
     std::vector<grass_instance_desc>& out_active)
 {
     out_cells = {};
     out_cell_grid[0] = out_cell_grid[1] = out_cell_grid[2] = out_cell_grid[3] = 0.0f;
     out_active.clear();
     if (clamped_radius <= 0.0f)
-    {
-        out_effective_radius = 0.0f;
-        return;
-    }
+        return 0.0f;
 
-    float const radius_sq = clamped_radius * clamped_radius;
-    float const slot_radius_sq = (clamped_radius + 2.0f) * (clamped_radius + 2.0f);
+    float coverage = clamped_radius + grass_window::max_travel;
+    float const radius_sq = coverage * coverage;
+    float const slot_radius_sq = (coverage + 2.0f) * (coverage + 2.0f);
     size_t const max_active = (clamped_radius > 90.0f) ? 49152u : 24576u;
     bool grass_capped = false;
     struct candidate
@@ -1597,12 +1589,7 @@ void vk_game_scene::compute_grass_window_instances(
         float max_d2 = 0.0f;
         for (auto const& c : candidates)
             max_d2 = std::max(max_d2, c.distance_sq);
-        // Subtract the 10 m window recenter radius so outer blades smoothly scale to zero before window recenter pops.
-        out_effective_radius = std::clamp(std::sqrt(max_d2) - 10.0f, 12.0f, clamped_radius);
-    }
-    else
-    {
-        out_effective_radius = std::max(12.0f, clamped_radius - 10.0f);
+        coverage = std::sqrt(max_d2);
     }
 
     out_active.reserve(candidates.size());
@@ -1756,6 +1743,7 @@ void vk_game_scene::compute_grass_window_instances(
             }
         }
     }
+    return coverage;
 }
 
 void vk_game_scene::update_grass_window(float const cam_pos[3], grass_snap_fn const& snap_y,
@@ -1763,24 +1751,14 @@ void vk_game_scene::update_grass_window(float const cam_pos[3], grass_snap_fn co
 {
     if (!m_has_grass)
         return;
-    float const clamped_radius = (radius <= 1.0f) ? 0.0f : std::clamp(radius, 10.0f, 250.0f);
-    float const dx = cam_pos[0] - m_grass_center[0];
-    float const dz = cam_pos[2] - m_grass_center[2];
-    if (dx * dx + dz * dz <= 100.0f && std::abs(cam_pos[1] - m_grass_center[1]) <= 10.0f
-        && spacing == m_grass_spacing && height_scale == m_grass_height
-        && std::abs(clamped_radius - m_grass_radius) < 0.5f)
-        return;
-
-    std::copy_n(cam_pos, 3, m_grass_center);
-    m_grass_spacing = spacing;
-    m_grass_height = height_scale;
-    m_grass_radius = clamped_radius;
-
-    std::vector<grass_instance_desc> active;
-    compute_grass_window_instances(cam_pos, snap_y, spacing, height_scale, clamped_radius,
-        m_grass_cells, m_grass_cell_grid, m_grass_effective_radius, active);
-    m_grass_any_visible = !active.empty();
-    m_context.grass.upload_instances(active);
+    m_grass_window.update(cam_pos, spacing, height_scale, radius, [&](float clamped_radius)
+    {
+        std::vector<grass_instance_desc> active;
+        float const coverage = compute_grass_window_instances(cam_pos, snap_y, spacing, height_scale,
+            clamped_radius, m_grass_cells, m_grass_cell_grid, active);
+        m_context.grass.upload_instances(active);
+        return coverage;
+    });
 }
 
 u32 vk_game_scene::compute_visible_grass_cells(
@@ -2011,13 +1989,13 @@ void vk_game_scene::prepare_frame(CFrustum const& frustum, char const* sky0_name
     auto const t5 = clock::now();
 
     m_grass_any_visible = false;
-    if (m_has_grass && m_context.grass.instance_count() > 0 && m_grass_radius > 0.0f)
+    if (m_has_grass && m_context.grass.instance_count() > 0 && m_grass_window.visible_radius > 0.0f)
     {
         u32 cell_mask[8] = {};
         m_grass_any_visible = compute_visible_grass_cells(frustum, occ_visible, cam_pos, m_grass_cells, cell_mask) > 0u;
         if (m_grass_any_visible)
             m_context.grass.dispatch_cull_and_wind(cam_pos,
-                (m_grass_effective_radius > 0.0f) ? m_grass_effective_radius : m_grass_radius,
+                m_grass_window.visible_radius,
                 time_sec, wind_strength, true, grass_view_proj, m_grass_cell_grid, cell_mask);
     }
     auto const t6 = clock::now();
@@ -2097,8 +2075,6 @@ void vk_game_scene::capture_scene_snapshot(
     std::copy_n(cam_pos, 3, out.cam_pos);
     out.time_sec = time_sec;
     out.wind_strength = wind_strength;
-    float const clamped_radius = (grass_radius <= 1.0f) ? 0.0f : std::clamp(grass_radius, 10.0f, 250.0f);
-    out.grass_radius = clamped_radius;
     if (grass_view_proj)
     {
         std::copy_n(grass_view_proj, 16, out.grass_view_proj);
@@ -2108,27 +2084,16 @@ void vk_game_scene::capture_scene_snapshot(
     auto const tg0 = clock::now();
     if (m_has_grass)
     {
-        float const dx = cam_pos[0] - m_capture_grass_center[0];
-        float const dz = cam_pos[2] - m_capture_grass_center[2];
-        bool const need_grass_update = (dx * dx + dz * dz > 100.0f)
-            || (std::abs(cam_pos[1] - m_capture_grass_center[1]) > 10.0f)
-            || (grass_spacing != m_capture_grass_spacing)
-            || (grass_height != m_capture_grass_height)
-            || (std::abs(clamped_radius - m_capture_grass_radius) >= 0.5f);
-        if (need_grass_update)
-        {
-            std::copy_n(cam_pos, 3, m_capture_grass_center);
-            m_capture_grass_spacing = grass_spacing;
-            m_capture_grass_height = grass_height;
-            m_capture_grass_radius = clamped_radius;
-            compute_grass_window_instances(cam_pos, snap_y, grass_spacing, grass_height, clamped_radius,
-                m_capture_grass_cells, m_capture_grass_cell_grid,
-                m_capture_grass_effective_radius, out.grass_active_instances);
-            out.grass_window_updated = true;
-        }
-        out.grass_effective_radius = m_capture_grass_effective_radius;
+        out.grass_window_updated = m_capture_grass_window.update(cam_pos, grass_spacing, grass_height,
+            grass_radius, [&](float clamped_radius)
+            {
+                return compute_grass_window_instances(cam_pos, snap_y, grass_spacing, grass_height,
+                    clamped_radius, m_capture_grass_cells, m_capture_grass_cell_grid, out.grass_active_instances);
+            });
+        out.grass_radius = m_capture_grass_window.radius;
+        out.grass_effective_radius = m_capture_grass_window.visible_radius;
         std::copy_n(m_capture_grass_cell_grid, 4, out.grass_cell_grid);
-        if (m_capture_grass_radius > 0.0f)
+        if (out.grass_effective_radius > 0.0f)
         {
             out.grass_any_visible = compute_visible_grass_cells(
                 frustum, occ_visible, cam_pos, m_capture_grass_cells, out.grass_cell_mask) > 0u;
@@ -2407,9 +2372,6 @@ void vk_game_scene::prepare_frame_from_snapshot(vk_scene_snapshot const& snap)
 
     if (snap.grass_window_updated)
     {
-        m_grass_effective_radius = snap.grass_effective_radius;
-        std::copy_n(snap.grass_cell_grid, 4, m_grass_cell_grid);
-        m_grass_radius = snap.grass_radius;
         m_context.grass.upload_instances(snap.grass_active_instances);
     }
     auto const t4 = clock::now();
@@ -2473,7 +2435,7 @@ void vk_game_scene::prepare_frame_from_snapshot(vk_scene_snapshot const& snap)
     {
         m_context.grass.dispatch_cull_and_wind(
             snap.cam_pos,
-            (snap.grass_effective_radius > 0.0f) ? snap.grass_effective_radius : snap.grass_radius,
+            snap.grass_effective_radius,
             snap.time_sec, snap.wind_strength, true,
             snap.has_grass_view_proj ? snap.grass_view_proj : nullptr,
             snap.grass_cell_grid, snap.grass_cell_mask);

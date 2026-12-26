@@ -29,6 +29,9 @@
 #include "map_manager.h"
 #include "map_spot.h"
 #include "map_location.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_pda.h"
+#endif
 #include "ui/xrUIXmlParser.h"
 #include "../Include/xrRender/UIRender.h"
 #include "physics_world_scripted.h"
@@ -447,6 +450,9 @@ void map_add_object_spot(u16 id, LPCSTR spot_type, LPCSTR text)
 	{
 		ml->SetHint(text);
 	}
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr::on_lua_map_spot_added(id, spot_type, text, false);
+#endif
 }
 
 void map_add_object_spot_ser(u16 id, LPCSTR spot_type, LPCSTR text)
@@ -456,6 +462,9 @@ void map_add_object_spot_ser(u16 id, LPCSTR spot_type, LPCSTR text)
 		ml->SetHint(text);
 
 	ml->SetSerializable(true);
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr::on_lua_map_spot_added(id, spot_type, text, true);
+#endif
 }
 
 void map_change_spot_hint(u16 id, LPCSTR spot_type, LPCSTR text)
@@ -463,17 +472,26 @@ void map_change_spot_hint(u16 id, LPCSTR spot_type, LPCSTR text)
 	CMapLocation* ml = Level().MapManager().GetMapLocation(spot_type, id);
 	if (!ml) return;
 	ml->SetHint(text);
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr::on_lua_map_spot_hint_changed(id, spot_type, text);
+#endif
 }
 
 void map_remove_object_spot(u16 id, LPCSTR spot_type)
 {
 	Level().MapManager().RemoveMapLocation(spot_type, id);
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr::on_lua_map_spot_removed(id, spot_type);
+#endif
 }
 
 // demonized: remove all map object spots by id
 void map_remove_all_object_spots(u16 id)
 {
 	Level().MapManager().RemoveAllMapLocationsById(id);
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr::on_lua_map_all_spots_removed(id);
+#endif
 }
 
 CUIStatic* map_get_spot_static(u16 id, LPCSTR spot_type)
@@ -1342,8 +1360,6 @@ void start_tutorial(LPCSTR name)
 
 	g_tutorial = xr_new<CUISequencer>();
 	g_tutorial->Start(name);
-	if (g_tutorial2)
-		g_tutorial->m_pStoredInputReceiver = g_tutorial2->m_pStoredInputReceiver;
 }
 
 void stop_tutorial()

@@ -277,6 +277,34 @@ std::optional<std::uint64_t> parse_steam_connect_arg(std::string_view text)
     return std::nullopt;
 }
 
+std::optional<std::uint64_t> parse_steam_lobby_arg(std::string_view text)
+{
+    std::size_t pos = 0;
+    constexpr std::string_view marker = "+connect_lobby";
+    while ((pos = text.find(marker, pos)) != std::string_view::npos)
+    {
+        const bool start_ok = (pos == 0) || text[pos - 1] == ' ' || text[pos - 1] == '\t' || text[pos - 1] == '"';
+        std::size_t after = pos + marker.size();
+        const bool sep_ok = (after < text.size()) && (text[after] == ' ' || text[after] == '\t' || text[after] == '=');
+        pos = after;
+        if (!start_ok || !sep_ok)
+            continue;
+        while (after < text.size() && (text[after] == ' ' || text[after] == '\t' || text[after] == '=' || text[after] == '"'))
+            ++after;
+        std::size_t end = after;
+        while (end < text.size() && text[end] >= '0' && text[end] <= '9')
+            ++end;
+        const std::string_view digits = text.substr(after, end - after);
+        if (digits.size() < 10)
+            continue;
+        std::uint64_t value = 0;
+        const auto [next, err] = std::from_chars(digits.data(), digits.data() + digits.size(), value);
+        if (err == std::errc{} && next == digits.data() + digits.size() && value != 0)
+            return value;
+    }
+    return std::nullopt;
+}
+
 std::unique_ptr<ITransport> create_gns_transport(std::string& out_error)
 {
     auto transport = std::make_unique<GnsTransport>();

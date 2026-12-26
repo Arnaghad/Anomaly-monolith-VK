@@ -1,0 +1,178 @@
+ID	Повідомлення	Етап	Підсистема	Статус у VK	Перша згадка у файлах VK	Приклад у xrRazom 626d741	Примітка
+0	HELLO	0	З’єднання та вибір персонажа	є згадка	net/xrr_handshake.cpp:92, net/xrr_messages.h:38	net/xrr_net_handshake.cpp:432	—
+1	HELLO_MODS_DIFF	0	З’єднання та вибір персонажа	є згадка	net/xrr_handshake.cpp:158	net/xrr_net_handshake.cpp:456	—
+2	PEER_CHARACTER_SELECT	0	З’єднання та вибір персонажа	є згадка	net/xrr_lan_session.cpp:1961	net/xrr_rpc_join.cpp:807	—
+3	SHOW_START	0	З’єднання та вибір персонажа	є згадка	net/xrr_lan_session.cpp:34	net/xrr_net_send_level.cpp:197	—
+4	LOAD_LEVEL	1	Вхід, зміна рівня й збереження	є згадка	net/xrr_lan_session.cpp:2438, sync/xrr_world_join.cpp:74, xrr_engine_session.cpp:641	net/xrr_net_level_change.cpp:348	—
+5	WORLD_CREATE	1	Вхід, зміна рівня й збереження	є згадка	net/xrr_lan_session.cpp:1296, sync/xrr_world_join.cpp:114, sync/xrr_world_rows_capture.cpp:177, xrr_engine_session.cpp:671	net/xrr_net_level_change.cpp:406	—
+6	CLIENT_READY	1	Вхід, зміна рівня й збереження	є згадка	net/xrr_lan_session.cpp:725, player/xrr_player_wire.cpp:124, xrr_engine_session.cpp:2377	net/xrr_net_level_change.cpp:119	—
+7	PEER_LIVE	1	Вхід, зміна рівня й збереження	є згадка	net/xrr_lan_session.cpp:729, player/xrr_player_wire.cpp:179, xrr_engine_session.cpp:2408	net/xrr_net_manager.cpp:586	—
+8	PEER_LEVEL_REQUEST	1	Вхід, зміна рівня й збереження	є згадка	net/xrr_lan_session.cpp:747, sync/xrr_world_join.cpp:199, xrr_engine_session.cpp:3057	net/xrr_net_level_change.cpp:233	—
+9	TRANSITION_PENDING	1	Вхід, зміна рівня й збереження	лише таблиця	—	net/xrr_rpc_join.cpp:1316	Є перехід через SESSION_RESET та LOAD_LEVEL. Перевірити відмову і скасування.
+10	SESSION_RESET	1	Вхід, зміна рівня й збереження	є згадка	net/xrr_lan_session.cpp:2416, sync/xrr_world_join.cpp:175, xrr_engine_session.cpp:622	net/xrr_net_level_change.cpp:428	—
+11	PEER_QUICKSAVE_REQUEST	1	Вхід, зміна рівня й збереження	є згадка	net/xrr_lan_session.cpp:749, sync/xrr_world_join.cpp:235, xrr_engine_session.cpp:3078	net/xrr_net_manager.cpp:1576	—
+12	PEER_LOAD_LAST_SAVE_REQUEST	1	Вхід, зміна рівня й збереження	є згадка	net/xrr_lan_session.cpp:751, sync/xrr_world_join.cpp:259, xrr_engine_session.cpp:3091	net/xrr_net_manager.cpp:1581	—
+13	HOST_GAME_SAVED	1	Вхід, зміна рівня й збереження	є згадка	net/xrr_lan_session.cpp:753, sync/xrr_world_join.cpp:283	net/xrr_net_manager.cpp:1589	—
+14	PLAYER_NAME_CHANGE	0	З’єднання та вибір персонажа	є згадка	net/xrr_lan_session.cpp:743, player/xrr_peer_db.cpp:488	sync/xrr_rename_sync.cpp:110	—
+15	PLAYER_ROSTER	0	З’єднання та вибір персонажа	є згадка	net/xrr_lan_session.cpp:2903, player/xrr_player_wire.cpp:497	player/xrr_player_roster.cpp:77	—
+16	MCM_AUTHORITY	1	Правила хоста, складність і MCM	лише таблиця	—	sync/xrr_mcm_sync.cpp:183	—
+17	ALIFE_ONLINE_BULK	5	Симуляція істот і бою	лише таблиця	—	sync/xrr_online_bulk.cpp:204	Початкові репліки йдуть по одній через send_creature_edge_to.
+18	JOIN_ACTOR_PSTOR	1	Особисті дані та відновлення	лише таблиця	—	sync/xrr_join_sync.cpp:93	—
+19	JOIN_TASK_BULK	3	Журнал, інфопорції та винагороди	є згадка	net/xrr_lan_session.cpp:2740, sync/xrr_world_sync_wire.cpp:187	sync/xrr_join_sync.cpp:187	Знімок завдань без повного циклу видачі та нагород.
+20	JOIN_MAP_SPOTS	7	Карта, загони, мітки та чат	лише таблиця	—	sync/xrr_join_sync.cpp:400	—
+21	JOIN_STASH_SPOTS	7	Карта, загони, мітки та чат	лише таблиця	—	sync/xrr_pda_stash.cpp:389	—
+22	JOIN_INFO_PORTIONS	3	Журнал, інфопорції та винагороди	є згадка	net/xrr_lan_session.cpp:712, sync/xrr_env_wire.cpp:99	sync/xrr_join_sync.cpp:72	—
+23	JOIN_INTERACTABLES	6	Світові дані, двері та логіка	є згадка	net/xrr_lan_session.cpp:2677, sync/xrr_world_sync_wire.cpp:86	sync/xrr_join_sync.cpp:460	—
+24	JOIN_DESTROYED_OBJECTS	8	Фізика, об’єкти та руйнування	лише таблиця	—	sync/xrr_destroyable_sync.cpp:241	—
+25	JOIN_ARTIFACT_PATHS	6	Час, погода, викиди, аномалії	лише таблиця	—	sync/xrr_alife_send.cpp:166	—
+26	JOIN_TORRID_ZONES	6	Час, погода, викиди, аномалії	лише таблиця	—	sync/xrr_join_sync.cpp:545	—
+27	JOIN_ACHIEVEMENTS	7	КПК, радіо, статистика та досягнення	лише таблиця	—	sync/xrr_achievement_sync.cpp:32	—
+28	JOIN_ROUTES	6	Мандрівки і телепортація	лише таблиця	—	sync/xrr_route_sync.cpp:58	—
+29	JOIN_DIFFICULTY	1	Правила хоста, складність і MCM	лише таблиця	—	sync/xrr_join_sync.cpp:284	—
+30	JOIN_ENCYCLOPEDIA	7	КПК, радіо, статистика та досягнення	лише таблиця	—	sync/xrr_encyclopedia_sync.cpp:15	—
+31	JOIN_SQUAD_REGISTRY	7	Карта, загони, мітки та чат	лише таблиця	—	sync/xrr_squad_sync.cpp:1010	—
+32	WORLD_ROWS	1	Вхід, зміна рівня й збереження	є згадка	net/xrr_lan_session.cpp:1286, sync/xrr_world_rows.cpp:16, sync/xrr_world_rows_capture.cpp:307, xrr_engine_session.cpp:665	sync/xrr_world_rows.cpp:592	—
+33	JOIN_PRE_COMPLETE	1	Вхід, зміна рівня й збереження	лише таблиця	—	player/xrr_player_manager.cpp:132	Є JOIN_BULK_COMPLETE. Звірити порядок до першого оновлення.
+34	JOIN_BULK_COMPLETE	1	Вхід, зміна рівня й збереження	є згадка	net/xrr_lan_session.cpp:727, player/xrr_player_wire.cpp:167, xrr_engine_session.cpp:2408	net/xrr_rpc_join.cpp:1231	—
+35	TIME_SYNC	6	Час, погода, викиди, аномалії	є згадка	net/xrr_lan_session.cpp:708, sync/xrr_env_wire.cpp:48	sync/xrr_join_sync.cpp:340	—
+36	TIME_ADVANCE_REQUEST	6	Час, погода, викиди, аномалії	лише таблиця	—	net/xrr_rpc_world.cpp:656	—
+37	SLEEP_REQUEST	6	Час, погода, викиди, аномалії	лише таблиця	—	net/xrr_net_manager.cpp:1548	—
+38	SLEEP_BEGIN	6	Час, погода, викиди, аномалії	лише таблиця	—	net/xrr_net_manager.cpp:1556	—
+39	WEATHER_SYNC	6	Час, погода, викиди, аномалії	є згадка	net/xrr_lan_session.cpp:710, sync/xrr_env_wire.cpp:74	sync/xrr_join_sync.cpp:368	—
+40	EMISSION	6	Час, погода, викиди, аномалії	лише таблиця	—	net/xrr_rpc_world.cpp:513	—
+41	EMISSION_SYNC_WITH	6	Час, погода, викиди, аномалії	лише таблиця	—	sync/xrr_join_sync.cpp:317	—
+42	ANOMALY_ZONES_SYNC	6	Час, погода, викиди, аномалії	лише таблиця	—	net/xrr_rpc_world.cpp:1044	—
+43	ZONE_STATE	6	Час, погода, викиди, аномалії	лише таблиця	—	sync/xrr_join_sync.cpp:586	—
+44	PULSE_ANOMALY	6	Час, погода, викиди, аномалії	лише таблиця	—	net/xrr_rpc_world.cpp:1076	—
+45	WORLD_EFFECTOR	6	Час, погода, викиди, аномалії	лише таблиця	—	net/xrr_rpc_world.cpp:817	—
+46	LEVEL_MUSIC	6	Час, погода, викиди, аномалії	лише таблиця	—	sync/xrr_level_music_sync.cpp:34	—
+47	WORLD_MDATA	6	Світові дані, двері та логіка	є згадка	net/xrr_lan_session.cpp:716, sync/xrr_world_mdata.cpp:32	sync/xrr_world_mdata.cpp:141	Лише ключі локального маніфесту.
+48	TASK_UPDATE	3	Журнал, інфопорції та винагороди	є згадка	net/xrr_lan_session.cpp:2760, sync/xrr_world_sync_wire.cpp:227	net/xrr_rpc_pda.cpp:91	—
+49	FORCED_TASK	3	Журнал, інфопорції та винагороди	є згадка	net/xrr_lan_session.cpp:2258, sync/xrr_world_sync_wire.cpp:252	net/xrr_rpc_pda.cpp:171	—
+50	QUEST_LIST_REQUEST	3	Журнал, інфопорції та винагороди	лише таблиця	—	net/xrr_rpc_pda.cpp:361	—
+51	QUEST_LIST_RESPONSE	3	Журнал, інфопорції та винагороди	лише таблиця	—	net/xrr_rpc_pda.cpp:371	—
+52	QUEST_ACCEPT	3	Журнал, інфопорції та винагороди	лише таблиця	—	net/xrr_rpc_pda.cpp:385	—
+53	QUEST_SKIP	3	Журнал, інфопорції та винагороди	лише таблиця	—	net/xrr_rpc_pda.cpp:392	—
+54	QUEST_REWARD	3	Журнал, інфопорції та винагороди	лише таблиця	—	net/xrr_rpc_pda.cpp:403	Гостьовий give_reward заблоковано в xrr_world_sync.script.
+55	TASK_ENEMY_SPOT	3	Журнал, інфопорції та винагороди	лише таблиця	—	net/xrr_rpc_pda.cpp:135	—
+56	PLAYER_STATE	4	Аватар, постріли, поранення та жести	є згадка	net/xrr_lan_session.cpp:731, player/xrr_player_wire.cpp:192	player/xrr_player_sync.cpp:455	—
+57	PLAYER_EQUIPPED	4	Аватар, постріли, поранення та жести	є згадка	net/xrr_lan_session.cpp:733, player/xrr_player_engine.cpp:483, player/xrr_player_wire.cpp:337	player/xrr_player_sync.cpp:796	—
+58	WPN_STATE_EDGE	4	Аватар, постріли, поранення та жести	є згадка	net/xrr_lan_session.cpp:2331, player/xrr_player_wire.cpp:393	net/xrr_rpc_player_sync.cpp:1389	Лише idle і reload у WeaponEdgeState.
+59	ACTOR_SHOTS	4	Аватар, постріли, поранення та жести	лише таблиця	—	net/xrr_net_manager.cpp:1311	—
+60	PLAYER_DIED	4	Аватар, постріли, поранення та жести	є згадка	net/xrr_lan_session.cpp:2336, player/xrr_player_wire.cpp:427	player/xrr_player_sync.cpp:432	—
+61	WOUNDED_STATE	4	Аватар, постріли, поранення та жести	лише таблиця	—	sync/xrr_wounded.cpp:195	Біт руху не замінює запит і результат порятунку.
+62	PEER_ACTOR_HIT	4	Аватар, постріли, поранення та жести	лише таблиця	—	net/xrr_rpc_alife.cpp:358	—
+63	PLAYER_GRENADE_THROW	4	Аватар, постріли, поранення та жести	лише таблиця	—	sync/xrr_grenade_send.cpp:35	—
+64	PLAYER_INVENTORY	1	Особисті дані та відновлення	є згадка	net/xrr_lan_session.cpp:737, player/xrr_peer_db.cpp:427	player/xrr_player_sync.cpp:1011	—
+65	REQUEST_INVENTORY	1	Особисті дані та відновлення	є згадка	net/xrr_lan_session.cpp:739, player/xrr_peer_db.cpp:450	net/xrr_rpc_player_sync.cpp:883	—
+66	PLAYER_QUICKSLOTS	1	Особисті дані та відновлення	лише таблиця	—	player/xrr_player_sync.cpp:1061	—
+67	ITEM_INTENT	2	Предмети, контейнери, гроші та лут	є згадка	net/xrr_lan_session.cpp:703, sync/xrr_item_wire.cpp:63, xrr_engine_session.cpp:919	sync/xrr_container_intent.cpp:96	ItemIntentOp містить лише take і drop.
+68	MONEY_TRANSFER	2	Предмети, контейнери, гроші та лут	лише таблиця	—	net/xrr_rpc_player_sync.cpp:1154	—
+69	PEER_ANIM	4	Аватар, постріли, поранення та жести	лише таблиця	—	net/xrr_rpc_player_sync.cpp:959	—
+70	PEER_PUSH	4	Аватар, постріли, поранення та жести	лише таблиця	—	player/xrr_player_sync.cpp:290	—
+71	PEER_TELEPORT_REQUEST	6	Мандрівки і телепортація	лише таблиця	—	sync/xrr_teleport_sync.cpp:113	—
+72	TELEPORT_ALL	6	Мандрівки і телепортація	лише таблиця	—	sync/xrr_teleport_sync.cpp:101	—
+73	PLAYER_TAG	7	Карта, загони, мітки та чат	лише таблиця	—	sync/xrr_tag_sync.cpp:212	Мітки напарників є окремо в xrr_lan_hud.script.
+74	PLAYER_CHAT	7	Карта, загони, мітки та чат	є згадка	net/xrr_lan_session.cpp:745, player/xrr_player_wire.cpp:450	sync/xrr_chat.cpp:167	—
+75	PLAYER_VOICE	10	Голос і рація	лише таблиця	—	sync/xrr_voice_capture.cpp:269	—
+76	PEER_PROGRESS	1	Особисті дані та відновлення	є згадка	net/xrr_lan_session.cpp:735, player/xrr_peer_db.cpp:403	sync/xrr_peer_report.cpp:74	Гроші, ранг і репутація.
+77	PEER_PROGRESS_DELTA	1	Особисті дані та відновлення	лише таблиця	—	sync/xrr_peer_report.cpp:286	—
+78	PEER_STATS	1	Особисті дані та відновлення	лише таблиця	—	sync/xrr_peer_report.cpp:91	—
+79	PEER_CONDITION	1	Особисті дані та відновлення	лише таблиця	—	sync/xrr_peer_report.cpp:105	—
+80	PEER_VAR	1	Особисті дані та відновлення	є згадка	net/xrr_lan_session.cpp:741, player/xrr_peer_db.cpp:464	sync/xrr_peer_report.cpp:492	Лише ключ __xrr_inv_restore.
+81	PEER_PSTOR	1	Особисті дані та відновлення	лише таблиця	—	sync/xrr_join_sync.cpp:635	—
+82	PEER_DISGUISE	5	Маскування, фракції та ставлення	лише таблиця	—	sync/xrr_disguise_sync.cpp:89	—
+83	PEER_DISGUISE_INPUT	5	Маскування, фракції та ставлення	лише таблиця	—	sync/xrr_disguise_sync.cpp:168	—
+84	DISGUISE_EXPOSE	5	Маскування, фракції та ставлення	лише таблиця	—	sync/xrr_disguise_sync.cpp:241	—
+85	DISGUISE_SUSPICION	5	Маскування, фракції та ставлення	лише таблиця	—	sync/xrr_disguise_sync.cpp:295	—
+86	DISGUISE_MIRROR	5	Маскування, фракції та ставлення	лише таблиця	—	sync/xrr_disguise_sync.cpp:671	—
+87	PEER_FACTION_CHANGE	5	Маскування, фракції та ставлення	лише таблиця	—	sync/xrr_disguise_sync.cpp:118	—
+88	HOST_FACTION_SET	5	Маскування, фракції та ставлення	лише таблиця	—	sync/xrr_disguise_sync.cpp:149	—
+89	DISGUISE_RESTORE	5	Маскування, фракції та ставлення	лише таблиця	—	sync/xrr_disguise_sync.cpp:201	—
+90	ALIFE_ENTITY_ONLINE	5	Симуляція істот і бою	є згадка	mirror/xrr_creature_wire.cpp:134, net/xrr_lan_session.cpp:688	sync/xrr_alife_send.cpp:63	Також використовується під час початкового входу.
+91	ENTITY_OFFLINE	5	Симуляція істот і бою	є згадка	mirror/xrr_creature_wire.cpp:135, net/xrr_lan_session.cpp:2470	sync/xrr_alife_send.cpp:88	—
+92	ENTITY_RELEASED	5	Симуляція істот і бою	є згадка	mirror/xrr_creature_wire.cpp:135, net/xrr_lan_session.cpp:2471	sync/xrr_alife_send.cpp:71	—
+93	ALIFE_NPC_STATE_BULK	5	Симуляція істот і бою	є згадка	mirror/xrr_creature_wire.cpp:176, net/xrr_lan_session.cpp:693	ai/xrr_ai_broadcast.cpp:852	—
+94	ALIFE_NPC_SCRIPT_ANIM	5	Симуляція істот і бою	лише таблиця	—	sync/xrr_alife_send.cpp:201	—
+95	ALIFE_NPC_WEAPON_CHANGE	5	Симуляція істот і бою	є згадка	mirror/xrr_creature_wire.cpp:250, net/xrr_lan_session.cpp:695	sync/xrr_alife_send.cpp:175	—
+96	GRENADE_THROW	5	Симуляція істот і бою	лише таблиця	—	sync/xrr_grenade_send.cpp:98	—
+97	NPC_DIED	5	Симуляція істот і бою	є згадка	mirror/xrr_creature_wire.cpp:120, net/xrr_lan_session.cpp:2471	sync/xrr_alife_send.cpp:118	—
+98	PEER_NPC_KILLED	5	Симуляція істот і бою	лише таблиця	—	sync/xrr_alife_send.cpp:138	—
+99	PEER_NPC_HIT	5	Симуляція істот і бою	є згадка	mirror/xrr_creature_wire.cpp:287, net/xrr_lan_session.cpp:697	net/xrr_rpc_alife.cpp:355	—
+100	PEER_NPC_HIT_ECHO	5	Симуляція істот і бою	є згадка	mirror/xrr_creature_wire.cpp:311, net/xrr_lan_session.cpp:699	net/xrr_rpc_npc_hit.cpp:208	—
+101	PEER_NPC_USE	5	Симуляція істот і бою	лише таблиця	—	sync/xrr_npc_use.cpp:39	—
+102	NPC_HIT_PEER	5	Симуляція істот і бою	є згадка	mirror/xrr_creature_wire.cpp:339, net/xrr_lan_session.cpp:701	net/xrr_rpc_npc_hit.cpp:512	—
+103	NPC_SHOTS	5	Симуляція істот і бою	лише таблиця	—	ai/xrr_ai_broadcast.cpp:362	—
+104	MONSTER_CONTROL_EDGE	5	Симуляція істот і бою	лише таблиця	—	mirror/xrr_mirror_apply.cpp:895	—
+105	STALKER_PLANNER_EDGE	5	Симуляція істот і бою	лише таблиця	—	ai/xrr_ai_broadcast.cpp:598	—
+106	NPC_STATE_EDGE	5	Симуляція істот і бою	лише таблиця	—	mirror/xrr_mirror_apply.cpp:571	—
+107	NPC_EDGE_BATCH	5	Симуляція істот і бою	лише таблиця	—	ai/xrr_ai_broadcast.cpp:391	—
+108	MONSTER_ABILITY_EFFECT	5	Симуляція істот і бою	лише таблиця	—	net/xrr_rpc_monster_ability.cpp:90	—
+109	SOUND	5	Симуляція істот і бою	лише таблиця	—	sync/xrr_sound_send.cpp:29	—
+110	CORPSE_POSE	8	Фізика, об’єкти та руйнування	лише таблиця	—	sync/xrr_corpse_sync.cpp:275	—
+111	CORPSE_DRAG	8	Фізика, об’єкти та руйнування	лише таблиця	—	sync/xrr_corpse_sync.cpp:518	—
+112	NPC_LOCK	2	Доступ до NPC і стан діалогу	лише таблиця	—	sync/xrr_npc_lock.cpp:232	—
+113	NPC_LOCK_RESULT	2	Доступ до NPC і стан діалогу	лише таблиця	—	net/xrr_rpc_npc_trade.cpp:339	—
+114	NPC_UNLOCK	2	Доступ до NPC і стан діалогу	лише таблиця	—	sync/xrr_npc_lock.cpp:239	—
+115	NPC_FLAGS	2	Доступ до NPC і стан діалогу	лише таблиця	—	sync/xrr_npc_lock.cpp:155	—
+116	NPC_INFO_PORTION	2	Доступ до NPC і стан діалогу	лише таблиця	—	sync/xrr_npc_info_sync.cpp:103	—
+117	RELATION_SYNC	5	Маскування, фракції та ставлення	лише таблиця	—	sync/xrr_relation_sync.cpp:494	—
+118	PEER_GOODWILL	5	Маскування, фракції та ставлення	лише таблиця	—	net/xrr_net_manager.cpp:604	—
+119	COMMUNITY_RELATIONS	5	Маскування, фракції та ставлення	лише таблиця	—	sync/xrr_relation_sync.cpp:621	—
+120	NPC_COMMUNITY_CHANGE	5	Маскування, фракції та ставлення	лише таблиця	—	sync/xrr_relation_sync.cpp:695	—
+121	MAP_SPOT_DELTA	7	Карта, загони, мітки та чат	лише таблиця	—	sync/xrr_pda_sync.cpp:177	Координати напарників уже показує локальний HUD.
+122	SQUAD_REGISTRY	7	Карта, загони, мітки та чат	лише таблиця	—	sync/xrr_squad_sync.cpp:395	—
+123	MAP_MARK	7	Карта, загони, мітки та чат	лише таблиця	—	sync/xrr_map_mark_sync.cpp:157	—
+124	GAME_NEWS	3	Новини та сповіщення	лише таблиця	—	net/xrr_rpc_world.cpp:92	—
+125	PEER_SCREEN_MSG	3	Новини та сповіщення	лише таблиця	—	net/xrr_rpc_world.cpp:844	—
+126	SCRIPT_EVENT	11	Скриптові події та дії модів	лише таблиця	—	net/xrr_rpc_world.cpp:866	—
+127	STAT_INCREMENT	7	КПК, радіо, статистика та досягнення	лише таблиця	—	net/xrr_rpc_pda.cpp:490	—
+128	RANKING_REQUEST	7	КПК, радіо, статистика та досягнення	лише таблиця	—	net/xrr_rpc_pda.cpp:514	—
+129	RANKING_RESPONSE	7	КПК, радіо, статистика та досягнення	лише таблиця	—	net/xrr_rpc_pda.cpp:522	—
+130	PDA_STASH_REVEAL	7	Карта, загони, мітки та чат	лише таблиця	—	net/xrr_rpc_pda.cpp:530	—
+131	RF_BIND	7	КПК, радіо, статистика та досягнення	лише таблиця	—	net/xrr_rpc_pda.cpp:538	—
+132	RADIO_CHANNEL_STATE	7	КПК, радіо, статистика та досягнення	лише таблиця	—	net/xrr_rpc_world.cpp:434	—
+133	INTERACT	6	Світові дані, двері та логіка	є згадка	net/xrr_lan_session.cpp:714, sync/xrr_world_sync_wire.cpp:131	net/xrr_rpc_world.cpp:259	—
+134	LOGIC_SECTION	6	Світові дані, двері та логіка	є згадка	net/xrr_lan_session.cpp:2238, sync/xrr_world_sync_wire.cpp:159	net/xrr_rpc_world.cpp:338	Перевірено шлях для ph_door та ph_button.
+135	RESTRICTOR_EFFECT	6	Світові дані, двері та логіка	лише таблиця	—	net/xrr_rpc_world.cpp:388	—
+136	WORLD_OBJECT_SPAWN	8	Фізика, об’єкти та руйнування	лише таблиця	—	sync/xrr_world_objects.cpp:158	—
+137	WORLD_OBJECT_REMOVE	8	Фізика, об’єкти та руйнування	лише таблиця	—	sync/xrr_world_objects.cpp:176	—
+138	WORLD_FIXTURE	8	Фізика, об’єкти та руйнування	є згадка	net/xrr_lan_session.cpp:2468, sync/xrr_creation_rows.cpp:20	sync/xrr_creation_rows.cpp:136	Фільтр is_world_fixture обмежує набір об’єктів.
+139	ALIFE_TELEPORT	6	Мандрівки і телепортація	лише таблиця	—	sync/xrr_alife_teleport.cpp:102	—
+140	PEER_STASH_DEPLOY	2	Предмети, контейнери, гроші та лут	лише таблиця	—	sync/xrr_pda_sync.cpp:283	—
+141	DESPAWN_REQUEST	8	Фізика, об’єкти та руйнування	лише таблиця	—	net/xrr_rpc_world.cpp:550	—
+142	WORLD_USE_INTENT	11	Скриптові події та дії модів	лише таблиця	—	net/xrr_rpc_world.cpp:307	—
+143	MUTANT_LOOT	2	Предмети, контейнери, гроші та лут	лише таблиця	—	sync/xrr_mutant_loot_sync.cpp:28	—
+144	ITEM_SPAWN	2	Предмети, контейнери, гроші та лут	є згадка	net/xrr_lan_session.cpp:2544, sync/xrr_item_wire.cpp:96	sync/xrr_item_facts_host.cpp:293	—
+145	ITEM_MOVE	2	Предмети, контейнери, гроші та лут	є згадка	net/xrr_lan_session.cpp:2544, sync/xrr_item_wire.cpp:127	sync/xrr_item_facts_host.cpp:379	—
+146	ITEM_REMOVE	2	Предмети, контейнери, гроші та лут	є згадка	net/xrr_lan_session.cpp:2545, sync/xrr_item_wire.cpp:155	sync/xrr_item_facts_host.cpp:396	—
+147	ITEM_STATE	2	Предмети, контейнери, гроші та лут	є згадка	net/xrr_lan_session.cpp:2545, sync/xrr_item_wire.cpp:181	sync/xrr_item_facts_host.cpp:569	—
+148	CONTAINER_READY	2	Предмети, контейнери, гроші та лут	лише таблиця	—	sync/xrr_container_sync.cpp:614	—
+149	CONTAINER_OPEN	2	Предмети, контейнери, гроші та лут	лише таблиця	—	sync/xrr_container_sync.cpp:488	—
+150	ID_LEASE_GRANT	1	Вхід, зміна рівня й збереження	є згадка	core/xrr_id_space.cpp:32, net/xrr_lan_session.cpp:723	core/xrr_id_space.cpp:210	—
+151	ID_LEASE_REFILL	1	Вхід, зміна рівня й збереження	є згадка	core/xrr_id_space.cpp:69, net/xrr_lan_session.cpp:721	core/xrr_id_space.cpp:570	—
+152	STATIC_RELEASED	8	Фізика, об’єкти та руйнування	лише таблиця	—	sync/xrr_alife_send.cpp:470	—
+153	PHYS_STATE_BULK	8	Фізика, об’єкти та руйнування	лише таблиця	—	sync/xrr_physics_sync.cpp:772	—
+154	PHYS_IMPULSE	8	Фізика, об’єкти та руйнування	лише таблиця	—	sync/xrr_physics_sync.cpp:895	—
+155	PEER_DESTROYABLE_HIT	8	Фізика, об’єкти та руйнування	лише таблиця	—	sync/xrr_destroyable_sync.cpp:88	—
+156	DESTROYABLE_DESTROY	8	Фізика, об’єкти та руйнування	лише таблиця	—	sync/xrr_destroyable_sync.cpp:105	—
+157	EXPLOSIVE_EXPLODE	8	Фізика, об’єкти та руйнування	лише таблиця	—	sync/xrr_destroyable_sync.cpp:66	—
+158	PEER_MINE_PLANT	8	Фізика, об’єкти та руйнування	лише таблиця	—	net/xrr_rpc_world.cpp:1130	—
+159	ARTIFACT_POS	6	Час, погода, викиди, аномалії	лише таблиця	—	sync/xrr_artifact_sync.cpp:30	—
+160	ARTIFACT_REVEAL	6	Час, погода, викиди, аномалії	лише таблиця	—	sync/xrr_artifact_sync.cpp:265	—
+161	DETECTOR_BEEP	6	Час, погода, викиди, аномалії	лише таблиця	—	sync/xrr_artifact_sync.cpp:100	—
+162	TELE_GRAB	5	Симуляція істот і бою	лише таблиця	—	sync/xrr_telekinesis_sync.cpp:85	—
+163	TELE_RELEASE	5	Симуляція істот і бою	лише таблиця	—	sync/xrr_telekinesis_sync.cpp:101	—
+164	HELI_STATE	9	Техніка, турелі та гелікоптери	лише таблиця	—	sync/xrr_heli_sync.cpp:267	—
+165	HELI_LIFECYCLE	9	Техніка, турелі та гелікоптери	лише таблиця	—	sync/xrr_heli_sync.cpp:161	—
+166	PEER_HELI_HIT	9	Техніка, турелі та гелікоптери	лише таблиця	—	sync/xrr_heli_sync.cpp:145	—
+167	MOUNTED_GUN_STATE	9	Техніка, турелі та гелікоптери	лише таблиця	—	sync/xrr_mounted_gun_sync.cpp:161	—
+168	VEHICLE_SEAT	9	Техніка, турелі та гелікоптери	лише таблиця	—	sync/xrr_vehicle_sync.cpp:1038	—
+169	VEHICLE_STATE	9	Техніка, турелі та гелікоптери	лише таблиця	—	sync/xrr_vehicle_sync.cpp:678	—
+170	VEHICLE_DAMAGE	9	Техніка, турелі та гелікоптери	лише таблиця	—	sync/xrr_vehicle_sync.cpp:870	—
+171	INFO_PORTION_DISABLE	3	Журнал, інфопорції та винагороди	є згадка	net/xrr_lan_session.cpp:2198, sync/xrr_env_wire.cpp:135	net/xrr_rpc_join.cpp:288	—
+172	ACHIEVEMENT_EARNED	7	КПК, радіо, статистика та досягнення	лише таблиця	—	sync/xrr_achievement_sync.cpp:54	—
+173	ROUTE_OPENED	6	Мандрівки і телепортація	лише таблиця	—	sync/xrr_route_sync.cpp:96	—
+174	ENCYCLOPEDIA_UNLOCKED	7	КПК, радіо, статистика та досягнення	лише таблиця	—	sync/xrr_encyclopedia_sync.cpp:35	—
+175	HELLO_ACCEPTED	0	З’єднання та вибір персонажа	розширення VK	net/xrr_lan_session.cpp:26	—	—
+176	PEER_CHARACTER_ACCEPTED	0	З’єднання та вибір персонажа	розширення VK	net/xrr_lan_session.cpp:32	—	—

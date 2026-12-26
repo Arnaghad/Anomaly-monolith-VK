@@ -13,6 +13,7 @@
 #include <algorithm>
 using std::max;
 using std::min;
+#include <cctype>
 #include <objidl.h>
 #include <gdiplus.h>
 
@@ -20,6 +21,7 @@ using std::min;
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <vector>
@@ -403,11 +405,76 @@ bool apply_and_save_settings(LauncherApp& app, bool show_error_dialog)
     return true;
 }
 
+bool should_enable_steam_overlay_env(const fs::path& root_dir)
+{
+    auto trim = [](std::string_view s) -> std::string
+    {
+        while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front())))
+            s.remove_prefix(1);
+        while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back())))
+            s.remove_suffix(1);
+        return std::string(s);
+    };
+    auto lower = [](std::string_view s) -> std::string
+    {
+        std::string out(s);
+        for (char& c : out)
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return out;
+    };
+    auto parse_bool = [&](std::string_view line, std::string_view key, bool& out_val)
+    {
+        const std::string t = trim(line);
+        if (t.empty() || t[0] == ';' || t[0] == '#')
+            return;
+        if (t.size() <= key.size() || lower(std::string_view(t).substr(0, key.size())) != key ||
+            !std::isspace(static_cast<unsigned char>(t[key.size()])))
+            return;
+        const std::string v = lower(trim(std::string_view(t).substr(key.size())));
+        if (v == "on" || v == "1" || v == "true")
+            out_val = true;
+        else if (v == "off" || v == "0" || v == "false")
+            out_val = false;
+    };
+
+    std::error_code ec;
+    const fs::path ltx_path = root_dir / L"appdata" / L"user.ltx";
+    if (!fs::is_regular_file(ltx_path, ec))
+        return false;
+    std::ifstream in(ltx_path);
+    if (!in)
+        return false;
+    bool online = true;
+    bool steam = false;
+    std::string line;
+    while (std::getline(in, line))
+    {
+        parse_bool(line, "xrr_online", online);
+        parse_bool(line, "xrr_steam", steam);
+    }
+    return online && steam;
+}
+
+void prepare_steam_overlay_env_for_child(const fs::path& root_dir)
+{
+    if (!should_enable_steam_overlay_env(root_dir))
+        return;
+    SetEnvironmentVariableW(L"SteamAppId", L"41700");
+    SetEnvironmentVariableW(L"SteamGameId", L"41700");
+    SetEnvironmentVariableW(L"SteamOverlayGameId", L"41700");
+    wchar_t disabled_buf[8]{};
+    const DWORD n = GetEnvironmentVariableW(L"DISABLE_VK_LAYER_VALVE_steam_overlay_1", disabled_buf, 8);
+    if (n == 0 || std::wcscmp(disabled_buf, L"1") != 0)
+        SetEnvironmentVariableW(L"ENABLE_VK_LAYER_VALVE_steam_overlay_1", L"1");
+}
+
 void on_play_clicked(LauncherApp& app)
 {
     app.settings.avx_support = effective_avx_support(app.settings.avx_support, cpu_supports_x86_64_v3());
     if (!apply_and_save_settings(app, true))
         return;
+
+    prepare_steam_overlay_env_for_child(app.root_dir);
 
     const std::wstring exe_name = utf8_to_wide(target_engine_exe_name(app.settings.renderer, app.settings.avx_support));
     const fs::path exe_path = app.root_dir / L"bin" / exe_name;

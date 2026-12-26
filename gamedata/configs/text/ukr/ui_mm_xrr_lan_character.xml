@@ -4,6 +4,8 @@
     <string id="ui_xrr_lan_character_submitting"><text>Очікуємо підтвердження від хоста</text></string>
     <string id="ui_xrr_lan_character_selected"><text>Хост підтвердив вибір «%s»</text></string>
     <string id="ui_xrr_lan_character_failed"><text>Не вдалося надіслати вибір. Спробуй ще раз.</text></string>
+    <string id="ui_xrr_lan_character_name_required"><text>Введи ім'я персонажа.</text></string>
+    <string id="ui_xrr_lan_character_invalid_loadout"><text>Некоректний стартовий лут або гроші для налаштувань хоста.</text></string>
     <string id="ui_xrr_lan_character_leave"><text>Покинути сесію</text></string>
     <string id="ui_xrr_lan_faction_stalker"><text>Одинаки</text></string>
     <string id="ui_xrr_lan_faction_bandit"><text>Бандити</text></string>
@@ -14,4 +16,8 @@
     <string id="ui_xrr_lan_faction_army"><text>Військові</text></string>
     <string id="ui_xrr_lan_faction_ecolog"><text>Науковці</text></string>
     <string id="ui_xrr_lan_faction_monolith"><text>Моноліт</text></string>
+    <string id="ui_xrr_lan_faction_renegade"><text>Ренегати</text></string>
+    <string id="ui_xrr_lan_faction_greh"><text>Гріх</text></string>
+    <string id="ui_xrr_lan_faction_isg"><text>ООНПГ</text></string>
+    <string id="ui_xrr_lan_faction_zombied"><text>Зомбовані</text></string>
 </string_table>

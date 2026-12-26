@@ -164,6 +164,21 @@ void CPHFracturesHolder::SplitProcess(CPHElement* element, ELEMENT_PAIR_VECTOR& 
 	}
 }
 
+bool CPHFracturesHolder::ForceBreak(u16 bone)
+{
+	bool found = false;
+	for (auto& f : m_fractures)
+	{
+		if (f.m_bone_id == bone)
+		{
+			f.m_breaked = true;
+			m_has_breaks = true;
+			found = true;
+		}
+	}
+	return found;
+}
+
 void CPHFracturesHolder::InitNewElement(CPHElement* element, const Fmatrix& shift_pivot, float density)
 {
 	element->CreateSimulBase();

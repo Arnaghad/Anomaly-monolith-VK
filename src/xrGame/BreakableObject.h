@@ -53,6 +53,7 @@ public:
 	virtual void net_Export(NET_Packet& P);
 	virtual void net_Import(NET_Packet& P);
 	virtual BOOL UsedAI_Locations();
+	void ForceBreak();
 private:
 	void Init();
 	void CreateUnbroken();

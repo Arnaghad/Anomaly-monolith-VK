@@ -407,9 +407,13 @@ def generate_derussified_textures(
         im0 = Image.open(io.BytesIO(want["textures/drink/drink_cigar0.dds"])).convert("RGBA")
         bg_w = im0.getpixel((100, 458))
         d0 = ImageDraw.Draw(im0)
-        font_reg_path = "/usr/share/fonts/google-noto/NotoSans-Regular.ttf"
-        font_bold_path = "/usr/share/fonts/google-noto/NotoSans-Bold.ttf"
-        font_s = ImageFont.truetype(font_reg_path if os.path.exists(font_reg_path) else font_bold_path, 9)
+        # Pillow searches the platform's installed fonts by filename.
+        font_reg_path = os.environ.get("XRAY_NOTO_REGULAR", "NotoSans-Regular.ttf")
+        font_bold_path = os.environ.get("XRAY_NOTO_BOLD", "NotoSans-Bold.ttf")
+        try:
+            font_s = ImageFont.truetype(font_reg_path, 9)
+        except OSError:
+            font_s = ImageFont.truetype(font_bold_path, 9)
         font_b = ImageFont.truetype(font_bold_path, 12)
         d0.rectangle((6, 463, 208, 494), fill=bg_w)
         d0.rectangle((304, 463, 506, 494), fill=bg_w)
@@ -1091,11 +1095,12 @@ def main() -> None:
     mode.add_argument("--apply", action="store_true")
     mode.add_argument("--refresh-overrides", action="store_true",
                       help="Refresh localized text, scripts, textures and mercenary voices")
-    p.add_argument("--anomaly-dir", default="/home/hturuta/Stalker/Anomaly")
-    p.add_argument("--monolith-dir", default="/home/hturuta/Stalker/anomaly-monolith-vk")
-    p.add_argument("--ukrainizator-dir", default="/home/hturuta/Stalker/Ukrainizator Anomaly v16-02-25")
-    p.add_argument("--gamma-dir", default="/home/hturuta/Stalker/UA Localization GAMMA-095_v3.21_(26.10.26)_Trend")
-    p.add_argument("--uavoices-dir", default="/home/hturuta/Stalker/UA-Voices")
+    repo = Path(__file__).resolve().parents[1]
+    p.add_argument("--anomaly-dir", default=repo.parent / "Anomaly")
+    p.add_argument("--monolith-dir", default=repo)
+    p.add_argument("--ukrainizator-dir", default=repo.parent / "Ukrainizator Anomaly v16-02-25")
+    p.add_argument("--gamma-dir", default=repo.parent / "UA Localization GAMMA-095_v3.21_(26.10.26)_Trend")
+    p.add_argument("--uavoices-dir", default=repo.parent / "UA-Voices")
     args = p.parse_args()
     if args.refresh_overrides:
         refresh_game_overrides(Path(args.anomaly_dir),

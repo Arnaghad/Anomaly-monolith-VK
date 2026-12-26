@@ -17,6 +17,9 @@
 #include "alife_registry_wrappers.h"
 #include "script_callback_ex.h"
 #include "game_object_space.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_creatures.h"
+#endif
 
 void CInventoryOwner::OnEvent(NET_Packet& P, u16 type)
 {
@@ -58,6 +61,11 @@ bool CInventoryOwner::OnReceiveInfo(shared_str info_id) const
 		Msg("[%s] Received Info [%s]", Name(), *info_id);
 #endif
 
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (info_id.size() && object_id() != 0)
+		xrr::on_host_npc_info_portion(object_id(), info_id.c_str(), true);
+#endif
+
 	return true;
 }
 #ifdef DEBUG
@@ -91,6 +99,10 @@ void CInventoryOwner::OnDisableInfo(shared_str info_id) const
 	KNOWN_INFO_VECTOR_IT it = std::find_if(known_info.begin(), known_info.end(), CFindByIDPred(info_id));
 	if (known_info.end() == it) return;
 	known_info.erase(it);
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (info_id.size() && object_id() != 0)
+		xrr::on_host_npc_info_portion(object_id(), info_id.c_str(), false);
+#endif
 }
 
 void CInventoryOwner::TransferInfo(shared_str info_id, bool add_info) const

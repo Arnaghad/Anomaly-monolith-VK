@@ -190,7 +190,7 @@ public:
 	void CalculateWallmarks();
 
 #ifndef XRAY_NATIVE_R5
-	void RenderWallmark(intrusive_ptr<CSkeletonWallmark> wm, FVF::LIT* & verts);
+	void RenderWallmark(intrusive_ptr<CSkeletonWallmark> wm, FVF::LIT* & verts, u32 first_face, u32 faces);
 #endif
 	void ClearWallmarks();
 public:

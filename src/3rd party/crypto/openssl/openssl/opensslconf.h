@@ -107,8 +107,8 @@
 
 #if !(defined(VMS) || defined(__VMS)) /* VMS uses logical names instead */
 #if defined(HEADER_CRYPTLIB_H) && !defined(OPENSSLDIR)
-#define ENGINESDIR "G:/libraries/openssl/lib/engines"
-#define OPENSSLDIR "G:/libraries/openssl/ssl"
+/* The embedded build has no system-wide engine directory. */
+#define OPENSSLDIR "ssl"
 #endif
 #endif
 

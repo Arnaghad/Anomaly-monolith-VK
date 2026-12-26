@@ -3236,6 +3236,12 @@ gpu_level_scene vk_scene_renderer::upload_level(
             b.decal_bias_mode = sh.terrain_details[0].empty()
                 ? classify_decal_bias_mode(sh_lo, tx_lo, b.is_water)
                 : 0;
+            // Ground litter uses def_aref, but its distant mips store fractional
+            // coverage (e.g. decail_kamni peaks at 189/255 at 4x4). The solid
+            // 200/255 cutout would discard the entire layer over the road.
+            if (pass == scene_material_pass::alpha_test && b.decal_bias_mode == 1
+                && !ve.has_tree_xform && contains_any(tx_lo, {"decal", "decail"}))
+                b.pass = scene_material_pass::transparent;
             if (pass == scene_material_pass::sun_shadow_only)
             {
                 b.diffuse_tex = b.lmap1_tex = b.lmap2_tex = white;

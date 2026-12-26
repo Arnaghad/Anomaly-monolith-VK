@@ -25,4 +25,10 @@ void queue_local_forced_task(ForcedTaskEvent event);
 std::vector<JoinTaskBulk> capture_host_task_bulks();
 std::vector<TaskSyncEvent> take_local_task_events();
 void apply_remote_task_event(const TaskSyncEvent& event, bool is_host);
+
+QuestListResponse capture_host_quest_list(std::uint16_t npc_id);
+bool apply_host_quest_accept(std::uint16_t npc_id, std::string_view task_id);
+bool apply_host_quest_skip(std::uint16_t npc_id, std::string_view task_id);
+void apply_guest_quest_list(const QuestListResponse& rsp);
+void apply_guest_quest_reward(const QuestReward& reward);
 }

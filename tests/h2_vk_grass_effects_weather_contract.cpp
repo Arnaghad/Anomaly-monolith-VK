@@ -1,4 +1,5 @@
 #include "effects/vk_detail_grass.h"
+#include "effects/grass_window.h"
 #include "effects/vk_environment_weather.h"
 #include "effects/vk_particles_wallmarks.h"
 #include "rhi/shader_compiler.h"
@@ -109,6 +110,48 @@ void read_rgb(vulkan::vulkan_backend::captured_frame const& frame, u32 x, u32 y,
 
 int main()
 {
+    // Cross both sides of a dense patch in quarter-metre camera steps.
+    {
+        vulkan::grass_window window;
+        float eye[3] = {};
+        float coverage = 70.0f;
+        auto rebuild = [&](float radius) { return std::min(coverage, radius + window.max_travel); };
+        check(window.update(eye, 0.46f, 1.f, 150.f, rebuild) && window.visible_radius == 60.f,
+            "capped grass reserves camera travel");
+        for (int i = 1; i <= 90; ++i)
+        {
+            float const previous = window.visible_radius;
+            eye[0] += 0.25f;
+            coverage = i <= 41 ? 60.f : 70.f;
+            bool const refreshed = window.update(eye, 0.46f, 1.f, 150.f, rebuild);
+            check(refreshed == (i % 41 == 0), "grass cache only recenters beyond the guard band");
+            check(std::abs(previous - window.visible_radius) <= 0.25f, "no fade jump on grass recenter");
+            check(window.visible_radius + eye[0] - window.center[0] <= window.coverage,
+                "camera fade stays inside the cached grass disk");
+            if (i == 80)
+                check(window.visible_radius == 50.f, "fade follows reduced grass budget");
+        }
+        check(window.visible_radius > 50.f, "grass range recovers in sparse areas");
+        coverage = 110.f;
+        check(window.update(eye, 0.55f, 1.f, 100.f, rebuild) && window.visible_radius == 100.f,
+            "uncapped grass keeps the configured draw radius");
+        eye[2] += 10.f;
+        check(!window.update(eye, 0.55f, 1.f, 100.f, rebuild) && window.visible_radius == 100.f,
+            "default preset has enough cached grass at the edge of the travel limit");
+        check(!window.update(eye, 0.55f, 1.f, 100.f, rebuild) && window.visible_radius == 100.f,
+            "stationary camera leaves the grass window unchanged");
+        coverage = 8.f;
+        check(window.update(eye, 0.04f, 1.f, 10.f, rebuild) && window.visible_radius < 8.f,
+            "small dense window does not force a twelve metre minimum");
+        eye[2] += 2.f;
+        check(window.update(eye, 0.04f, 1.f, 10.f, rebuild), "short window refreshes before leaving cached grass");
+        check(window.update(eye, 0.04f, 1.f, 0.f, [](float) { return 0.f; }) && window.visible_radius == 0.f,
+            "zero radius disables grass");
+        eye[0] += 20.f;
+        check(!window.update(eye, 0.04f, 1.f, 0.f, rebuild) && window.visible_radius == 0.f,
+            "moving with grass disabled does not rebuild the cache");
+    }
+
     // 1. Verify BOTH DETAIL_VERSION_3 & DETAIL_VERSION_4 level.details parsing
     for (u32 ver : {3u, 4u})
     {

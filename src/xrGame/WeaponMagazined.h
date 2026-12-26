@@ -68,6 +68,7 @@ protected:
 	void __stdcall UpdateSoundsPositions();
 
 	bool TryReload();
+	bool TryStartShotgunUnjam();
 
 private:
 	LPCSTR empty_click_layer;
@@ -87,6 +88,13 @@ protected:
 public:
 	CWeaponMagazined(ESoundTypes eSoundType = SOUND_TYPE_WEAPON_SUBMACHINEGUN);
 	virtual ~CWeaponMagazined();
+#ifdef XRAY_ENABLE_XRRAZOM
+	void xrr_play_remote_shot()
+	{
+		PlaySoundShot();
+		StartFlameParticles();
+	}
+#endif
 
 	virtual void Load(LPCSTR section);
 	void LoadSilencerKoeffs();

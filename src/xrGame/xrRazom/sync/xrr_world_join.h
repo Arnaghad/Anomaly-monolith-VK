@@ -76,6 +76,7 @@ struct WorldCreateBundle
     std::uint8_t world_modes = 0;
     WireBytes m_data;
     std::uint64_t mdata_at = 0;
+    bool restore_expected = false;
 };
 
 std::expected<WireBytes, const char*> encode_load_level(const LoadLevelTarget& target);

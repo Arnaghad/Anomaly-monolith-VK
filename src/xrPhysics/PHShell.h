@@ -192,6 +192,7 @@ public:
 	virtual void SplitterHolderActivate();
 	virtual void SplitterHolderDeactivate();
 	virtual void SplitProcess(PHSHELL_PAIR_VECTOR& out_shels);
+	virtual bool ForceBreak(u16 bone) { return m_spliter_holder && m_spliter_holder->ForceBreak(bone); }
 	virtual void BlockBreaking() { if (m_spliter_holder)m_spliter_holder->SetUnbreakable(); }
 	virtual void UnblockBreaking() { if (m_spliter_holder)m_spliter_holder->SetBreakable(); }
 	virtual bool IsBreakingBlocked() { return m_spliter_holder && m_spliter_holder->IsUnbreakable(); }

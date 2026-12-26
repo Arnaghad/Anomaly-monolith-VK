@@ -912,6 +912,7 @@ public:
     float GetVisibility();
     void SetVisibilityValue(float value);
     void SetVisibilityFromObject(u16 who_id, float value);
+    virtual MotionID xrr_head_motion() { return MotionID(); }
 
 public:
     DECLARE_SCRIPT_REGISTER_FUNCTION

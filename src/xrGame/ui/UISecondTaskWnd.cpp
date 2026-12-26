@@ -25,6 +25,7 @@
 #include "../GameTaskDefs.h"
 #include "../GameTask.h"
 #include "../map_location.h"
+#include "../map_marks.h"
 #include "UIInventoryUtilities.h"
 #include "../string_table.h"
 #include "../Level.h"
@@ -312,6 +313,7 @@ void UITaskListWndItem::SendMessage(CUIWindow* pWnd, s16 msg, void* pData)
 	{
 		if (msg == BUTTON_DOWN)
 		{
+			MapMarks().select(0);
 			Level().GameTaskManager().SetActiveTask(m_task);
 			return;
 		}

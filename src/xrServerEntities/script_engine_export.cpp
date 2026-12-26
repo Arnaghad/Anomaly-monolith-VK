@@ -22,6 +22,10 @@
 #include "ui/UIListBox.h"
 #include "ai/crow/ai_crow.h"
 #include "map_manager.h"
+#ifndef XRSE_FACTORY_EXPORTS
+#include "map_marks.h"
+#include "map_sticky_pointers.h"
+#endif
 #include "ui/UIActorMenu.h"
 #include "ui/UIMainIngameWnd.h"
 #include "ui/UIPdaWnd.h"
@@ -90,6 +94,8 @@ void export_classes	(lua_State *L)
 	CHolderCustom::script_register(L);
 	key_binding_registrator::script_register(L);
 	CLevel::script_register(L);
+	CMapMarkManager::script_register(L);
+	sticky_pointers::script_register(L);
 	gamespy_gp_login_operation_cb::script_register(L);
 	gamespy_gp_login_manager::script_register(L);
 	CMemoryInfo::script_register(L);

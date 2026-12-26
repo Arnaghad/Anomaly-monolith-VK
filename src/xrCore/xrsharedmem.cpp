@@ -73,7 +73,12 @@ void smem_container::dump()
 	cs.Enter();
 	cdb::iterator it = container.begin();
 	cdb::iterator end = container.end();
-	FILE* F = fopen("x:\\$smem_dump$.txt", "w");
+	FILE* F = fopen("$smem_dump$.txt", "w");
+	if (!F)
+	{
+		cs.Leave();
+		return;
+	}
 	for (; it != end; it++)
 		fprintf(F, "%4u : crc[%6x], %u bytes\n", (*it)->dwReference.load(std::memory_order_relaxed), (*it)->dwCRC, (*it)->dwLength);
 	fclose(F);

@@ -17,6 +17,9 @@
 #include "psy_dog_state_manager.h"
 #include "../../../alife_object_registry.h"
 #include "../../../../xrServerEntities/xrServer_Objects_ALife_Monsters.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "../../../xrRazom/bridge/xrr_bridge_creatures.h"
+#endif
 
 CPsyDog::CPsyDog()
 {
@@ -288,7 +291,15 @@ void CPsyDogPhantom::Think()
 	CParticlesPlayer::StartParticles(m_particles_appear, Fvector().set(0.0f, 0.1f, 0.0f), ID());
 
 	if (EnemyMan.get_enemy() != Actor())
+	{
+#ifdef XRAY_ENABLE_XRRAZOM
+		if (const auto* enemy = EnemyMan.get_enemy())
+			xrr::on_host_monster_ability(
+				m_parent ? m_parent->ID() : ID(), enemy->ID(), 6u /*pseudodog_psy*/, 1.f,
+				static_cast<std::uint32_t>(m_appear_effector.time * 1000.f));
+#endif
 		return;
+	}
 
 	Actor()->Cameras().AddCamEffector(xr_new<CMonsterEffectorHit>(m_appear_effector.ce_time,
 	                                                              m_appear_effector.ce_amplitude,

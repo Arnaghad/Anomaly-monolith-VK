@@ -41,6 +41,7 @@ public:
 	virtual void Enable(bool status);
 
 	void SetPasswordMode(bool mode = true);
+	static bool IsAnyInputFocused();
 
 protected:
 	void Register_callbacks();
@@ -62,6 +63,8 @@ protected:
 	u32 m_last_key_state_time;
 	char m_out_str[EDIT_BUF_SIZE];
 	float m_dx_cur;
+
+	void SetFocusTracked(bool focus);
 
 	bool m_bInputFocus;
 	bool m_force_update;

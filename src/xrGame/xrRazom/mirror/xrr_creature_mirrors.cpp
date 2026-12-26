@@ -1,23 +1,33 @@
 #include "../../StdAfx.h"
 #include "../../Actor.h"
+#include "../../ActorEffector.h"
 #include "../../CustomMonster.h"
 #include "../../GameObject.h"
 #include "../../Hit.h"
 #include "../../Inventory.h"
+#include "../../InventoryOwner.h"
 #include "../../Level.h"
+#include "../../PhysicsShellHolder.h"
 #include "../../Weapon.h"
+#include "../../WeaponMagazined.h"
+#include "../../ai/monsters/ai_monster_effector.h"
 #include "../../ai/stalker/ai_stalker.h"
 #include "../../ai_object_location.h"
 #include "../../ai_space.h"
 #include "../../alife_object_registry.h"
 #include "../../alife_simulator.h"
+#include "../../character_community.h"
 #include "../../game_graph.h"
 #include "../../game_level_cross_table.h"
 #include "../../inventory_item.h"
 #include "../../level_graph.h"
+#include "../../relation_registry.h"
+#include "../../stalker_animation_manager.h"
 #include "../../xrServer.h"
+#include "../../../xrPhysics/PhysicsShell.h"
 #include "../bridge/xrr_bridge_creatures.h"
 #include "../core/xrr_id_space.h"
+#include "../player/xrr_peer_avatar.h"
 #include "../sync/xrr_creation_rows_engine.h"
 #include "../sync/xrr_mirror_map.h"
 #include "../sync/xrr_world_rows_codec.h"
@@ -89,6 +99,47 @@ struct MirrorRuntimeState
 
 std::unordered_map<u16, HostSentState> host_last_sent;
 std::unordered_map<u16, MirrorRuntimeState> mirror_states;
+struct ActiveNpcSound
+{
+    ref_sound sound;
+    u16 entity_id = no_entity_id;
+};
+std::vector<ActiveNpcSound> active_npc_sounds;
+constexpr std::size_t max_active_npc_sounds = 32;
+struct ActiveMirrorTele
+{
+    u16 caster_id = no_entity_id;
+    Fvector target_pos{};
+    Fvector target_vel{};
+};
+std::unordered_map<u16, ActiveMirrorTele> active_mirror_tele;
+
+void restore_mirror_tele_object(u16 object_id)
+{
+    if (!g_pGameLevel)
+        return;
+    if (auto* holder = smart_cast<CPhysicsShellHolder*>(Level().Objects.net_Find(object_id));
+        holder && !holder->getDestroy() && holder->PPhysicsShell() && holder->PPhysicsShell()->isActive())
+    {
+        holder->PPhysicsShell()->set_ApplyByGravity(true);
+    }
+}
+
+void set_entity_community_direct(CGameObject* obj, std::string_view community)
+{
+    if (!obj || obj->getDestroy() || community.empty())
+        return;
+    auto* inv_owner = smart_cast<CInventoryOwner*>(obj);
+    auto* ea = smart_cast<CEntityAlive*>(obj);
+    if (!inv_owner || !ea)
+        return;
+    std::string comm_str(community);
+    const CHARACTER_COMMUNITY_INDEX idx =
+        CHARACTER_COMMUNITY::IdToIndex(shared_str(comm_str.c_str()), NO_COMMUNITY_INDEX, true);
+    if (idx == NO_COMMUNITY_INDEX)
+        return;
+    inv_owner->SetCommunity(idx);
+}
 
 float wrap_angle_signed(float angle)
 {
@@ -1034,6 +1085,314 @@ void apply_peer_actor_hit(const CreatureHit& hit, std::uint16_t host_avatar_id)
     actor->Hit(&HDS);
 }
 
+void apply_peer_npc_script_anim(const NpcScriptAnim& anim)
+{
+    if (!g_pGameLevel || !mirrors.contains(anim.npc_id))
+        return;
+    auto* stalker = smart_cast<CAI_Stalker*>(Level().Objects.net_Find(anim.npc_id));
+    if (!stalker || stalker->getDestroy() || !stalker->g_Alive())
+        return;
+    if (anim.flags == npc_script_anim_clear_all)
+    {
+        stalker->animation().clear_script_animations();
+        return;
+    }
+    if (anim.anim_name.empty())
+        return;
+    stalker->animation().add_script_animation(
+        anim.anim_name.c_str(), (anim.flags & 1u) != 0, (anim.flags & 2u) != 0);
+}
+
+void apply_peer_npc_shots(const NpcShots& shots)
+{
+    if (!g_pGameLevel || !mirrors.contains(shots.npc_id))
+        return;
+    auto* stalker = smart_cast<CAI_Stalker*>(Level().Objects.net_Find(shots.npc_id));
+    if (!stalker || stalker->getDestroy() || !stalker->g_Alive())
+        return;
+    if (auto* wpn = smart_cast<CWeaponMagazined*>(stalker->inventory().ActiveItem()); wpn && !wpn->getDestroy())
+        wpn->xrr_play_remote_shot();
+}
+
+void apply_peer_npc_grenade_throw(const NpcGrenadeThrow& grenade)
+{
+    if (!g_pGameLevel || grenade.section.empty() || !pSettings->section_exist(grenade.section.c_str()))
+        return;
+    auto* alife = const_cast<CALifeSimulator*>(ai().get_alife());
+    if (!alife || !Level().Server)
+        return;
+    CObject* thrower = Level().Objects.net_Find(grenade.thrower_id);
+    if (!thrower || thrower->getDestroy())
+        return;
+    auto* g_thrower = smart_cast<CGameObject*>(thrower);
+    if (!g_thrower)
+        return;
+    Fvector pos;
+    pos.set(grenade.origin.x, grenade.origin.y, grenade.origin.z);
+    if (CSE_Abstract* tmpl = alife->spawn_item(
+            grenade.section.c_str(), pos,
+            g_thrower->ai_location().level_vertex_id(),
+            g_thrower->ai_location().game_vertex_id(),
+            0xffff, false))
+    {
+        if (auto* ao = smart_cast<CSE_ALifeObject*>(tmpl))
+            ao->m_flags.set(CSE_ALifeObject::flCanSave, FALSE);
+        tmpl->s_flags.set(creature_mirror_spawn_flag, TRUE);
+        NET_Packet packet;
+        packet.w_begin(M_SPAWN);
+        packet.w_stringZ(grenade.section.c_str());
+        tmpl->Spawn_Write(packet, FALSE);
+        Level().Server->FreeID(tmpl->ID, 0);
+        F_entity_Destroy(tmpl);
+        ClientID cid;
+        cid.set(0xffff);
+        u16 dummy = 0;
+        packet.r_begin(dummy);
+        if (CSE_Abstract* spawned = Level().Server->Process_spawn(packet, cid))
+        {
+            if (auto* holder = smart_cast<CPhysicsShellHolder*>(Level().Objects.net_Find(spawned->ID));
+                holder && holder->PPhysicsShell() && holder->PPhysicsShell()->isActive())
+            {
+                Fvector vel;
+                vel.set(grenade.vel.x, grenade.vel.y, grenade.vel.z);
+                holder->PPhysicsShell()->set_LinearVel(vel);
+            }
+        }
+    }
+}
+
+void apply_peer_npc_state_edge(const NpcStateEdge& edge)
+{
+    if (!g_pGameLevel || !mirrors.contains(edge.npc_id))
+        return;
+    auto* monster = smart_cast<CCustomMonster*>(Level().Objects.net_Find(edge.npc_id));
+    if (!monster || monster->getDestroy())
+        return;
+    switch (edge.action)
+    {
+    case NpcEdgeAction::invuln_on:
+        monster->invulnerable(true);
+        break;
+    case NpcEdgeAction::invuln_off:
+        monster->invulnerable(false);
+        break;
+    case NpcEdgeAction::reload:
+        if (auto* stalker = smart_cast<CAI_Stalker*>(monster))
+            if (auto* wpn = smart_cast<CWeapon*>(stalker->inventory().ActiveItem()); wpn && !wpn->getDestroy())
+                wpn->SwitchState(CWeapon::eReload);
+        break;
+    case NpcEdgeAction::idle:
+        if (auto* stalker = smart_cast<CAI_Stalker*>(monster))
+            if (auto* wpn = smart_cast<CWeapon*>(stalker->inventory().ActiveItem());
+                wpn && !wpn->getDestroy() && wpn->GetState() == CWeapon::eReload)
+                wpn->SwitchState(CWeapon::eIdle);
+        break;
+    }
+}
+
+void apply_peer_monster_ability(const MonsterAbilityEffect& effect)
+{
+    if (!g_pGameLevel)
+        return;
+    CActor* actor = Actor();
+    if (!actor || actor->getDestroy() || !actor->g_Alive())
+        return;
+    const float k = std::clamp(effect.intensity, 0.f, 3.f);
+    const float life_sec = std::clamp(
+        effect.duration_ms > 0 ? (static_cast<float>(effect.duration_ms) / 1000.f) : 1.5f, 0.25f, 10.f);
+    SPPInfo ppi;
+    ppi.duality.h = 0.f;
+    ppi.duality.v = 0.f;
+    ppi.gray = 0.f;
+    ppi.blur = 0.f;
+    ppi.noise.intensity = 0.f;
+    ppi.noise.grain = 0.5f;
+    ppi.noise.fps = 25.f;
+    ppi.color_base.set(0.5f, 0.5f, 0.5f);
+    ppi.color_gray.set(0.3f, 0.3f, 0.3f);
+    ppi.color_add.set(0.f, 0.f, 0.f);
+    switch (effect.kind)
+    {
+    case MonsterAbilityKind::controller_psy:
+        ppi.duality.h = 0.04f * k;
+        ppi.duality.v = 0.04f * k;
+        ppi.blur = 0.35f * k;
+        ppi.noise.intensity = 0.55f * k;
+        ppi.color_add.set(0.15f * k, 0.05f * k, 0.20f * k);
+        actor->Cameras().AddCamEffector(xr_new<CMonsterEffectorHit>(life_sec * 0.6f, 0.08f * k, 4.f, 0.8f * k));
+        actor->Cameras().AddPPEffector(xr_new<CMonsterEffector>(ppi, life_sec, 0.15f, 0.35f));
+        break;
+    case MonsterAbilityKind::bloodsucker_vampire:
+        ppi.gray = 0.3f * k;
+        ppi.blur = 0.4f * k;
+        ppi.color_add.set(0.25f * k, 0.02f, 0.02f);
+        actor->Cameras().AddCamEffector(xr_new<CMonsterEffectorHit>(life_sec * 0.5f, 0.10f * k, 3.f, 0.9f * k));
+        actor->Cameras().AddPPEffector(xr_new<CMonsterEffector>(ppi, life_sec, 0.10f, 0.40f));
+        break;
+    case MonsterAbilityKind::burer_gravi:
+    case MonsterAbilityKind::burer_tele:
+    case MonsterAbilityKind::polter_throw:
+        ppi.blur = 0.25f * k;
+        ppi.duality.h = 0.02f * k;
+        actor->Cameras().AddCamEffector(xr_new<CMonsterEffectorHit>(0.45f, 0.12f * k, 3.f, 1.0f * k));
+        actor->Cameras().AddPPEffector(xr_new<CMonsterEffector>(ppi, std::min(life_sec, 2.f), 0.10f, 0.40f));
+        break;
+    case MonsterAbilityKind::pseudodog_psy:
+        ppi.duality.h = 0.03f * k;
+        ppi.noise.intensity = 0.35f * k;
+        ppi.color_add.set(0.10f * k, 0.10f * k, 0.05f * k);
+        actor->Cameras().AddCamEffector(xr_new<CMonsterEffectorHit>(0.5f, 0.06f * k, 5.f, 0.7f * k));
+        actor->Cameras().AddPPEffector(xr_new<CMonsterEffector>(ppi, life_sec, 0.15f, 0.35f));
+        break;
+    }
+}
+
+void apply_peer_npc_sound(const NpcSound& sound)
+{
+    if (!g_pGameLevel || sound.sound_path.empty())
+        return;
+    if (active_npc_sounds.size() >= max_active_npc_sounds)
+    {
+        if (active_npc_sounds.front().sound._feedback())
+            active_npc_sounds.front().sound.stop();
+        active_npc_sounds.erase(active_npc_sounds.begin());
+    }
+    ActiveNpcSound entry;
+    entry.entity_id = sound.entity_id;
+    entry.sound.create(sound.sound_path.c_str(), st_Effect, sg_SourceType);
+    if (!entry.sound._handle())
+        return;
+    CObject* owner = Level().Objects.net_Find(sound.entity_id);
+    Fvector pos;
+    pos.set(sound.pos.x, sound.pos.y, sound.pos.z);
+    entry.sound.play_at_pos(owner, pos);
+    entry.sound.set_volume(std::clamp(sound.volume, 0.f, 4.f));
+    active_npc_sounds.push_back(std::move(entry));
+}
+
+void apply_peer_npc_flags(const NpcFlags& flags)
+{
+    if (!g_pGameLevel)
+        return;
+    auto* inv_owner = smart_cast<CInventoryOwner*>(Level().Objects.net_Find(flags.npc_id));
+    if (!inv_owner)
+        return;
+    if (flags.talkable)
+        inv_owner->EnableTalk();
+    else
+        inv_owner->DisableTalk();
+    if (flags.tradeable)
+        inv_owner->EnableTrade();
+    else
+        inv_owner->DisableTrade();
+}
+
+void apply_peer_npc_info_portion(const NpcInfoPortion& portion)
+{
+    if (!g_pGameLevel || portion.info_id.empty())
+        return;
+    auto* inv_owner = smart_cast<CInventoryOwner*>(Level().Objects.net_Find(portion.npc_id));
+    if (!inv_owner)
+        return;
+    shared_str id(portion.info_id.c_str());
+    if (portion.enabled)
+        inv_owner->OnReceiveInfo(id);
+    else
+        inv_owner->OnDisableInfo(id);
+}
+
+void apply_peer_community_relations(const CommunityRelations& rels)
+{
+    for (const auto& e : rels.entries)
+    {
+        const CHARACTER_COMMUNITY_INDEX from_idx =
+            CHARACTER_COMMUNITY::IdToIndex(shared_str(e.from.c_str()), NO_COMMUNITY_INDEX, true);
+        const CHARACTER_COMMUNITY_INDEX to_idx =
+            CHARACTER_COMMUNITY::IdToIndex(shared_str(e.to.c_str()), NO_COMMUNITY_INDEX, true);
+        if (from_idx != NO_COMMUNITY_INDEX && to_idx != NO_COMMUNITY_INDEX)
+            RELATION_REGISTRY().SetCommunityRelation(from_idx, to_idx, e.value);
+    }
+}
+
+void apply_peer_npc_community_change(const NpcCommunityChange& change)
+{
+    if (!g_pGameLevel)
+        return;
+    set_entity_community_direct(
+        smart_cast<CGameObject*>(Level().Objects.net_Find(change.npc_id)), change.community);
+}
+
+void apply_peer_avatar_community(std::uint16_t avatar_id, std::string_view community)
+{
+    if (!g_pGameLevel || avatar_id == no_entity_id || community.empty())
+        return;
+    auto* avatar = smart_cast<CXrrPeerAvatar*>(Level().Objects.net_Find(avatar_id));
+    if (!avatar || avatar->getDestroy())
+        return;
+    set_entity_community_direct(avatar, community);
+}
+
+void apply_peer_tele_event(const TeleEvent& ev)
+{
+    if (!g_pGameLevel)
+        return;
+    auto* holder = smart_cast<CPhysicsShellHolder*>(Level().Objects.net_Find(ev.object_id));
+    if (ev.released)
+    {
+        if (const auto it = active_mirror_tele.find(ev.object_id);
+            it != active_mirror_tele.end() && it->second.caster_id == ev.caster_id)
+            active_mirror_tele.erase(it);
+        if (holder && !holder->getDestroy() && holder->PPhysicsShell() && holder->PPhysicsShell()->isActive())
+        {
+            holder->PPhysicsShell()->set_ApplyByGravity(true);
+            Fvector vel;
+            vel.set(ev.vel.x, ev.vel.y, ev.vel.z);
+            holder->PPhysicsShell()->set_LinearVel(vel);
+        }
+        return;
+    }
+    ActiveMirrorTele state;
+    state.caster_id = ev.caster_id;
+    state.target_pos.set(ev.pos.x, ev.pos.y, ev.pos.z);
+    state.target_vel.set(ev.vel.x, ev.vel.y, ev.vel.z);
+    active_mirror_tele[ev.object_id] = state;
+    if (holder && !holder->getDestroy() && holder->PPhysicsShell() && holder->PPhysicsShell()->isActive())
+    {
+        holder->PPhysicsShell()->set_ApplyByGravity(false);
+        holder->PPhysicsShell()->set_LinearVel(state.target_vel);
+    }
+}
+
+void tick_peer_npc_behavior()
+{
+    if (!g_pGameLevel)
+        return;
+    for (auto it = active_npc_sounds.begin(); it != active_npc_sounds.end();)
+    {
+        if (!it->sound._feedback())
+        {
+            it = active_npc_sounds.erase(it);
+            continue;
+        }
+        if (auto* owner = Level().Objects.net_Find(it->entity_id); owner && !owner->getDestroy())
+            it->sound.set_position(owner->Position());
+        ++it;
+    }
+    for (auto it = active_mirror_tele.begin(); it != active_mirror_tele.end();)
+    {
+        auto* holder = smart_cast<CPhysicsShellHolder*>(Level().Objects.net_Find(it->first));
+        if (!holder || holder->getDestroy() || !mirrors.contains(it->second.caster_id))
+        {
+            restore_mirror_tele_object(it->first);
+            it = active_mirror_tele.erase(it);
+            continue;
+        }
+        if (holder->PPhysicsShell() && holder->PPhysicsShell()->isActive())
+            holder->PPhysicsShell()->set_ApplyByGravity(false);
+        ++it;
+    }
+}
+
 void tick_creature_mirror_interpolation(std::uint32_t dt_ms)
 {
     if (!g_pGameLevel)
@@ -1111,5 +1470,12 @@ void reset_creature_sync()
     spawned_proxy_weapons.clear();
     mirror_states.clear();
     pending_peer_hits.clear();
+    for (auto& s : active_npc_sounds)
+        if (s.sound._feedback())
+            s.sound.stop();
+    active_npc_sounds.clear();
+    for (const auto& [obj_id, _] : active_mirror_tele)
+        restore_mirror_tele_object(obj_id);
+    active_mirror_tele.clear();
 }
 }

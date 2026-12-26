@@ -14,6 +14,9 @@
 #include "ai_space.h"
 #include "game_graph.h"
 #include "PHDestroyable.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_world.h"
+#endif
 
 #define F_MAX         3.402823466e+38F
 
@@ -79,6 +82,10 @@ bool CPHSkeleton::Spawn(CSE_Abstract* D)
 	if (po->_flags.test(CSE_PHSkeleton::flSpawnCopy))
 	{
 		source = smart_cast<CPHSkeleton*>(Level().Objects.net_Find(po->source_id));
+#ifdef XRAY_ENABLE_XRRAZOM
+		if (!source && xrr::is_lan_guest())
+			return false;
+#endif
 		VERIFY(source);
 	}
 	if (source)
@@ -88,6 +95,10 @@ bool CPHSkeleton::Spawn(CSE_Abstract* D)
 		m_flags.set(CSE_PHSkeleton::flSpawnCopy,FALSE);
 		po->_flags.set(CSE_PHSkeleton::flSpawnCopy,FALSE);
 		po->source_id = BI_NONE;
+#ifdef XRAY_ENABLE_XRRAZOM
+		if (PPhysicsShellHolder()->PPhysicsShell() && xrr::is_lan_guest())
+			PPhysicsShellHolder()->PPhysicsShell()->BlockBreaking();
+#endif
 		return true;
 	}
 	else
@@ -105,6 +116,10 @@ bool CPHSkeleton::Spawn(CSE_Abstract* D)
 		}
 		SpawnInitPhysics(D);
 		RestoreNetState(po);
+#ifdef XRAY_ENABLE_XRRAZOM
+		if (obj->PPhysicsShell() && xrr::is_lan_guest())
+			obj->PPhysicsShell()->BlockBreaking();
+#endif
 		if (obj->PPhysicsShell() && obj->PPhysicsShell()->isFullActive())
 			obj->PPhysicsShell()->GetGlobalTransformDynamic(&obj->XFORM());
 
@@ -285,6 +300,10 @@ void CPHSkeleton::ClearUnsplited()
 
 void CPHSkeleton::SpawnCopy()
 {
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (xrr::is_lan_guest())
+		return;
+#endif
 	if (PPhysicsShellHolder()->Local())
 	{
 		CSE_Abstract* D = F_entity_Create("ph_skeleton_object"); //*cNameSect()
@@ -314,6 +333,30 @@ void CPHSkeleton::PHSplit()
 	u16 i = u16(m_unsplited_shels.size()) - spawned;
 	//	Msg("%o,spawned,%d",this,i);
 	for (; i; --i) SpawnCopy();
+}
+
+bool CPHSkeleton::xrr_split_at(u16 bone)
+{
+	CPhysicsShell* shell = PPhysicsShellHolder()->PPhysicsShell();
+	if (!shell || !shell->ForceBreak(bone))
+		return false;
+	const u32 parked = u32(m_unsplited_shels.size());
+	shell->SplitProcess(m_unsplited_shels);
+	bool found = false;
+	for (u32 i = parked; i < m_unsplited_shels.size(); ++i)
+	{
+		CPhysicsShell* part = m_unsplited_shels[i].first;
+		for (u16 e = 0; e < part->get_ElementsNumber(); ++e)
+			part->get_ElementByStoreOrder(e)->ReleaseFixed();
+		part->BlockBreaking();
+		found = found || m_unsplited_shels[i].second == bone;
+	}
+	return found;
+}
+
+u16 CPHSkeleton::xrr_pending_split_bone() const
+{
+	return m_unsplited_shels.empty() ? BI_NONE : m_unsplited_shels.front().second;
 }
 
 

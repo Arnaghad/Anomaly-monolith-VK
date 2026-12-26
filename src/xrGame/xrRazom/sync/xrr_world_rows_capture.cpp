@@ -187,6 +187,7 @@ std::expected<CapturedWorldJoin, const char*> capture_world_join(
         .world_modes = 0,
         .m_data = std::move(m_data),
         .mdata_at = mdata_at,
+        .restore_expected = returning_record != nullptr,
     };
     return CapturedWorldJoin{std::move(target), std::move(*rows), std::move(create)};
 }
@@ -586,6 +587,15 @@ bool send_host_change_level_packet(const PeerLevelRequest& req)
     p.w_vec3(dest_ang);
     Level().Send(p, net_flags(TRUE));
     return true;
+}
+
+bool show_guest_rule_denied(const char* message_key)
+{
+    Msg("[xrRazom] Guest request denied by host rule (%s)", message_key);
+    if (CurrentGameUI())
+        if (auto* st = CurrentGameUI()->AddCustomStatic("game_saved", true))
+            st->wnd()->TextItemControl()->SetText(CStringTable().translate(message_key).c_str());
+    return false;
 }
 
 void show_guest_game_saved_notification(std::string_view save_name)

@@ -1,0 +1,16 @@
+-- Injects xrRazom co-op and map-mark spot definitions into every map_spots variant.
+local targets = {
+    [ [[ui\map_spots.xml]] ]    = true,
+    [ [[ui\map_spots_16.xml]] ] = true,
+    [ [[ui\map_spots_21.xml]] ] = true,
+}
+
+function on_xml_read()
+    RegisterScriptCallback("on_xml_read", function(xml_file_name, xml_obj)
+        if not targets[xml_file_name] then
+            return
+        end
+        xml_obj:insertFromXMLString([[#include "ui\map_spots_xrr.xml"]], nil, nil, true)
+        xml_obj:insertFromXMLString([[#include "ui\map_spots_marks.xml"]], nil, nil, true)
+    end)
+end

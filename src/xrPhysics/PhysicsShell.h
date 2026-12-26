@@ -363,6 +363,7 @@ public:
 	virtual void SplitterHolderActivate() = 0;
 	virtual void SplitterHolderDeactivate() = 0;
 	virtual void SplitProcess(PHSHELL_PAIR_VECTOR& out_shels) = 0;
+	virtual bool ForceBreak(u16 bone) = 0;
 	virtual void BlockBreaking() = 0;
 	virtual void UnblockBreaking() = 0;
 	virtual bool IsBreakingBlocked() = 0;

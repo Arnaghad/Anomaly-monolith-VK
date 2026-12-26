@@ -235,3 +235,4 @@ XRR_MSG( ENCYCLOPEDIA_UNLOCKED,   0, ANY,  READY,     LEVEL, "ENCY_UNLCK"    )  
 // Monolith-VK acknowledges the handshake before it can create a guest world.
 XRR_MSG( HELLO_ACCEPTED,          0, DOWN, NONE,      LEVEL, "HELLO_OK"      )
 XRR_MSG( PEER_CHARACTER_ACCEPTED, 0, DOWN, NONE,      LEVEL, "PEER_CHAR_OK"  )
+XRR_MSG( HOST_RULES,              0, DOWN, CONNECTED, WORLD, "HOST_RULES"    )

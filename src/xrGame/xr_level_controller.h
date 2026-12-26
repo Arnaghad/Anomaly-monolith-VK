@@ -111,6 +111,7 @@ enum EGameActions
 
 	kCAM_AUTOAIM,
 	kEDITOR,
+	kXRR_VOICE_PTT,
 
 	kLASTACTION,
 	kNOTBINDED,

@@ -127,5 +127,6 @@ extern ENGINE_API float discord_update_rate;
 LPCSTR xr_ToUTF8(LPCSTR input, int max_length = 128);
 
 void clearDiscordPresence();
+extern ENGINE_API void xr_request_relaunch_self();
 
 #endif //__XR_BASE_H__

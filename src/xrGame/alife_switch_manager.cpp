@@ -18,6 +18,7 @@
 #include "level_graph.h"
 #ifdef XRAY_ENABLE_XRRAZOM
 #include "xrRazom/bridge/xrr_bridge_creatures.h"
+#include "xrRazom/bridge/xrr_bridge_physics.h"
 #endif
 
 #ifdef DEBUG
@@ -84,6 +85,7 @@ void CALifeSwitchManager::add_online(CSE_ALifeDynamicObject* object, bool update
 		object->add_online(update_registries);
 #ifdef XRAY_ENABLE_XRRAZOM
 		xrr::on_creature_online(*object);
+		xrr::on_world_object_online(*object);
 #endif
 	STOP_PROFILE
 }
@@ -94,6 +96,7 @@ void CALifeSwitchManager::remove_online(CSE_ALifeDynamicObject* object, bool upd
 		object->m_bOnline = false;
 #ifdef XRAY_ENABLE_XRRAZOM
 		xrr::on_creature_offline(*object);
+		xrr::on_world_object_offline(*object);
 #endif
 
 		// Drop client-only children (m_bALifeControl=false, e.g. an online npc's

@@ -17,6 +17,9 @@
 #include "../InventoryBox.h"
 #include "../string_table.h"
 #include "../ai/monsters/basemonster/base_monster.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "../xrRazom/bridge/xrr_bridge_npc.h"
+#endif
 
 void move_item_from_to(u16 from_id, u16 to_id, u16 what_id)
 {
@@ -164,6 +167,9 @@ void CUIActorMenu::InitDeadBodySearchMode()
 		known_infos.clear();
 	}
 	UpdateDeadBodyBag();
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr::on_guest_container_open(m_pPartnerInvOwner, m_pInvBox);
+#endif
 }
 
 void CUIActorMenu::DeInitDeadBodySearchMode()

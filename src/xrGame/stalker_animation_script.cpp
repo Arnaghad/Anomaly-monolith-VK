@@ -13,6 +13,9 @@
 #include "game_object_space.h"
 #include "script_callback_ex.h"
 #include "ai_space.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_creatures.h"
+#endif
 
 void CStalkerAnimationManager::script_play_callback(CBlend* blend)
 {
@@ -71,6 +74,9 @@ void CStalkerAnimationManager::add_script_animation(LPCSTR animation, bool hand_
 	transform.setXYZ(rotation);
 	transform.c = position;
 	m_script_animations.push_back(CStalkerAnimationScript(motion, hand_usage, true, &transform, local_animation));
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr::on_host_npc_script_anim(object().ID(), static_cast<std::uint8_t>((hand_usage ? 1u : 0u) | 2u), animation);
+#endif
 }
 
 void CStalkerAnimationManager::add_script_animation(LPCSTR animation, bool hand_usage, bool use_movement_controller)
@@ -84,6 +90,11 @@ void CStalkerAnimationManager::add_script_animation(LPCSTR animation, bool hand_
 	}
 
 	m_script_animations.push_back(CStalkerAnimationScript(motion, hand_usage, use_movement_controller));
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr::on_host_npc_script_anim(
+		object().ID(), static_cast<std::uint8_t>((hand_usage ? 1u : 0u) | (use_movement_controller ? 2u : 0u)),
+		animation);
+#endif
 }
 
 const CStalkerAnimationScript& CStalkerAnimationManager::assign_script_animation()
