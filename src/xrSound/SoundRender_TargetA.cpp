@@ -29,9 +29,7 @@ void CSoundRender_TargetA::SetSlot(ALuint NewSlot)
 BOOL CSoundRender_TargetA::_initialize()
 {
 	inherited::_initialize();
-#ifndef _WIN32
 	Slot = u32(-1);
-#endif
 	// initialize buffer
 	A_CHK(alGenBuffers (sdef_target_count, pBuffers));
 	alGenSources(1, &pSource);
@@ -88,11 +86,7 @@ void CSoundRender_TargetA::render()
 		A_CHK(alSource3i(pSource, AL_AUXILIARY_SEND_FILTER, Slot, 0, AL_FILTER_NULL));
 	}
 	// demonized: explicitly disable effects by sending sounds to null slot, ie. not sending
-#ifdef _WIN32
-	else
-#else
 	else if (Slot != u32(-1))
-#endif
 	{
 		A_CHK(alSource3i(pSource, AL_AUXILIARY_SEND_FILTER, AL_EFFECTSLOT_NULL, 0, NULL));
 	}

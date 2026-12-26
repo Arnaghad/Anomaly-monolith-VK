@@ -57,6 +57,7 @@ public:
 	void Destroy();
 
 	void CreateRendererList();
+	bool IsVulkanR5Active() const;
 
 	CEngineAPI();
 	~CEngineAPI();

@@ -434,7 +434,26 @@ on_local_respawn("camp")
 assert(#pp_removed == 1 and pp_removed[1] == 106)
 on_squad_wipe()
 assert(#pp_removed == 2 and pp_removed[2] == 106)
+local camp_msgs, camp_tips = {}, {}
+local prev_actor_menu = actor_menu
+local prev_news_manager = news_manager
+local prev_db_actor = db and db.actor
+db = db or {}
+db.actor = {}
+actor_menu = { set_msg = function(typ, msg, tm) camp_msgs[#camp_msgs + 1] = { typ, msg, tm } end }
+news_manager = { send_tip = function(_, text, _, icon) camp_tips[#camp_tips + 1] = { text, icon } end }
+local prev_translate = game.translate_string
+game.translate_string = function(id)
+    if id == "st_xrr_camp_set_news" then return "%s set camp (%s)" end
+    return "tr:" .. tostring(id)
+end
 on_squad_camp_updated("Wolf", "l01_escape")
+game.translate_string = prev_translate
+actor_menu = prev_actor_menu
+news_manager = prev_news_manager
+db.actor = prev_db_actor
+assert(#camp_msgs == 1 and camp_msgs[1][1] == 1 and camp_msgs[1][3] == 4 and camp_msgs[1][2] == "Wolf set camp (tr:l01_escape)")
+assert(#camp_tips == 1 and camp_tips[1][2] == "default" and camp_tips[1][1] == camp_msgs[1][2])
 
 local storage = { se_object = { [501] = { name = "host_item", uses = 2 } } }
 local item_name = "host_item"

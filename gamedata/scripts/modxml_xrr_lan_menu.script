@@ -14,11 +14,6 @@ local BTN = {
     attr = { name = "btn_xrr_lan", caption = "ui_xrr_lan_menu_btn" },
 }
 
-local JOIN_BTN = {
-    name = "btn",
-    attr = { name = "btn_xrr_join", caption = "ui_xrr_lan_btn_join" },
-}
-
 local DEFAULT_PORT = "27015"
 local CFG_SECTION = "xrrazom"
 
@@ -103,6 +98,36 @@ local function inject_list(xml_obj, list_name, button)
     return true
 end
 
+local function adjust_menu_layout(xml_obj)
+    if not (xml_obj.getElementAttr and xml_obj.setElementAttr) then
+        return
+    end
+    local shniaga = xml_obj:query("shniaga_wnd")[1]
+    if shniaga then
+        local attr = xml_obj:getElementAttr(shniaga) or {}
+        local patch = {}
+        local y = tonumber(attr.y)
+        local h = tonumber(attr.height)
+        if y and y > 390 then
+            patch.y = "390"
+        end
+        if h and h < 290 then
+            patch.height = "290"
+        end
+        if next(patch) ~= nil then
+            xml_obj:setElementAttr(shniaga, patch)
+        end
+    end
+    local disc = xml_obj:query("static_disclaimer")[1]
+    if disc then
+        local attr = xml_obj:getElementAttr(disc) or {}
+        local y = tonumber(attr.y)
+        if y and y < 685 then
+            xml_obj:setElementAttr(disc, { y = "685", height = "80" })
+        end
+    end
+end
+
 function inject_lan_button(xml_file_name, xml_obj)
     if not FILES[xml_file_name] then
         return
@@ -113,7 +138,7 @@ function inject_lan_button(xml_file_name, xml_obj)
             count = count + 1
         end
     end
-    inject_list(xml_obj, "menu_main_single", JOIN_BTN)
+    adjust_menu_layout(xml_obj)
     if count > 0 then
         log("[xrRazom] menu: injected btn_xrr_lan into " .. xml_file_name)
     end
@@ -543,12 +568,6 @@ local function install_methods()
         end
     end
 
-    cls.OnButton_xrr_join_clicked = function(self)
-        if xrrazom_lan.status() ~= "idle" then return end
-        cls.OnButton_xrr_lan_clicked(self)
-        self.xrr_lan_menu.edit_addr:CaptureFocus(true)
-    end
-
     cls.OnButton_save_clicked = function(self, ...)
         if xrrazom_lan.is_peering() then
             return
@@ -584,11 +603,6 @@ local function install_methods()
 
     cls.Update = function(self, ...)
         orig_update(self, ...)
-
-        if level.present() and self.shniaga then
-            local join = self.shniaga:FindChild("btn_xrr_join")
-            if join then join:Enable(xrrazom_lan.status() == "idle") end
-        end
 
         if xrrazom_lan.take_pending_steam_join then
             local pending_sid = xrrazom_lan.take_pending_steam_join()
@@ -637,7 +651,6 @@ local function on_main_menu_init(menu)
     end
 
     for _, cb in ipairs({
-        { "btn_xrr_join", ui_events.BUTTON_CLICKED, "OnButton_xrr_join_clicked" },
         { "btn_xrr_lan", ui_events.BUTTON_CLICKED, "OnButton_xrr_lan_clicked" },
         { "btn_save", ui_events.BUTTON_CLICKED, "OnButton_save_clicked" },
         { "btn_load", ui_events.BUTTON_CLICKED, "OnButton_load_clicked" },

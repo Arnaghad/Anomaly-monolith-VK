@@ -51,7 +51,13 @@ assert(type(XrrLanMenuDialog.OnSteamOverlay) == "function", "XrrLanMenuDialog.On
 -- Both layouts can be read repeatedly on UI reload. Only the pause menu gets a shortcut.
 function log() end
 for _, filename in ipairs({[[ui\ui_mm_main.xml]], [[ui\ui_mm_main_16.xml]]}) do
-    local lists = {menu_main = {}, menu_main_last_save = {}, menu_main_single = {}}
+    local lists = {
+        menu_main = {},
+        menu_main_last_save = {},
+        menu_main_single = {},
+        shniaga_wnd = { attr = { y = "419", height = "280" } },
+        static_disclaimer = { attr = { y = "640", height = "100" } },
+    }
     local xml = {
         query = function(_, name) return {lists[name]} end,
         iterateChildren = function(_, list, fn)
@@ -59,14 +65,20 @@ for _, filename in ipairs({[[ui\ui_mm_main.xml]], [[ui\ui_mm_main_16.xml]]}) do
         end,
         getElement = function(_, child) return child end,
         insertElement = function(_, button, list) table.insert(list, button) end,
+        getElementAttr = function(_, el) return el.attr end,
+        setElementAttr = function(_, el, args)
+            for k, v in pairs(args) do el.attr[k] = v end
+        end,
     }
     inject_lan_button(filename, xml)
     inject_lan_button(filename, xml)
     assert(#lists.menu_main == 1 and #lists.menu_main_last_save == 1)
-    assert(#lists.menu_main_single == 2 and lists.menu_main_single[2].attr.name == "btn_xrr_join")
+    assert(#lists.menu_main_single == 1 and lists.menu_main_single[1].attr.name == "btn_xrr_lan")
+    assert(lists.shniaga_wnd.attr.y == "390" and lists.shniaga_wnd.attr.height == "290")
+    assert(lists.static_disclaimer.attr.y == "685" and lists.static_disclaimer.attr.height == "80")
 end
 
-local state, sid, focused = "idle", nil, false
+local state, sid = "idle", nil
 function xrrazom_lan.status() return state, false end
 function xrrazom_lan.character_status() return "unavailable", "", false end
 function xrrazom_lan.is_connecting() return state == "checking" or state == "connecting" end
@@ -88,14 +100,13 @@ end
 setmetatable(XrrLanMenuDialog, {__call = function(cls, owner)
     return setmetatable({
         owner = owner,
-        edit_addr = { CaptureFocus = function(_, on) focused = on end },
         ShowDialog = function() end, HideDialog = function() end,
     }, {__index = cls})
 end})
 DIK_keys = {DIK_ESCAPE = 1}
 ui_events.WINDOW_KEY_PRESSED = 1
-solo:btn_xrr_join()
-assert(focused and solo.xrr_lan_menu)
+solo:btn_xrr_lan()
+assert(solo.xrr_lan_menu)
 state = "connecting"
 assert(solo.xrr_lan_menu:OnKeyboard(DIK_keys.DIK_ESCAPE, ui_events.WINDOW_KEY_PRESSED))
 assert(state == "idle" and not solo.xrr_lan_menu)
@@ -106,8 +117,10 @@ state = "connected"
 function xrrazom_lan.world_join_status() return "booting" end
 ui_main_menu.main_menu.Update(solo)
 assert(state == "connected" and not solo.xrr_lan_menu)
-solo:btn_xrr_join()
-assert(not solo.xrr_lan_menu)
+solo:btn_xrr_lan()
+assert(solo.xrr_lan_menu)
+solo.xrr_lan_menu:Close()
+assert(state == "connected" and not solo.xrr_lan_menu)
 
 local function strings(lang)
     local dir = assert(script_path:match("^(.*[/\\])scripts[/\\]"))

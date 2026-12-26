@@ -720,36 +720,60 @@ void CRenderDevice::on_idle()
 	mt_csEnter.Leave();
 	STOP_PROFILE;
 
-#ifdef ECO_RENDER // ECO_RENDER START
-	if (Device.Paused() || IsMainMenuActive() || ps_framelimiter)
-	{
-		PROF_EVENT("Eco Render");
+	const bool in_background = !m_window_focused;
+	const bool minimized = IsWindowMinimized();
+	int effective_fps_cap = ps_framelimiter;
+	if (in_background && ps_background_framelimiter > 0)
+		effective_fps_cap = (effective_fps_cap > 0) ? _min(effective_fps_cap, ps_background_framelimiter) : ps_background_framelimiter;
 
+#ifdef ECO_RENDER // ECO_RENDER START
+	float rr = 0.f;
+	if (effective_fps_cap > 0)
+	{
+		rr = 1.f / static_cast<float>(effective_fps_cap);
+	}
+	else if (Device.Paused() || IsMainMenuActive())
+	{
 		if (refresh_rate == 0)
 			refresh_rate = GetMonitorRefresh();
-
-		float rr;
-
-		if (ps_framelimiter)
-			rr = 1.f / ps_framelimiter;
-		else
-			rr = refresh_rate;
-
-		time_span = std::chrono::duration_cast<std::chrono::duration<float>>(tcurrentf - tlastf);
-		while (time_span.count() < rr)
-		{
-			tcurrentf = std::chrono::high_resolution_clock::now();
-			time_span = std::chrono::duration_cast<std::chrono::duration<float>>(tcurrentf - tlastf);
-		}
-		tlastf = std::chrono::high_resolution_clock::now();
+		rr = refresh_rate;
 	}
+
+	if (rr > 0.f)
+	{
+		PROF_EVENT("Eco Render");
+		tcurrentf = std::chrono::high_resolution_clock::now();
+		time_span = std::chrono::duration_cast<std::chrono::duration<float>>(tcurrentf - tlastf);
+		if (in_background || minimized || !b_is_Active)
+		{
+			while (time_span.count() < rr)
+			{
+				const float remaining = rr - time_span.count();
+				if (remaining > 0.002f)
+					Sleep(static_cast<u32>((remaining - 0.001f) * 1000.f));
+				else
+					Sleep(1);
+				tcurrentf = std::chrono::high_resolution_clock::now();
+				time_span = std::chrono::duration_cast<std::chrono::duration<float>>(tcurrentf - tlastf);
+			}
+		}
+		else
+		{
+			while (time_span.count() < rr)
+			{
+				tcurrentf = std::chrono::high_resolution_clock::now();
+				time_span = std::chrono::duration_cast<std::chrono::duration<float>>(tcurrentf - tlastf);
+			}
+		}
+	}
+	tlastf = std::chrono::high_resolution_clock::now();
 #endif // ECO_RENDER END
 
 #ifndef DEDICATED_SERVER
 	Statistic->RenderTOTAL_Real.FrameStart();
 	Statistic->RenderTOTAL_Real.Begin();
 
-	if (b_is_Active && Begin())
+	if (b_is_Active && !minimized && Begin())
 	{
 		START_PROFILE("Process seqRender");
 		seqRender.Process(rp_Render);
@@ -828,7 +852,7 @@ void CRenderDevice::on_idle()
     if (FrameTime < DSUpdateDelta)
         Sleep(DSUpdateDelta - FrameTime);
 #endif
-	if (!b_is_Active)
+	if (!b_is_Active && effective_fps_cap <= 0)
 		Sleep(1);
 }
 
@@ -1244,16 +1268,43 @@ void CRenderDevice::OnWM_Activate(WPARAM wParam, LPARAM lParam)
 #endif
 }
 
+bool CRenderDevice::IsWindowMinimized() const noexcept
+{
+#if defined(XRAY_USE_SDL3)
+	if (m_sdl_window && m_sdl_window->valid() && m_sdl_window->is_minimized())
+		return true;
+#endif
+#ifdef _WIN32
+	if (m_hWnd && IsIconic(m_hWnd))
+		return true;
+#endif
+	return false;
+}
+
+bool CRenderDevice::ShouldRunInBackground() const noexcept
+{
+	return psDeviceFlags2.test(rsAlwaysActive) || (ps_background_framelimiter > 0);
+}
+
 void CRenderDevice::ApplyActivationState(bool bActive)
 {
 	const BOOL bActiveFlag = bActive ? TRUE : FALSE;
+	m_window_focused = bActive;
 
-	if (psDeviceFlags2.test(rsAlwaysActive) && g_screenmode != 2)
+	const bool keep_bg_active = ShouldRunInBackground();
+#ifdef _WIN32
+	const bool dx_exclusive_fs = (g_screenmode == 2) && !Engine.External.IsVulkanR5Active();
+#else
+	const bool dx_exclusive_fs = false;
+#endif
+
+	if (keep_bg_active && !dx_exclusive_fs)
 	{
 		Device.b_is_Active = TRUE;
 
-		if (Device.b_hide_cursor != bActiveFlag)
+		if (!m_focus_initialized || Device.b_hide_cursor != bActiveFlag)
 		{
+			m_focus_initialized = true;
 			Device.b_hide_cursor = bActiveFlag;
 
 			if (Device.b_hide_cursor)
@@ -1282,6 +1333,7 @@ void CRenderDevice::ApplyActivationState(bool bActive)
 #endif
 				if (pInput)
 					pInput->OnAppActivate();
+				m_imgui.OnAppActivate();
 			}
 			else
 			{
@@ -1303,11 +1355,15 @@ void CRenderDevice::ApplyActivationState(bool bActive)
 #endif
 				if (pInput)
 					pInput->OnAppDeactivate();
+				m_imgui.OnAppDeactivate();
 			}
 		}
 
 		return;
 	}
+
+	m_focus_initialized = true;
+	Device.b_hide_cursor = bActiveFlag;
 
 	if (bActiveFlag != Device.b_is_Active)
 	{

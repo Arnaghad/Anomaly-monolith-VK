@@ -503,6 +503,9 @@ public:
 	void xr_stdcall on_idle();
 	bool xr_stdcall on_message(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, LRESULT& result);
 	void ApplyActivationState(bool bActive);
+	bool IsWindowFocused() const noexcept { return m_window_focused; }
+	bool IsWindowMinimized() const noexcept;
+	bool ShouldRunInBackground() const noexcept;
 	void RequestQuit() noexcept { m_quit_requested = true; }
 	void WarpMouseInWindow(int px, int py);
 
@@ -511,6 +514,8 @@ public:
 	bool m_quit_deferred = false;
 
 private:
+	bool m_window_focused = false;
+	bool m_focus_initialized = false;
 	void message_loop();
 	virtual void _BCL AddSeqFrame(pureFrame* f, bool mt);
 	virtual void _BCL RemoveSeqFrame(pureFrame* f);
@@ -556,6 +561,7 @@ extern ENGINE_API float refresh_rate;
 #endif // ECO_RENDER
 
 extern ENGINE_API bool g_bBenchmark;
+extern ENGINE_API int ps_background_framelimiter;
 
 typedef fastdelegate::FastDelegate0<bool> LOADING_EVENT;
 extern ENGINE_API xr_list<LOADING_EVENT> g_loading_events;

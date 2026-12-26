@@ -12,6 +12,7 @@
 #include <AL/alc.h>
 #include <openssl/dsa.h>
 
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -30,6 +31,11 @@ bool layer2_image_codecs();
 
 namespace
 {
+#ifndef ALC_HRTF_STATUS_SOFT
+#define ALC_HRTF_STATUS_SOFT 0x1993
+#define ALC_HRTF_DISABLED_SOFT 0x0000
+#endif
+
 bool sound(bool efx)
 {
     psSoundFlags.set(ss_EFX, efx);
@@ -40,6 +46,21 @@ bool sound(bool efx)
     bool ok = false;
     if (alcGetCurrentContext() && FS.exist("$game_sounds$", "music\\guitar_4.ogg"))
     {
+        bool hrtf_ok = true;
+        if (std::getenv("ALSOFT_CONF") == nullptr)
+        {
+            if (ALCdevice* dev = alcGetContextsDevice(alcGetCurrentContext());
+                dev && alcIsExtensionPresent(dev, "ALC_SOFT_HRTF"))
+            {
+                ALCint hrtf_status = -1;
+                alcGetIntegerv(dev, ALC_HRTF_STATUS_SOFT, 1, &hrtf_status);
+                if (hrtf_status != ALC_HRTF_DISABLED_SOFT)
+                {
+                    std::cerr << "Unexpected default HRTF status=" << hrtf_status << '\n';
+                    hrtf_ok = false;
+                }
+            }
+        }
         ref_sound clip;
         clip.create("music\\guitar_4", st_Effect, sg_SourceType);
         Sound->pause_emitters(false);
@@ -52,7 +73,7 @@ bool sound(bool efx)
         for (int frame = 0; frame < 5; ++frame)
             Sound->update(position, forward, up);
         Sound->statistic(&stats, nullptr);
-        ok = stats._rendered == 1 && stats._cache_misses > 0 && alGetError() == AL_NO_ERROR;
+        ok = hrtf_ok && stats._rendered == 1 && stats._cache_misses > 0 && alGetError() == AL_NO_ERROR;
         if (!ok)
             std::cerr << "Audio targets=" << stats._rendered << ", decoded blocks=" << stats._cache_misses << '\n';
         clip.stop();

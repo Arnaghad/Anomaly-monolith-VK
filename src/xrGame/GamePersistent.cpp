@@ -985,6 +985,7 @@ static BOOL bEntryFlag = TRUE;
 
 void CGamePersistent::OnAppActivate()
 {
+	if (bEntryFlag) return;
 	bool bIsMP = (g_pGameLevel && Level().game && GameID() != eGameIDSingle);
 #ifdef XRAY_ENABLE_XRRAZOM
 	if (xrr::is_coop_session_active())
@@ -1009,6 +1010,8 @@ void CGamePersistent::OnAppDeactivate()
 	if (Core.Params && strstr(Core.Params, "-probe-frames") != nullptr)
 		return;
 	if (!bEntryFlag) return;
+	if (Device.ShouldRunInBackground())
+		return;
 
 	bool bIsMP = (g_pGameLevel && Level().game && GameID() != eGameIDSingle);
 #ifdef XRAY_ENABLE_XRRAZOM

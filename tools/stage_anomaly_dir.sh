@@ -504,6 +504,11 @@ else
 
     if [[ -f "$SOURCE_ANOMALY/bin/alsoft.ini" ]]; then
         cp -a "$SOURCE_ANOMALY/bin/alsoft.ini" "$TARGET/bin/alsoft.ini"
+        sed -E -i \
+            -e 's/^([[:space:]]*)(stereo-mode[[:space:]]*=[[:space:]]*headphones)/\1#\2/' \
+            -e 's/^([[:space:]]*)(hrtf-paths[[:space:]]*=[[:space:]]*\.)/\1#\2/' \
+            -e 's/^([[:space:]]*default-hrtf[[:space:]]*=)[[:space:]]*(\r?)$/\1 Built-In HRTF\2/' \
+            "$TARGET/bin/alsoft.ini"
     fi
 
     if [[ ! -f "$TARGET/AnomalyLauncher.cfg" ]]; then

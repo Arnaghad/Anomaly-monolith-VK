@@ -155,9 +155,9 @@
         </rescue_fill>
     </wounded_panel>
 
-    <camp_panel x="312" y="544" width="400" height="32">
-        <camp_hint x="0" y="0" width="400" height="28">
-            <text r="255" g="195" b="90" font="letterica18" align="c" vert_align="c"/>
+    <camp_panel x="212" y="544" width="600" height="36">
+        <camp_hint x="0" y="0" width="600" height="32">
+            <text r="225" g="225" b="250" a="255" font="graffiti22" align="c" vert_align="c"/>
         </camp_hint>
     </camp_panel>
 

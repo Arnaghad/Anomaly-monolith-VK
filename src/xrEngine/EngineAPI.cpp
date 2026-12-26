@@ -134,6 +134,17 @@ static bool s_renderer_attached = false;
 static bool s_r5_bridge_attached = false;
 #endif
 
+bool CEngineAPI::IsVulkanR5Active() const
+{
+#ifdef XRAY_NATIVE_R5
+	return true;
+#elif defined(STATIC_RENDERER_R4) && defined(XRAY_ENABLE_R5_BRIDGE)
+	return s_r5_bridge_attached;
+#else
+	return false;
+#endif
+}
+
 static LPCSTR find_selected_renderer_token_name()
 {
 	for (auto token = vid_quality_token; token && token->name; ++token)

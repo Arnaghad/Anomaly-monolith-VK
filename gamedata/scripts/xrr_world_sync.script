@@ -1529,8 +1529,15 @@ function on_squad_wipe()
 end
 
 function on_squad_camp_updated(nick, level_name)
-    local msg = string.format(tr_text("st_xrr_camp_set_news"), tostring(nick or ""), tostring(level_name or ""))
-    send_ui_tip(msg, "ui_inGame2_PDA_icon_Primary_mission")
+    local raw_nick = tostring(nick or "")
+    local display_nick = (xrrazom_lan and xrrazom_lan.utf8_to_ui and xrrazom_lan.utf8_to_ui(raw_nick)) or raw_nick
+    local raw_level = tostring(level_name or "")
+    local display_level = raw_level ~= "" and tr_text(raw_level) or raw_level
+    local msg = string.format(tr_text("st_xrr_camp_set_news"), display_nick, display_level)
+    if actor_menu and type(actor_menu.set_msg) == "function" then
+        pcall(actor_menu.set_msg, 1, msg, 4)
+    end
+    send_ui_tip(msg, "default")
 end
 
 -- Burst-coalesced peer-to-peer gift tips (PR #158).

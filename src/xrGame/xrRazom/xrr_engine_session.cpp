@@ -3211,7 +3211,7 @@ void host_execute_player_respawn(std::uint64_t player_id)
 
 void broadcast_squad_camp_sync(std::uint64_t target_peer_id = 0)
 {
-    if (!session.is_host() || !squad_camp.active)
+    if (!session.is_host() || !squad_camp.active || session.state() != LanSession::State::connected)
         return;
     WoundedStateEvent ev;
     ev.sub = WoundedSub::camp_sync;
@@ -6253,7 +6253,9 @@ int lua_nearest_campfire(lua_State* lua)
 int lua_set_squad_camp(lua_State* lua)
 {
     const int raw_id = static_cast<int>(luaL_checkinteger(lua, 1));
-    if (session.state() != LanSession::State::connected || raw_id <= 0 || raw_id >= 0xffff)
+    const bool allowed_state = session.state() == LanSession::State::connected ||
+        (session.is_host() && session.state() == LanSession::State::listening);
+    if (!allowed_state || raw_id <= 0 || raw_id >= 0xffff)
     {
         lua_pushboolean(lua, 0);
         return 1;
@@ -8536,7 +8538,9 @@ bool is_local_actor_incapacitated()
 
 bool on_set_camp_key_pressed()
 {
-    if (session.state() != LanSession::State::connected || local_life_state != PlayerLifeState::alive)
+    const bool allowed_state = session.state() == LanSession::State::connected ||
+        (session.is_host() && session.state() == LanSession::State::listening);
+    if (!allowed_state || local_life_state != PlayerLifeState::alive)
         return false;
     auto* fire = find_nearest_campfire(3.0f);
     if (!fire)
