@@ -471,13 +471,14 @@ bool item_sync_wire_contract()
         .item_id = 333,
         .condition = 0.72f,
         .field_mask = item_state_ammo | item_state_addons | item_state_uses |
-            item_state_upgrades | item_state_se_data,
+            item_state_upgrades | item_state_se_data | item_state_scope,
         .ammo_elapsed = 27,
         .ammo_type = 2,
         .addons_state = 0x05,
         .remaining_uses = 3,
         .upgrades = {"up_firsta_ak74", "up_secona_ak74"},
         .se_data = {0xaa, 0xbb, 0xcc},
+        .scope_section = "wpn_ak74_ps01",
     };
     const auto full_wire = encode_item_state(full_st);
     if (!full_wire || decode_item_state(*full_wire) != full_st)
@@ -485,6 +486,16 @@ bool item_sync_wire_contract()
     for (std::size_t len = 8; len < full_wire->size(); ++len)
         if (decode_item_state(std::span{*full_wire}.first(len)))
             return false;
+    auto invalid_scope = full_st;
+    invalid_scope.scope_section.clear();
+    if (encode_item_state(invalid_scope))
+        return false;
+    invalid_scope.scope_section.assign(max_item_scope_len + 1, 'a');
+    if (encode_item_state(invalid_scope))
+        return false;
+    invalid_scope.scope_section = std::string("abc\0d", 5);
+    if (encode_item_state(invalid_scope))
+        return false;
     auto zero_mask = *st_wire;
     zero_mask.push_back(0x00);
     if (decode_item_state(zero_mask))
@@ -524,6 +535,54 @@ bool item_sync_wire_contract()
         encode_item_intent({ItemIntentOp::sell, 333, 555, {}, 1u, 100u}) ||
         encode_item_intent({ItemIntentOp::gift, 333, 555, item_row, 1u, 10u}) ||
         encode_item_intent({ItemIntentOp::take, 333, 555, {}, 1u, 0u}))
+        return false;
+
+    // Peer-to-peer gift ItemIntent (peer_give)
+    PeerGiftData wpn_gift;
+    wpn_gift.target_player_id = 76561198000000042ULL;
+    wpn_gift.sender_nick = "Strelok";
+    wpn_gift.section = "wpn_ak74";
+    wpn_gift.condition = 0.72f;
+    wpn_gift.field_mask = item_state_ammo | item_state_addons | item_state_scope |
+        item_state_upgrades | item_state_se_data;
+    wpn_gift.ammo_elapsed = 24;
+    wpn_gift.ammo_type = 1;
+    wpn_gift.addons_state = 5;
+    wpn_gift.scope_section = "wpn_addon_scope";
+    wpn_gift.upgrades = {"up_firsta_ak74"};
+    wpn_gift.se_data = {0x11, 0x22, 0x33};
+    const ItemIntent wpn_give_intent{ItemIntentOp::peer_give, no_entity_id, no_entity_id, {}, 0u, 0u, wpn_gift};
+
+    PeerGiftData ammo_gift;
+    ammo_gift.target_player_id = 99ULL;
+    ammo_gift.sender_nick = "Wolf";
+    ammo_gift.section = "ammo_5.45x39_fmj";
+    ammo_gift.condition = 1.f;
+    ammo_gift.field_mask = peer_gift_ammo_box;
+    ammo_gift.ammo_in_box = 17;
+    const ItemIntent ammo_give_intent{ItemIntentOp::peer_give, no_entity_id, no_entity_id, {}, 0u, 0u, ammo_gift};
+
+    for (const auto& intent : {wpn_give_intent, ammo_give_intent})
+    {
+        const auto wire = encode_item_intent(intent);
+        if (!wire || decode_item_intent(*wire) != intent)
+            return false;
+        for (std::size_t len = 0; len < wire->size(); ++len)
+            if (decode_item_intent(std::span{*wire}.first(len)))
+                return false;
+    }
+    PeerGiftData bad_empty_sec = ammo_gift;
+    bad_empty_sec.section.clear();
+    PeerGiftData bad_scope = wpn_gift;
+    bad_scope.field_mask &= ~item_state_addons;
+    PeerGiftData bad_ammo_flag = ammo_gift;
+    bad_ammo_flag.field_mask = 0;
+    if (encode_item_intent({ItemIntentOp::peer_give, no_entity_id, no_entity_id, {}, 0u, 0u, bad_empty_sec}) ||
+        encode_item_intent({ItemIntentOp::peer_give, no_entity_id, no_entity_id, {}, 0u, 0u, bad_scope}) ||
+        encode_item_intent({ItemIntentOp::peer_give, no_entity_id, no_entity_id, {}, 0u, 0u, bad_ammo_flag}) ||
+        encode_item_intent({ItemIntentOp::peer_give, no_entity_id, no_entity_id, item_row, 0u, 0u, ammo_gift}) ||
+        encode_item_intent({ItemIntentOp::peer_give, no_entity_id, no_entity_id, {}, 0u, 0u, std::nullopt}) ||
+        encode_item_intent({ItemIntentOp::take, 333, 555, {}, 0u, 0u, ammo_gift}))
         return false;
 
     // CONTAINER_OPEN & CONTAINER_READY

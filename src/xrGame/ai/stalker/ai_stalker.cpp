@@ -837,15 +837,13 @@ BOOL CAI_Stalker::net_Spawn(CSE_Abstract* DC)
 		return TRUE;
 	}
 
-	// LookAtActor feature
+	// LookAtActor feature; a corpse's head belongs to the ragdoll in_NetSpawn has just activated
 	if (g_Alive())
 	{
 		IKinematics* k = smart_cast<IKinematics*>(Visual());
-		if (k)
-		{
-			CBoneInstance* bone_head = &k->LL_GetBoneInstance(k->LL_BoneID("bip01_head"));
-			bone_head->set_callback(bctCustom, BoneCallback, this);
-		}
+		const u16 head = k ? k->LL_BoneID("bip01_head") : BI_NONE;
+		if (head != BI_NONE)
+			k->LL_GetBoneInstance(head).set_callback(bctCustom, BoneCallback, this);
 	}
 
 	return (TRUE);

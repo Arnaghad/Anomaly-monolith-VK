@@ -128,14 +128,17 @@ public:
         SteamNetworkingSockets()->CloseListenSocket(static_cast<HSteamListenSocket>(sock));
     }
 
-    bool send_message(ConnHandle conn, std::span<const std::uint8_t> bytes, bool reliable) override
+    SendResult send_message(ConnHandle conn, std::span<const std::uint8_t> bytes, bool reliable) override
     {
         if (conn == invalid_conn_handle)
-            return false;
+            return SendResult::failed;
         const int flags = reliable ? k_nSteamNetworkingSend_ReliableNoNagle : k_nSteamNetworkingSend_UnreliableNoNagle;
-        return SteamNetworkingSockets()->SendMessageToConnection(
+        const auto result = SteamNetworkingSockets()->SendMessageToConnection(
                    static_cast<HSteamNetConnection>(conn), bytes.data(),
-                   static_cast<uint32>(bytes.size()), flags, nullptr) == k_EResultOK;
+                   static_cast<uint32>(bytes.size()), flags, nullptr);
+        if (result == k_EResultLimitExceeded)
+            return SendResult::limit_exceeded;
+        return result == k_EResultOK ? SendResult::sent : SendResult::failed;
     }
 
     bool receive_message(ConnHandle conn, TransportPacket& out, std::size_t max_bytes) override

@@ -35,6 +35,7 @@ public:
 	virtual void SetText(LPCSTR str);
 	virtual LPCSTR GetText();
 	LPCSTR GetHost();
+	void SetHost(LPCSTR str);
 	LPCSTR GetPassword();
 	LPCSTR GetUserPassword();
 	void SetUserPasswordMode(bool);

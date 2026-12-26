@@ -38,8 +38,9 @@ enum AiFlagBit : std::uint8_t
     flag_reload    = 0x80,
 };
 
-inline constexpr std::uint32_t xrr_mstate_wounded = (std::uint32_t{1} << 31);
-inline constexpr std::uint32_t xrr_mstate_seated  = (std::uint32_t{1} << 30);
+inline constexpr std::uint32_t xrr_mstate_wounded    = (std::uint32_t{1} << 31);
+inline constexpr std::uint32_t xrr_mstate_seated     = (std::uint32_t{1} << 30);
+inline constexpr std::uint32_t xrr_mstate_respawning = (std::uint32_t{1} << 29);
 
 inline constexpr std::uint8_t xrr_wpn_mode_unstated  = 0xff;
 inline constexpr std::uint8_t xrr_addons_unstated    = 0xff;

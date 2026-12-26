@@ -369,9 +369,21 @@ assert(actor_money == 1400)
 actor_money = 500
 for _, fn in ipairs(registered_cbs["actor_on_first_update"]) do fn() end
 assert(actor_money == 500)
-local saw_ammo = false
-for _, s in ipairs(spawned) do
-    if s.sec == "ammo_9x18_fmj" and s.ammo == 48 then saw_ammo = true end
-end
-assert(#spawned == 4 and saw_ammo)
+assert(#spawned == 5)
+assert(spawned[4].sec == "ammo_9x18_fmj" and spawned[4].ammo == 24)
+assert(spawned[5].sec == "ammo_9x18_fmj" and spawned[5].ammo == 24)
+-- Two identical weapons share a total of 50 rounds, including a partial box.
+ini_file = function() return {
+    r_string_ex = function() end,
+    r_float_ex = function() return 25 end,
+} end
+spawned = {}
+pending_choice = { loadout = {"wpn_fort", "wpn_fort"} }
+for _, fn in ipairs(registered_cbs["on_game_load"]) do fn() end
+assert(#spawned == 5 and spawned[3].ammo == 24 and spawned[4].ammo == 24 and spawned[5].ammo == 2)
+returning = true
+saved_state.default_faction = nil
+host_info.faction = "actor_dolg"
+for _, fn in ipairs(registered_cbs["on_game_load"]) do fn() end
+assert(saved_state.default_faction == "dolg" and #spawned == 5)
 print("[PASS] xrr_lan_character_contract")

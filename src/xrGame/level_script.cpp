@@ -700,6 +700,12 @@ void show_weapon(bool b)
 	psHUD_Flags.set(HUD_WEAPON_RT2, b);
 }
 
+void show_hold_progress(LPCSTR text, float progress)
+{
+	if (g_hud)
+		HUD().HoldProgress().Show(CStringTable().translate(text).c_str(), progress);
+}
+
 bool is_level_present()
 {
 	return (!!g_pGameLevel);
@@ -3096,6 +3102,7 @@ void CLevel::script_register(lua_State* L)
 
 			def("show_indicators", show_indicators),
 			def("show_weapon", show_weapon),
+			def("show_hold_progress", show_hold_progress),
 			def("add_call", ((void (*)(const ::luabind::functor<bool>&, const ::luabind::functor<void>&))&add_call)),
 			def("add_call", ((void (*)(const ::luabind::object&, const ::luabind::functor<bool>&, const ::luabind::functor<void>&))&add_call)),
 			def("add_call", ((void (*)(const ::luabind::object&, LPCSTR, LPCSTR))&add_call)),

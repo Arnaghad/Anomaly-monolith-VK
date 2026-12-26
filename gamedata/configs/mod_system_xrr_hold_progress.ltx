@@ -1,0 +1,12 @@
+; Hold prompt (CHoldProgress): the line and ring the co-op rescue draws, and that
+; scripts draw with level.show_hold_progress. The values below are the exe's own
+; defaults, so any key may be left out.
+
+[hud_hold_progress]
+text_color      = 225,225,250,255   ; r,g,b,a
+text_y          = 670               ; UI units of 768 (maingame.xml quick_info line)
+radius          = 0.01875           ; outer radius, fraction of screen height
+thickness       = 0.22              ; ring width, fraction of the outer radius
+segments        = 96                ; minimum 8
+track_color     = 255,255,255,80    ; the unfilled ring
+fill_color      = 225,225,250,255   ; the filled part

@@ -35,6 +35,7 @@
 #include "Flashlight.h"
 #ifdef XRAY_ENABLE_XRRAZOM
 #include "xrRazom/bridge/xrr_bridge_physics.h"
+#include "xrRazom/player/xrr_wounded_input.h"
 #endif
 #include "../xrPhysics/IElevatorState.h"
 #include "holder_custom.h"
@@ -48,7 +49,9 @@ void CActor::IR_OnKeyboardPress(int cmd)
 	if (hud_adj_mode && pInput->iGetAsyncKeyState(DIK_LSHIFT)) return;
 
 	if (Remote()) return;
-
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (xrr::is_local_actor_respawning() || xrr_wounded_input_blocked(cmd)) return;
+#endif
 	if (IsTalking()) return;
 	if (m_input_external_handler && !m_input_external_handler->authorized(cmd)) return;
 
@@ -181,6 +184,14 @@ void CActor::IR_OnKeyboardPress(int cmd)
 			break;
 		}
 
+#ifdef XRAY_ENABLE_XRRAZOM
+	case kXRR_EMOTE:
+		{
+			xrr::emote_keypress();
+			break;
+		}
+#endif
+
 	case kDETECTOR:
 		{
 			PIItem dev_active = inventory().ItemFromSlot(DETECTOR_SLOT);
@@ -283,6 +294,16 @@ void CActor::IR_OnMouseWheel(int direction)
 		g_player_hud->tune(Ivector().set(0, 0, direction));
 		return;
 	}
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (xrr::emote_playing(this))
+	{
+		cam_Active()->Move(direction > 0 ? kCAM_ZOOM_IN : kCAM_ZOOM_OUT, 0.25f);
+		return;
+	}
+#endif
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (xrr::is_local_actor_incapacitated()) return;
+#endif
 
 #ifdef CAR_NEW
     if (m_holder)
@@ -322,7 +343,9 @@ void CActor::IR_OnKeyboardRelease(int cmd)
 	if (hud_adj_mode && pInput->iGetAsyncKeyState(DIK_LSHIFT)) return;
 
 	if (Remote()) return;
-
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (xrr_wounded_input_blocked(cmd)) return;
+#endif
 	if (m_input_external_handler && !m_input_external_handler->authorized(cmd)) return;
 
 	if (g_Alive())
@@ -356,6 +379,9 @@ void CActor::IR_OnKeyboardHold(int cmd)
 	if (hud_adj_mode && pInput->iGetAsyncKeyState(DIK_LSHIFT)) return;
 
 	if (Remote() || !g_Alive()) return;
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (xrr::is_local_actor_respawning() || xrr_wounded_input_blocked(cmd)) return;
+#endif
 	if (m_input_external_handler && !m_input_external_handler->authorized(cmd)) return;
 	if (IsTalking()) return;
 
@@ -457,6 +483,9 @@ void CActor::IR_OnMouseMove(int dx, int dy)
 		iitem->cast_hud_item()->ResetSubStateTime();
 
 	if (Remote()) return;
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (xrr::is_local_actor_respawning()) return;
+#endif
 
 	if (m_holder)
 	{

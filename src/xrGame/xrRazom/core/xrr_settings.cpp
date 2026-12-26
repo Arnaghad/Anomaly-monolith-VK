@@ -17,6 +17,8 @@ Flags32 g_xrr_flags = {
     xrr_flag_voice_enable | xrr_flag_voice_denoise | xrr_flag_voice_radio | xrr_flag_voice_interference};
 int g_xrr_lan_port = 27015;
 int g_xrr_max_players = 4;
+int g_xrr_nameplate_distance = 0;
+int g_xrr_ads_overlay_alpha = 15;
 int g_xrr_voice_volume = 100;
 int g_xrr_voice_radio_volume = 80;
 int g_xrr_voice_radio_noise = 100;
@@ -135,6 +137,8 @@ bool xrr_allow_level_change() { return g_xrr_flags.test(xrr_flag_allow_level_cha
 bool xrr_friendly_fire_enabled() { return g_xrr_flags.test(xrr_flag_friendly_fire) != FALSE; }
 bool xrr_show_names_enabled() { return g_xrr_flags.test(xrr_flag_show_names) != FALSE; }
 bool xrr_show_party_hud_enabled() { return g_xrr_flags.test(xrr_flag_show_party_hud) != FALSE; }
+int xrr_nameplate_distance() { return g_xrr_nameplate_distance; }
+int xrr_ads_overlay_alpha() { return g_xrr_ads_overlay_alpha; }
 int xrr_lan_port() { return g_xrr_lan_port; }
 int xrr_max_players() { return g_xrr_max_players; }
 
@@ -163,6 +167,8 @@ void register_settings_commands(void (*on_changed)(), bool (*is_session_connecte
     static CCC_XrrMask cmd_ff("xrr_friendly_fire", &g_xrr_flags, xrr_flag_friendly_fire);
     static CCC_XrrMask cmd_show_names("xrr_show_names", &g_xrr_flags, xrr_flag_show_names);
     static CCC_XrrMask cmd_show_party_hud("xrr_show_party_hud", &g_xrr_flags, xrr_flag_show_party_hud);
+    static CCC_XrrInteger cmd_nameplate_distance("xrr_nameplate_distance", &g_xrr_nameplate_distance, 0, 300);
+    static CCC_XrrInteger cmd_ads_overlay_alpha("xrr_ads_overlay_alpha", &g_xrr_ads_overlay_alpha, 0, 100);
     static CCC_XrrInteger cmd_lan_port("xrr_lan_port", &g_xrr_lan_port, 1024, 65535);
     static CCC_XrrInteger cmd_max_players("xrr_max_players", &g_xrr_max_players, 2, 8);
 
@@ -188,6 +194,8 @@ void register_settings_commands(void (*on_changed)(), bool (*is_session_connecte
     Console->AddCommand(&cmd_ff);
     Console->AddCommand(&cmd_show_names);
     Console->AddCommand(&cmd_show_party_hud);
+    Console->AddCommand(&cmd_nameplate_distance);
+    Console->AddCommand(&cmd_ads_overlay_alpha);
     Console->AddCommand(&cmd_lan_port);
     Console->AddCommand(&cmd_max_players);
 

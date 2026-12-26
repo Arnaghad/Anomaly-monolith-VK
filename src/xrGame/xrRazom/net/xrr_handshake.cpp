@@ -64,7 +64,7 @@ std::expected<WireReader, HelloError> read_message(std::span<const std::uint8_t>
 
 std::string_view build_version()
 {
-    return "1.5" XRR_BUILD_TAG;
+    return "1.6" XRR_BUILD_TAG;
 }
 
 std::string_view hello_error_text(HelloError error)

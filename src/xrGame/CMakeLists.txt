@@ -520,6 +520,7 @@ add_library(xrGame STATIC
     helicopter_script.cpp
     Hit.cpp
     HitMarker.cpp
+    HoldProgress.cpp
     hits_store.cpp
     hit_immunity.cpp
     hit_memory_manager.cpp
@@ -1263,6 +1264,8 @@ if(XRAY_ENABLE_XRRAZOM)
         xrRazom/player/xrr_peer_avatar.cpp
         xrRazom/player/xrr_peer_db_engine.cpp
         xrRazom/player/xrr_player_engine.cpp
+        xrRazom/player/xrr_phased_gesture.cpp
+        xrRazom/player/xrr_emote.cpp
         xrRazom/voice/xrr_voice_interference.cpp
         xrRazom/voice/xrr_voice_engine.cpp
     )

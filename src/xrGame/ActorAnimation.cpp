@@ -18,6 +18,9 @@
 #include "game_cl_base.h"
 #include "../xrEngine/motion.h"
 #include "Artefact.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_player.h"
+#endif
 #include "IKLimbsController.h"
 #include "player_hud.h"
 #include "WeaponKnife.h"
@@ -341,6 +344,15 @@ char* mov_state[] = {
 	"sprint",
 };
 
+MotionID CActor::xrr_full_body_motion()
+{
+#ifdef XRAY_ENABLE_XRRAZOM
+	return xrr::local_full_body_motion(this, m_current_legs);
+#else
+	return MotionID();
+#endif
+}
+
 void CActor::g_SetAnimation(u32 mstate_rl)
 {
 	if (!g_Alive())
@@ -394,8 +406,16 @@ void CActor::g_SetAnimation(u32 mstate_rl)
 	//если мы просто стоим на месте
 	bool is_standing = false;
 
+	MotionID M_full = xrr_full_body_motion();
+	if (M_full.valid())
+	{
+		M_legs = M_full;
+		M_torso = M_full;
+	}
+
 	// Legs
-	if (mstate_rl & mcLanding) M_legs = ST->landing[0];
+	if (M_full.valid()) {}
+	else if (mstate_rl & mcLanding) M_legs = ST->landing[0];
 	else if (mstate_rl & mcLanding2) M_legs = ST->landing[1];
 	else if ((mstate_rl & mcTurn) &&
 		!(mstate_rl & mcClimb))
@@ -665,7 +685,7 @@ void CActor::g_SetAnimation(u32 mstate_rl)
 	}
 
 	// есть анимация для всего - запустим / иначе запустим анимацию по частям
-	if (m_current_torso != M_torso)
+	if (!M_full.valid() && m_current_torso != M_torso)
 	{
 		if (m_bAnimTorsoPlayed)
 			m_current_torso_blend = smart_cast<IKinematicsAnimated*>(Visual())->PlayCycle(
@@ -684,11 +704,17 @@ void CActor::g_SetAnimation(u32 mstate_rl)
 		m_current_head = M_head;
 	}
 
+	if (M_full.valid() && m_current_torso != M_torso)
+	{
+		m_current_torso_blend = smart_cast<IKinematicsAnimated*>(Visual())->PlayCycle(M_torso);
+		m_current_torso = M_torso;
+	}
+
 	if (m_current_legs != M_legs)
 	{
 		float pos = 0.f;
 		VERIFY(!m_current_legs_blend || !fis_zero(m_current_legs_blend->timeTotal));
-		if ((mstate_real & mcAnyMove) && (mstate_old & mcAnyMove) && m_current_legs_blend)
+		if (!M_full.valid() && (mstate_real & mcAnyMove) && (mstate_old & mcAnyMove) && m_current_legs_blend)
 			pos = fmod(m_current_legs_blend->timeCurrent, m_current_legs_blend->timeTotal) / m_current_legs_blend->
 				timeTotal;
 
@@ -698,7 +724,7 @@ void CActor::g_SetAnimation(u32 mstate_rl)
 		//		m_current_legs_blend		= smart_cast<IKinematicsAnimated*>(Visual())->PlayCycle(M_legs,TRUE,legs_play_callback,this);
 
 
-		if ((!(mstate_old & mcAnyMove)) && (mstate_real & mcAnyMove))
+		if (!M_full.valid() && (!(mstate_old & mcAnyMove)) && (mstate_real & mcAnyMove))
 		{
 			pos = 0.5f; //0.5f*Random.randI(2);
 		}

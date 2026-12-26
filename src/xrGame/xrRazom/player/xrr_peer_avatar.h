@@ -2,6 +2,7 @@
 
 #include "../../actor_mp_client.h"
 #include "xrr_player_wire.h"
+#include "xrr_phased_gesture.h"
 
 #include <optional>
 
@@ -25,9 +26,11 @@ public:
     void apply_weapon_state(const xrr::WeaponStateEdge& edge);
     bool reconcile_equipped_weapon();
     void apply_death();
+    void apply_peer_anim(const xrr::PeerAnim& anim);
     void set_xrr_player_id(u64 id) { m_xrr_player_id = id; }
     u64 xrr_player_id() const { return m_xrr_player_id; }
     MotionID xrr_head_motion() override;
+    MotionID xrr_full_body_motion() override;
 
     void OnItemTake(CInventoryItem* inventory_item) override;
 
@@ -82,4 +85,6 @@ private:
     MotionID m_xrr_head_talk;
     MotionID m_xrr_head_idle;
     bool m_xrr_was_talking{false};
+    xrr::XrrPhasedGesture m_xrr_phased_gesture;
+    ref_sound m_xrr_emote_sound;
 };

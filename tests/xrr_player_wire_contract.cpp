@@ -376,6 +376,22 @@ void test_combat_and_revive()
     check(aw && xrr::decode_peer_anim(*aw) == anim, "PEER_ANIM roundtrip");
     check(!xrr::encode_peer_anim({2u, "", "medkit"}), "PEER_ANIM rejects empty gesture");
 
+    // Phased gesture tags over PEER_ANIM
+    {
+        xrr::GestureEdge edge{};
+        std::string_view base;
+        check(!xrr::decode_phased_gesture_tag("wave", edge, base), "plain gesture is not phased");
+        for (const auto e : {xrr::GestureEdge::enter, xrr::GestureEdge::confirm, xrr::GestureEdge::exit})
+        {
+            const std::string tag = xrr::encode_phased_gesture_tag("xrr_leer_wave", e);
+            check(xrr::decode_phased_gesture_tag(tag, edge, base) && edge == e && base == "xrr_leer_wave",
+                  "phased gesture tag roundtrip");
+            const xrr::PeerAnim phased_anim{2u, tag, "xrr_emotes\\clapping"};
+            auto paw = xrr::encode_peer_anim(phased_anim);
+            check(paw && xrr::decode_peer_anim(*paw) == phased_anim, "phased PEER_ANIM roundtrip");
+        }
+    }
+
     const xrr::PeerPush push{2u, 3u, {1.f, 0.f, 0.f}, 8.f};
     auto pw = xrr::encode_peer_push(push);
     check(pw && xrr::decode_peer_push(*pw) == push, "PEER_PUSH roundtrip");
@@ -390,6 +406,49 @@ void test_combat_and_revive()
     check(ww && xrr::decode_wounded_state(*ww) == req, "WOUNDED_STATE rescue_request roundtrip");
     for (std::size_t n = 0; n < ww->size(); ++n)
         check(!xrr::decode_wounded_state(std::span(*ww).first(n)), "WOUNDED_STATE rejects truncation");
+
+    // Scripted rescue wire & validation checks (#143)
+    {
+        xrr::WoundedStateEvent sr;
+        sr.sub = xrr::WoundedSub::script_rescue;
+        sr.target_id = 3u;
+        sr.actor_id = 0u;
+        sr.rescuer_name = "Test medic";
+        auto srw = xrr::encode_wounded_state(sr);
+        check(srw && xrr::decode_wounded_state(*srw) == sr, "WOUNDED_STATE script_rescue roundtrip");
+
+        xrr::WoundedStateEvent sr_exit;
+        sr_exit.sub = xrr::WoundedSub::exit;
+        sr_exit.target_id = 3u;
+        sr_exit.actor_id = 0u;
+        sr_exit.exit_reason = xrr::WoundedExitReason::rescued;
+        sr_exit.rescuer_name = "Test medic";
+        auto sew = xrr::encode_wounded_state(sr_exit);
+        check(sew && xrr::decode_wounded_state(*sew) == sr_exit, "WOUNDED_STATE scripted exit roundtrip");
+
+        xrr::WoundedStateEvent bad_empty = sr;
+        bad_empty.rescuer_name.clear();
+        check(!xrr::encode_wounded_state(bad_empty), "script_rescue rejects empty rescuer_name");
+        xrr::WoundedStateEvent bad_enter;
+        bad_enter.sub = xrr::WoundedSub::enter;
+        bad_enter.target_id = 2u;
+        bad_enter.bleedout_ms = 1000u;
+        bad_enter.rescuer_name = "Medic";
+        check(!xrr::encode_wounded_state(bad_enter), "enter rejects non-empty rescuer_name");
+        xrr::WoundedStateEvent bad_exit = sr_exit;
+        bad_exit.actor_id = 2u;
+        check(!xrr::encode_wounded_state(bad_exit), "scripted exit rejects non-zero actor_id");
+
+        xrr::SquadLifeArbiter life;
+        const std::array<std::uint64_t, 2> squad{1u, 2u};
+        check(!life.request_scripted_rescue(2u), "standing player cannot be script-rescued");
+        check(life.enter_downed(2u, 30000u, squad).changed, "down player 2");
+        check(life.request_scripted_rescue(2u), "scripted rescue grants downed player");
+        check(!life.request_scripted_rescue(2u), "double scripted rescue refused");
+        check(life.enter_downed(1u, 30000u, squad).changed, "down player 1");
+        check(life.enter_downed(2u, 30000u, squad).squad_wiped, "both downed triggers wipe");
+        check(!life.request_scripted_rescue(2u), "wiped squad cannot be script-rescued");
+    }
 
     // Dedupe window
     xrr::EventDedupeWindow<2> dedupe;
@@ -413,6 +472,122 @@ void test_combat_and_revive()
     check(died.size() == 1 && died[0] == 11u, "exact one bleedout death");
     check(arbiter.tick(500u).empty(), "no duplicate bleedout death");
     check(!arbiter.request_rescue(11u, 20u, "medkit"), "no rescue after bleedout death");
+
+    // New WOUNDED_STATE subtypes round-trip & truncation checks.
+    auto check_wounded = [](const char* label, const xrr::WoundedStateEvent& ev)
+    {
+        auto bytes = xrr::encode_wounded_state(ev);
+        check(bytes.has_value(), label);
+        auto dec = xrr::decode_wounded_state(*bytes);
+        check(dec.has_value() && *dec == ev, label);
+        for (std::size_t n = 0; n < bytes->size(); ++n)
+            check(!xrr::decode_wounded_state(std::span(*bytes).first(n)), label);
+        auto extra = *bytes;
+        extra.push_back(0x33);
+        check(!xrr::decode_wounded_state(extra), label);
+    };
+    {
+        xrr::WoundedStateEvent ev{};
+        ev.sub = xrr::WoundedSub::finish_off;
+        ev.target_id = 2u;
+        check_wounded("WOUNDED_STATE finish_off", ev);
+    }
+    {
+        xrr::WoundedStateEvent ev{};
+        ev.sub = xrr::WoundedSub::respawn_wait;
+        ev.target_id = 2u;
+        ev.dest_kind = xrr::RespawnDestKind::camp;
+        ev.respawn_ms = xrr::default_respawn_wait_ms;
+        check_wounded("WOUNDED_STATE respawn_wait", ev);
+    }
+    {
+        xrr::WoundedStateEvent ev{};
+        ev.sub = xrr::WoundedSub::respawn_execute;
+        ev.target_id = 2u;
+        ev.dest_kind = xrr::RespawnDestKind::level_entry;
+        ev.gvid = 123u;
+        ev.lvid = 45678u;
+        ev.pos = {10.5f, -2.25f, 30.0f};
+        ev.yaw = 1.5f;
+        check_wounded("WOUNDED_STATE respawn_execute", ev);
+    }
+    {
+        xrr::WoundedStateEvent ev{};
+        ev.sub = xrr::WoundedSub::squad_wipe;
+        ev.target_id = 1u;
+        check_wounded("WOUNDED_STATE squad_wipe", ev);
+    }
+    {
+        xrr::WoundedStateEvent ev{};
+        ev.sub = xrr::WoundedSub::camp_set_request;
+        ev.actor_id = 2u;
+        ev.campfire_id = 8281u;
+        check_wounded("WOUNDED_STATE camp_set_request", ev);
+    }
+    {
+        xrr::WoundedStateEvent ev{};
+        ev.sub = xrr::WoundedSub::camp_sync;
+        ev.actor_id = 2u;
+        ev.campfire_id = 8281u;
+        ev.level_name = "l01_escape";
+        ev.gvid = 55u;
+        ev.lvid = 9999u;
+        ev.pos = {-120.f, -20.f, -350.f};
+        ev.yaw = 0.75f;
+        check_wounded("WOUNDED_STATE camp_sync", ev);
+    }
+    {
+        xrr::WoundedStateEvent bad{};
+        bad.sub = xrr::WoundedSub::camp_sync;
+        bad.campfire_id = 0xffffu;
+        bad.level_name = "l01_escape";
+        check(!xrr::encode_wounded_state(bad).has_value(), "camp_sync rejects invalid campfire_id");
+    }
+
+    // SquadLifeArbiter: downed -> rescue, downed -> 30s -> respawning -> 30s -> respawn,
+    // finish_off -> respawning, squad wipe on 0 standing, squad wipe on disconnect.
+    {
+        const std::array<std::uint64_t, 2> squad{1u, 2u};
+        xrr::SquadLifeArbiter life;
+        auto r1 = life.enter_downed(2u, 30'000u, squad);
+        check(r1.changed && !r1.squad_wiped, "p2 downed, p1 standing");
+        check(!life.request_rescue(2u, 2u, "medkit"), "cannot self-rescue");
+        check(life.request_rescue(2u, 1u, "medkit"), "p1 rescues p2");
+        check(!life.request_rescue(2u, 1u, "medkit"), "double rescue denied");
+        check(life.complete_rescue(2u) && life.state_of(2u) == xrr::PlayerLifeState::alive, "p2 rescued");
+
+        // Bleedout 30s -> respawning 30s -> ready_to_respawn
+        check(life.enter_downed(2u, 30'000u, squad).changed, "p2 downed again");
+        auto t1 = life.tick(30'000u, squad);
+        check(t1.entered_respawn_wait.size() == 1 && t1.entered_respawn_wait[0] == 2u &&
+              t1.ready_to_respawn.empty() && !t1.squad_wiped &&
+              life.state_of(2u) == xrr::PlayerLifeState::respawning,
+              "p2 enters respawning after 30s bleedout");
+        auto t2 = life.tick(29'999u, squad);
+        check(t2.ready_to_respawn.empty() && life.respawn_ms_left(2u) == 1u, "p2 still waiting 1ms");
+        auto t3 = life.tick(1u, squad);
+        check(t3.ready_to_respawn.size() == 1 && t3.ready_to_respawn[0] == 2u &&
+              life.state_of(2u) == xrr::PlayerLifeState::alive,
+              "p2 respawns after 30s wait");
+
+        // finish_off -> respawning -> p1 downed triggers squad wipe
+        check(life.enter_downed(2u, 30'000u, squad).changed, "p2 downed for finish_off");
+        auto fo = life.force_respawn_wait(2u, 30'000u, squad);
+        check(fo.changed && !fo.squad_wiped && life.state_of(2u) == xrr::PlayerLifeState::respawning,
+              "finish_off moves p2 to respawning");
+        auto wipe = life.enter_downed(1u, 30'000u, squad);
+        check(wipe.changed && wipe.squad_wiped && life.is_wiped(), "0 standing triggers squad wipe");
+        check(life.tick(60'000u, squad).ready_to_respawn.empty(), "no respawn after wipe");
+        life.clear();
+        check(!life.is_wiped() && life.state_of(1u) == xrr::PlayerLifeState::alive, "clear resets wipe");
+
+        // Disconnect of last standing player triggers squad wipe.
+        const std::array<std::uint64_t, 3> squad3{1u, 2u, 3u};
+        const std::array<std::uint64_t, 2> squad2{1u, 2u};
+        check(life.enter_downed(1u, 30'000u, squad3).changed, "p1 downed");
+        check(!life.enter_downed(2u, 30'000u, squad3).squad_wiped, "p2 downed, p3 still alive");
+        check(life.on_peer_disconnected(3u, squad2), "p3 disconnect leaves 0 standing -> wipe");
+    }
 }
 
 void test_npc_behavior_and_factions()

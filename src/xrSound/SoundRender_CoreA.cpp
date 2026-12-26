@@ -85,9 +85,7 @@ CSoundRender_CoreA::CSoundRender_CoreA() : CSoundRender_Core()
 	pDevice = nullptr;
 	pDeviceList = nullptr;
 	pContext = nullptr;
-#ifndef _WIN32
 	m_is_supported = false;
-#endif
 }
 
 CSoundRender_CoreA::~CSoundRender_CoreA()
@@ -102,9 +100,7 @@ void CSoundRender_CoreA::DestroyEffect()
 		alDeleteEffects(1, &effect);
 		if (alIsAuxiliaryEffectSlot(slot))
 			alDeleteAuxiliaryEffectSlots(1, &slot);
-#ifndef _WIN32
 		m_is_supported = false;
-#endif
 	}
 }
 
@@ -114,11 +110,13 @@ void CSoundRender_CoreA::LoadEffect()
 	if (!psSoundFlags.test(ss_EFX))
 	{
 		Msg("SOUND: OpenAL: EFX disabled");
+		m_is_supported = false;
 		return;
 	}
 	if (!alcIsExtensionPresent(pDevice, "ALC_EXT_EFX"))
 	{
 		Msg("SOUND: OpenAL: EFX unavailable on the active device");
+		m_is_supported = false;
 		return;
 	}
 #endif
@@ -140,6 +138,7 @@ void CSoundRender_CoreA::LoadEffect()
 		else
 		{
 			Msg("SOUND: OpenAL: Failed to init EFX: %s", alGetString(err));
+			m_is_supported = false;
 			if (alIsEffect(effect))
 				alDeleteEffects(1, &effect);
 		}

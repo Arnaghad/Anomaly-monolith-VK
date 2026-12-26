@@ -1190,6 +1190,7 @@ public:
 	DEFINE_VECTOR(shared_str, SCOPES_VECTOR, SCOPES_VECTOR_IT);
 	SCOPES_VECTOR m_scopes;
 	u8 m_cur_scope;
+	void sync_cur_scope_to_server();
 
 	bool m_altAimPos;
 	u8 m_zoomtype;

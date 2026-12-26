@@ -16,6 +16,9 @@
 #include "ActorEffector.h"
 #include "static_cast_checked.hpp"
 #include "player_hud.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_player.h"
+#endif
 
 #ifdef DEBUG
 #include "PHDebug.h"
@@ -180,6 +183,21 @@ void CActor::g_cl_CheckControls(u32 mstate_wf, Fvector& vControlAccel, float& Ju
 		}
 	}
 
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (this == g_actor && xrr::is_local_actor_incapacitated())
+	{
+		u32 blocked = mcJump | mcSprint | mcLLookout | mcRLookout;
+		if (xrr::is_local_actor_respawning())
+		{
+			StopAnyMove();
+			blocked |= mcAnyMove;
+		}
+		else
+			mstate_wf |= (mcCrouch | mcAccel);
+		mstate_wf &= ~blocked;
+		mstate_wishful &= ~blocked;
+	}
+#endif
 	if (!CanMove())
 	{
 		if (mstate_wf & mcAnyMove)

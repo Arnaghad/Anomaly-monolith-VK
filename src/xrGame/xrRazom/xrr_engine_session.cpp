@@ -2,8 +2,16 @@
 #include "xrServerEntities/alife_space.h"
 #include "../Hit.h"
 #include "../Actor.h"
+#include "../ActorCondition.h"
 #include "../Artefact.h"
 #include "../CustomZone.h"
+#include "../ZoneCampfire.h"
+#include "../level_changer.h"
+#include "../level_graph.h"
+#include "../game_graph.h"
+#include "../ai_object_location.h"
+#include "../xr_level_controller.h"
+#include "../UIGameCustom.h"
 #include "../GameTask.h"
 #include "../GameTaskDefs.h"
 #include "../GametaskManager.h"
@@ -56,8 +64,10 @@
 #include "net/xrr_content.h"
 #include "net/xrr_lan_session.h"
 #include "net/xrr_transport.h"
+#include "player/xrr_new_character_save.h"
 #include "player/xrr_peer_db.h"
 #include "player/xrr_peer_db_engine.h"
+#include "player/xrr_emote.h"
 #include "player/xrr_player_engine.h"
 #include "sync/xrr_creation_rows_engine.h"
 #include "sync/xrr_env_sync.h"
@@ -72,8 +82,10 @@
 #include "xrEngine/x_ray.h"
 #include "xrCore/pal/cp1251.h"
 
+#include <cerrno>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstdlib>
 #include <cstring>
 #include <deque>
@@ -108,16 +120,58 @@ MoneyRequestLedger guest_credit_ledger;
 QuestRewardLedger guest_reward_ledger;
 std::unordered_map<std::string, std::uint32_t> host_task_run_seq;
 std::uint32_t guest_quest_req_seq = 0;
-RescueArbiter host_rescue_arbiter;
+SquadLifeArbiter host_life_arbiter;
 EventDedupeWindow<> combat_hit_dedupe;
 EventDedupeWindow<> combat_grenade_dedupe;
 std::uint16_t local_shot_seq = 0;
 std::uint32_t local_combat_event_seq = 0;
 std::uint32_t host_grenade_seq = 0;
-bool local_wounded = false;
+PlayerLifeState local_life_state = PlayerLifeState::alive;
 std::uint32_t local_bleedout_ms = 0;
+std::uint32_t local_respawn_ms = 0;
+RespawnDestKind local_respawn_dest = RespawnDestKind::fallback;
+u32 local_respawn_grace_until = 0;
+std::uint32_t post_respawn_sync_at_ms = 0;
+bool local_squad_wipe_fatal = false;
+bool local_finish_off_sent = false;
 std::uint64_t local_rescue_target_id = 0;
 std::unordered_set<std::uint64_t> wounded_player_ids;
+std::unordered_map<std::uint64_t, std::uint32_t> respawning_player_ms;
+
+struct SquadCampState
+{
+    bool active = false;
+    std::string level_name;
+    std::uint16_t campfire_id = no_entity_id;
+    std::uint32_t lvid = 0;
+    std::uint32_t gvid = 0;
+    Vec3 pos{};
+    float yaw = 0.f;
+    std::uint64_t set_by = 0;
+};
+
+struct LevelEntryPoint
+{
+    bool valid = false;
+    std::string level_name;
+    std::uint32_t lvid = 0;
+    std::uint32_t gvid = 0;
+    Vec3 pos{};
+    float yaw = 0.f;
+};
+
+struct ResolvedRespawnTarget
+{
+    RespawnDestKind kind = RespawnDestKind::fallback;
+    Vec3 pos{};
+    std::uint32_t lvid = 0;
+    std::uint32_t gvid = 0;
+    float yaw = 0.f;
+};
+
+SquadCampState squad_camp;
+LevelEntryPoint host_last_level_entry;
+bool host_camp_entry_loaded = false;
 TelekinesisBook host_tele_book;
 DisguiseBook disguise_book;
 std::string host_local_faction;
@@ -1003,6 +1057,58 @@ void call_stage5_disguise_exposed(std::uint16_t spotter_npc_id)
         lua_pcall(L, 1, 0, 0);
         lua_settop(L, top);
     }
+}
+
+void call_world_sync_peer_gift_received(std::string_view sender_nick, std::string_view section)
+{
+    int top = 0;
+    if (lua_State* L = push_stage6_world_sync_fn("on_peer_gift_received", top))
+    {
+        lua_pushlstring(L, sender_nick.data(), sender_nick.size());
+        lua_pushlstring(L, section.data(), section.size());
+        lua_pcall(L, 2, 0, 0);
+        lua_settop(L, top);
+    }
+}
+
+void call_world_sync_player_wounded_changed(std::uint64_t pid, bool wounded, int reason)
+{
+    int top = 0;
+    if (lua_State* L = push_stage6_world_sync_fn("on_player_wounded_changed", top))
+    {
+        const std::string id_str = std::to_string(pid);
+        lua_pushlstring(L, id_str.data(), id_str.size());
+        lua_pushboolean(L, wounded ? 1 : 0);
+        lua_pushinteger(L, reason);
+        lua_pcall(L, 3, 0, 0);
+        lua_settop(L, top);
+    }
+}
+
+void call_world_sync_actor_revived(int reason, std::string_view medkit_section, std::string_view rescuer_name)
+{
+    int top = 0;
+    if (lua_State* L = push_stage6_world_sync_fn("on_actor_revived", top))
+    {
+        lua_pushinteger(L, reason);
+        lua_pushlstring(L, medkit_section.data(), medkit_section.size());
+        lua_pushlstring(L, rescuer_name.data(), rescuer_name.size());
+        lua_pcall(L, 3, 0, 0);
+        lua_settop(L, top);
+    }
+}
+
+bool parse_strict_u64(const char* text, std::uint64_t& out)
+{
+    if (!text || *text < '0' || *text > '9')
+        return false;
+    char* end = nullptr;
+    errno = 0;
+    const unsigned long long val = std::strtoull(text, &end, 10);
+    if (end == text || *end != '\0' || errno == ERANGE)
+        return false;
+    out = static_cast<std::uint64_t>(val);
+    return true;
 }
 
 std::string local_actor_base_faction()
@@ -2013,6 +2119,7 @@ bool cli_connect_checked = false;
 HostIdLeaseBook host_leases;
 PeerIdLeasePool peer_leases;
 PeerDb host_peer_db;
+NewCharacterSave new_character_save;
 std::string cached_nickname;
 std::optional<PeerProgress> last_sent_progress;
 std::optional<PeerInventorySnapshot> last_sent_inventory;
@@ -2342,6 +2449,925 @@ void send_local_player_seed()
     }
 }
 
+const char* life_state_name(PlayerLifeState st)
+{
+    switch (st)
+    {
+    case PlayerLifeState::alive: return "alive";
+    case PlayerLifeState::downed: return "downed";
+    case PlayerLifeState::respawning: return "respawning";
+    case PlayerLifeState::wiped: return "wiped";
+    }
+    return "alive";
+}
+
+const char* respawn_dest_name(RespawnDestKind kind)
+{
+    switch (kind)
+    {
+    case RespawnDestKind::camp: return "camp";
+    case RespawnDestKind::level_entry: return "level_entry";
+    case RespawnDestKind::fallback: return "fallback";
+    }
+    return "fallback";
+}
+
+std::string camp_key_name_str()
+{
+    for (int i = 0; i < 2; ++i)
+    {
+        const int dik = get_action_dik(kXRR_SET_CAMP, i);
+        if (dik > 0)
+        {
+            if (LPCSTR name = dik_to_keyname(dik, false); name && name[0])
+                return name;
+        }
+    }
+    return "H";
+}
+
+bool coop_respawn_active()
+{
+    return session.state() == LanSession::State::connected && local_actor_ready() &&
+        (session.is_host() ? any_host_peer_live() : peer_live_sent);
+}
+
+std::vector<std::uint64_t> active_squad_player_ids()
+{
+    std::vector<std::uint64_t> ids;
+    if (session.local_player_id() != 0)
+        ids.push_back(session.local_player_id());
+    for (const auto& [pid, peer] : host_peers)
+        if (peer.saw_peer_live)
+            ids.push_back(pid);
+    return ids;
+}
+
+std::string find_player_display_nick(std::uint64_t player_id)
+{
+    if (player_id == session.local_player_id())
+        return load_local_nickname(session.is_host());
+    if (session.is_host())
+    {
+        if (const auto it = host_peers.find(player_id); it != host_peers.end() && !it->second.nickname.empty())
+            return it->second.nickname;
+    }
+    else if (const auto it = remote_players.find(player_id); it != remote_players.end() && !it->second.nickname.empty())
+    {
+        return it->second.nickname;
+    }
+    return session.is_host() ? "Guest" : "Host";
+}
+
+void call_life_world_sync_respawn_wait(std::uint32_t ms, RespawnDestKind dest)
+{
+    int top = 0;
+    if (lua_State* L = push_stage6_world_sync_fn("on_local_respawn_wait", top))
+    {
+        lua_pushinteger(L, static_cast<lua_Integer>(ms));
+        lua_pushstring(L, respawn_dest_name(dest));
+        if (lua_pcall(L, 2, 0, 0) != 0)
+            Msg("![xrRazom] on_local_respawn_wait error: %s", lua_tostring(L, -1));
+        lua_settop(L, top);
+    }
+}
+
+void call_life_world_sync_respawn(RespawnDestKind dest)
+{
+    int top = 0;
+    if (lua_State* L = push_stage6_world_sync_fn("on_local_respawn", top))
+    {
+        lua_pushstring(L, respawn_dest_name(dest));
+        if (lua_pcall(L, 1, 0, 0) != 0)
+            Msg("![xrRazom] on_local_respawn error: %s", lua_tostring(L, -1));
+        lua_settop(L, top);
+    }
+}
+
+void call_life_world_sync_squad_wipe()
+{
+    int top = 0;
+    if (lua_State* L = push_stage6_world_sync_fn("on_squad_wipe", top))
+    {
+        if (lua_pcall(L, 0, 0, 0) != 0)
+            Msg("![xrRazom] on_squad_wipe error: %s", lua_tostring(L, -1));
+        lua_settop(L, top);
+    }
+}
+
+void call_life_world_sync_camp_updated(std::string_view nick, std::string_view level_name)
+{
+    int top = 0;
+    if (lua_State* L = push_stage6_world_sync_fn("on_squad_camp_updated", top))
+    {
+        lua_pushlstring(L, nick.data(), nick.size());
+        lua_pushlstring(L, level_name.data(), level_name.size());
+        if (lua_pcall(L, 2, 0, 0) != 0)
+            Msg("![xrRazom] on_squad_camp_updated error: %s", lua_tostring(L, -1));
+        lua_settop(L, top);
+    }
+}
+
+void call_life_world_sync_clear_effects()
+{
+    int top = 0;
+    if (lua_State* L = push_stage6_world_sync_fn("clear_respawn_effects", top))
+    {
+        if (lua_pcall(L, 0, 0, 0) != 0)
+            Msg("![xrRazom] clear_respawn_effects error: %s", lua_tostring(L, -1));
+        lua_settop(L, top);
+    }
+}
+
+void save_squad_camp_to_mdata()
+{
+    if (!session.is_host() || !squad_camp.active)
+        return;
+    int top = 0;
+    if (lua_State* L = push_xrr_world_mdata_fn("set_squad_camp", top))
+    {
+        lua_pushlstring(L, squad_camp.level_name.data(), squad_camp.level_name.size());
+        lua_pushinteger(L, squad_camp.campfire_id);
+        lua_pushinteger(L, squad_camp.gvid);
+        lua_pushinteger(L, squad_camp.lvid);
+        lua_pushnumber(L, squad_camp.pos.x);
+        lua_pushnumber(L, squad_camp.pos.y);
+        lua_pushnumber(L, squad_camp.pos.z);
+        lua_pushnumber(L, squad_camp.yaw);
+        lua_pushnumber(L, static_cast<lua_Number>(squad_camp.set_by));
+        if (lua_pcall(L, 9, 0, 0) != 0)
+            Msg("![xrRazom] set_squad_camp error: %s", lua_tostring(L, -1));
+        lua_settop(L, top);
+    }
+}
+
+void save_last_level_entry_to_mdata()
+{
+    if (!session.is_host() || !host_last_level_entry.valid)
+        return;
+    int top = 0;
+    if (lua_State* L = push_xrr_world_mdata_fn("set_last_level_entry", top))
+    {
+        lua_pushlstring(L, host_last_level_entry.level_name.data(), host_last_level_entry.level_name.size());
+        lua_pushinteger(L, host_last_level_entry.gvid);
+        lua_pushinteger(L, host_last_level_entry.lvid);
+        lua_pushnumber(L, host_last_level_entry.pos.x);
+        lua_pushnumber(L, host_last_level_entry.pos.y);
+        lua_pushnumber(L, host_last_level_entry.pos.z);
+        lua_pushnumber(L, host_last_level_entry.yaw);
+        if (lua_pcall(L, 7, 0, 0) != 0)
+            Msg("![xrRazom] set_last_level_entry error: %s", lua_tostring(L, -1));
+        lua_settop(L, top);
+    }
+}
+
+void load_host_camp_and_entry_from_mdata()
+{
+    if (!session.is_host())
+        return;
+    {
+        int top = 0;
+        if (lua_State* L = push_xrr_world_mdata_fn("get_squad_camp", top))
+        {
+            if (lua_pcall(L, 0, 1, 0) == 0 && lua_istable(L, -1))
+            {
+                const int tbl = lua_gettop(L);
+                SquadCampState loaded;
+                lua_getfield(L, tbl, "level_name");
+                if (lua_isstring(L, -1)) loaded.level_name = lua_tostring(L, -1);
+                lua_pop(L, 1);
+                lua_getfield(L, tbl, "campfire_id");
+                loaded.campfire_id = static_cast<u16>(lua_tointeger(L, -1));
+                lua_pop(L, 1);
+                lua_getfield(L, tbl, "gvid");
+                loaded.gvid = static_cast<u32>(lua_tointeger(L, -1));
+                lua_pop(L, 1);
+                lua_getfield(L, tbl, "lvid");
+                loaded.lvid = static_cast<u32>(lua_tointeger(L, -1));
+                lua_pop(L, 1);
+                lua_getfield(L, tbl, "x");
+                loaded.pos.x = static_cast<float>(lua_tonumber(L, -1));
+                lua_pop(L, 1);
+                lua_getfield(L, tbl, "y");
+                loaded.pos.y = static_cast<float>(lua_tonumber(L, -1));
+                lua_pop(L, 1);
+                lua_getfield(L, tbl, "z");
+                loaded.pos.z = static_cast<float>(lua_tonumber(L, -1));
+                lua_pop(L, 1);
+                lua_getfield(L, tbl, "yaw");
+                loaded.yaw = static_cast<float>(lua_tonumber(L, -1));
+                lua_pop(L, 1);
+                lua_getfield(L, tbl, "set_by");
+                loaded.set_by = static_cast<std::uint64_t>(std::max<double>(0.0, lua_tonumber(L, -1)));
+                lua_pop(L, 1);
+                if (!loaded.level_name.empty() && is_leasable_id(loaded.campfire_id) &&
+                    valid_combat_vec3(loaded.pos) && std::isfinite(loaded.yaw))
+                {
+                    loaded.active = true;
+                    squad_camp = std::move(loaded);
+                }
+            }
+            lua_settop(L, top);
+        }
+    }
+    const std::string cur_lvl = current_level_name_str();
+    const bool have_current_entry = host_last_level_entry.valid && !cur_lvl.empty() &&
+        host_last_level_entry.level_name == cur_lvl;
+    if (!have_current_entry)
+    {
+        int top = 0;
+        if (lua_State* L = push_xrr_world_mdata_fn("get_last_level_entry", top))
+        {
+            if (lua_pcall(L, 0, 1, 0) == 0 && lua_istable(L, -1))
+            {
+                const int tbl = lua_gettop(L);
+                LevelEntryPoint loaded;
+                lua_getfield(L, tbl, "level_name");
+                if (lua_isstring(L, -1)) loaded.level_name = lua_tostring(L, -1);
+                lua_pop(L, 1);
+                lua_getfield(L, tbl, "gvid");
+                loaded.gvid = static_cast<u32>(lua_tointeger(L, -1));
+                lua_pop(L, 1);
+                lua_getfield(L, tbl, "lvid");
+                loaded.lvid = static_cast<u32>(lua_tointeger(L, -1));
+                lua_pop(L, 1);
+                lua_getfield(L, tbl, "x");
+                loaded.pos.x = static_cast<float>(lua_tonumber(L, -1));
+                lua_pop(L, 1);
+                lua_getfield(L, tbl, "y");
+                loaded.pos.y = static_cast<float>(lua_tonumber(L, -1));
+                lua_pop(L, 1);
+                lua_getfield(L, tbl, "z");
+                loaded.pos.z = static_cast<float>(lua_tonumber(L, -1));
+                lua_pop(L, 1);
+                lua_getfield(L, tbl, "yaw");
+                loaded.yaw = static_cast<float>(lua_tonumber(L, -1));
+                lua_pop(L, 1);
+                if (!loaded.level_name.empty() && valid_combat_vec3(loaded.pos) && std::isfinite(loaded.yaw))
+                {
+                    loaded.valid = true;
+                    host_last_level_entry = std::move(loaded);
+                }
+            }
+            lua_settop(L, top);
+        }
+    }
+    if (!cur_lvl.empty() && (!host_last_level_entry.valid || host_last_level_entry.level_name != cur_lvl))
+    {
+        if (auto* actor = Actor())
+        {
+            const Fvector& pos = actor->Position();
+            host_last_level_entry = LevelEntryPoint{
+                .valid = true,
+                .level_name = cur_lvl,
+                .lvid = actor->ai_location().level_vertex_id(),
+                .gvid = static_cast<u32>(actor->ai_location().game_vertex_id()),
+                .pos = {pos.x, pos.y, pos.z},
+                .yaw = actor->Orientation().yaw,
+            };
+            save_last_level_entry_to_mdata();
+        }
+    }
+    else if (have_current_entry)
+    {
+        save_last_level_entry_to_mdata();
+    }
+    host_camp_entry_loaded = true;
+}
+
+void reset_level_life_state()
+{
+    emote_reset();
+    if (local_life_state == PlayerLifeState::respawning && g_pGameLevel)
+        call_life_world_sync_clear_effects();
+    host_life_arbiter.clear();
+    local_life_state = PlayerLifeState::alive;
+    local_bleedout_ms = 0;
+    local_respawn_ms = 0;
+    local_respawn_dest = RespawnDestKind::fallback;
+    local_respawn_grace_until = 0;
+    post_respawn_sync_at_ms = 0;
+    local_squad_wipe_fatal = false;
+    local_finish_off_sent = false;
+    local_rescue_target_id = 0;
+    wounded_player_ids.clear();
+    respawning_player_ms.clear();
+    host_camp_entry_loaded = false;
+}
+
+void clear_local_wounds_and_dot()
+{
+    if (auto* actor = Actor(); actor && actor->g_Alive())
+    {
+        actor->conditions().ClearWounds();
+        actor->conditions().SetRadiation(0.f);
+    }
+}
+
+void prepare_local_actor_incapacitated()
+{
+    emote_reset();
+    if (CurrentGameUI())
+        CurrentGameUI()->HideShownDialogs();
+    if (auto* actor = Actor())
+    {
+        actor->inventory().Activate(NO_ACTIVE_SLOT);
+        actor->use_HolderEx(nullptr, true);
+    }
+}
+
+CZoneCampfire* find_nearest_campfire(float max_dist = 3.0f)
+{
+    if (!g_pGameLevel || !Actor())
+        return nullptr;
+    const Fvector& my_pos = Actor()->Position();
+    const float max_dist_sq = max_dist * max_dist;
+    CZoneCampfire* best = nullptr;
+    float best_d_sq = max_dist_sq;
+    const u32 count = Level().Objects.o_count();
+    for (u32 i = 0; i < count; ++i)
+    {
+        CObject* obj = Level().Objects.o_get_by_iterator(i);
+        if (!obj || obj->getDestroy() || !is_leasable_id(obj->ID()))
+            continue;
+        auto* fire = smart_cast<CZoneCampfire*>(obj);
+        if (!fire)
+            continue;
+        const float d_sq = my_pos.distance_to_sqr(fire->Position());
+        if (d_sq <= best_d_sq)
+        {
+            best_d_sq = d_sq;
+            best = fire;
+        }
+    }
+    return best;
+}
+
+bool point_hits_level_changer(const Fvector& pos)
+{
+    if (!g_pGameLevel)
+        return false;
+    const u32 count = Level().Objects.o_count();
+    for (u32 i = 0; i < count; ++i)
+    {
+        CObject* obj = Level().Objects.o_get_by_iterator(i);
+        if (!obj || obj->getDestroy())
+            continue;
+        auto* lc = smart_cast<CLevelChanger*>(obj);
+        if (!lc || !lc->IsLevelChangerEnabled())
+            continue;
+        Fvector center;
+        lc->Center(center);
+        const float safe_r = lc->Radius() + 1.25f;
+        if (pos.distance_to_sqr(center) <= safe_r * safe_r)
+            return true;
+    }
+    return false;
+}
+
+bool find_safe_campfire_respawn_pos(
+    const CZoneCampfire& fire, Vec3& out_pos, u32& out_lvid, u32& out_gvid, float& out_yaw)
+{
+    if (!g_pGameLevel || !ai().get_level_graph())
+        return false;
+    const CLevelGraph& lg = ai().level_graph();
+    const Fvector center = fire.Position();
+    const u32 start_lvid = fire.ai_location().level_vertex_id();
+    const u32 valid_start = lg.valid_vertex_id(start_lvid)
+        ? start_lvid
+        : lg.vertex_id(Fvector().set(center.x, center.y + 1.0f, center.z));
+    const float radius = std::max(2.2f, fire.Radius() + 0.9f);
+    out_gvid = static_cast<u32>(fire.ai_location().game_vertex_id());
+
+    Fvector best = center;
+    u32 best_lvid = valid_start;
+    bool found = false;
+    float best_player_dist_sq = -1.f;
+    for (int i = 0; i < 12; ++i)
+    {
+        const float angle = static_cast<float>(i) * (PI_MUL_2 / 12.f);
+        Fvector cand{center.x + radius * std::cos(angle), center.y, center.z + radius * std::sin(angle)};
+        const u32 vtx = lg.vertex_id(Fvector().set(cand.x, cand.y + 1.0f, cand.z));
+        if (!lg.valid_vertex_id(vtx))
+            continue;
+        if (lg.valid_vertex_id(valid_start) && !lg.check_vertex_in_direction(valid_start, center, vtx))
+            continue;
+        cand.y = lg.vertex_plane_y(vtx, cand.x, cand.z) + EPS_L;
+        if (point_hits_level_changer(cand))
+            continue;
+        float min_p_sq = 1e9f;
+        if (auto* actor = Actor())
+            min_p_sq = std::min(min_p_sq, cand.distance_to_sqr(actor->Position()));
+        for (const auto& [_, p] : host_peers)
+        {
+            if (p.avatar_id != no_entity_id)
+                if (auto* av = Level().Objects.net_Find(p.avatar_id))
+                    min_p_sq = std::min(min_p_sq, cand.distance_to_sqr(av->Position()));
+        }
+        if (!found || min_p_sq > best_player_dist_sq)
+        {
+            best = cand;
+            best_lvid = vtx;
+            best_player_dist_sq = min_p_sq;
+            found = true;
+        }
+    }
+    if (!found)
+    {
+        best.set(center.x + radius, center.y + 0.1f, center.z);
+        if (lg.valid_vertex_id(best_lvid))
+            best.y = lg.vertex_plane_y(best_lvid, best.x, best.z) + EPS_L;
+    }
+    out_pos = {best.x, best.y, best.z};
+    out_lvid = best_lvid;
+    out_yaw = std::atan2(center.x - best.x, center.z - best.z);
+    return true;
+}
+
+bool find_safe_entry_respawn_pos(
+    const LevelEntryPoint& entry, Vec3& out_pos, u32& out_lvid, u32& out_gvid, float& out_yaw)
+{
+    Fvector base;
+    base.set(entry.pos.x, entry.pos.y, entry.pos.z);
+    out_gvid = entry.gvid;
+    out_lvid = entry.lvid;
+    out_yaw = entry.yaw;
+
+    if (!g_pGameLevel || !ai().get_level_graph())
+    {
+        out_pos = entry.pos;
+        return true;
+    }
+    const CLevelGraph& lg = ai().level_graph();
+    const u32 valid_start = lg.valid_vertex_id(entry.lvid)
+        ? entry.lvid
+        : lg.vertex_id(Fvector().set(base.x, base.y + 1.0f, base.z));
+    if (!point_hits_level_changer(base))
+    {
+        out_pos = entry.pos;
+        out_lvid = valid_start;
+        return true;
+    }
+    for (float rad : {2.5f, 4.0f, 6.0f})
+    {
+        for (int i = 0; i < 12; ++i)
+        {
+            const float angle = static_cast<float>(i) * (PI_MUL_2 / 12.f);
+            Fvector cand{base.x + rad * std::cos(angle), base.y, base.z + rad * std::sin(angle)};
+            const u32 vtx = lg.vertex_id(Fvector().set(cand.x, cand.y + 1.0f, cand.z));
+            if (!lg.valid_vertex_id(vtx))
+                continue;
+            cand.y = lg.vertex_plane_y(vtx, cand.x, cand.z) + EPS_L;
+            if (point_hits_level_changer(cand))
+                continue;
+            out_pos = {cand.x, cand.y, cand.z};
+            out_lvid = vtx;
+            return true;
+        }
+    }
+    out_pos = entry.pos;
+    out_lvid = valid_start;
+    return true;
+}
+
+ResolvedRespawnTarget resolve_host_respawn_target()
+{
+    ResolvedRespawnTarget out;
+    const std::string cur_lvl = current_level_name_str();
+    if (squad_camp.active && !cur_lvl.empty() && squad_camp.level_name == cur_lvl)
+    {
+        out.kind = RespawnDestKind::camp;
+        if (g_pGameLevel)
+        {
+            if (auto* fire = smart_cast<CZoneCampfire*>(Level().Objects.net_Find(squad_camp.campfire_id));
+                fire && !fire->getDestroy() &&
+                find_safe_campfire_respawn_pos(*fire, out.pos, out.lvid, out.gvid, out.yaw))
+                return out;
+        }
+        out.pos = squad_camp.pos;
+        out.lvid = squad_camp.lvid;
+        out.gvid = squad_camp.gvid;
+        out.yaw = squad_camp.yaw;
+        return out;
+    }
+    if (host_last_level_entry.valid && !cur_lvl.empty() && host_last_level_entry.level_name == cur_lvl)
+    {
+        out.kind = RespawnDestKind::level_entry;
+        find_safe_entry_respawn_pos(host_last_level_entry, out.pos, out.lvid, out.gvid, out.yaw);
+        return out;
+    }
+    out.kind = RespawnDestKind::fallback;
+    if (auto* actor = Actor())
+    {
+        const Fvector& p = actor->Position();
+        out.pos = {p.x, p.y, p.z};
+        out.lvid = actor->ai_location().level_vertex_id();
+        out.gvid = static_cast<u32>(actor->ai_location().game_vertex_id());
+        out.yaw = actor->Orientation().yaw;
+    }
+    return out;
+}
+
+void respawn_peer_avatar_at(std::uint64_t player_id, const Vec3& pos, u32 lvid, u32 gvid)
+{
+    if (player_id == session.local_player_id())
+        return;
+    std::string nick;
+    std::string fac;
+    std::uint16_t old_av = no_entity_id;
+
+    if (session.is_host())
+    {
+        auto it = host_peers.find(player_id);
+        if (it == host_peers.end())
+            return;
+        old_av = it->second.avatar_id;
+        nick = it->second.nickname;
+        fac = it->second.faction;
+        if (old_av != no_entity_id)
+            despawn_peer_avatar(old_av);
+        it->second.dead = false;
+        it->second.deferred_avatar_state.reset();
+        it->second.last_state.reset();
+        it->second.last_equipped.reset();
+        const u16 new_av = spawn_peer_avatar(pos, lvid, gvid, "", nick);
+        it->second.avatar_id = new_av;
+        if (new_av != no_entity_id && g_pGameLevel)
+        {
+            if (auto* av = smart_cast<CXrrPeerAvatar*>(Level().Objects.net_Find(new_av)))
+                av->set_xrr_player_id(player_id);
+            std::string_view eff = disguise_book.effective_community(player_id);
+            if (eff.empty())
+                eff = fac;
+            if (!eff.empty())
+                apply_peer_avatar_community(new_av, eff);
+        }
+    }
+    else
+    {
+        auto it = remote_players.find(player_id);
+        if (it == remote_players.end())
+            return;
+        old_av = it->second.avatar_id;
+        nick = it->second.nickname;
+        fac = it->second.faction;
+        if (old_av != no_entity_id)
+            despawn_peer_avatar(old_av);
+        const u16 new_av = spawn_peer_avatar(pos, lvid, gvid, "", nick);
+        it->second.avatar_id = new_av;
+        it->second.deferred_state.reset();
+        it->second.deferred_actions.clear();
+        if (new_av != no_entity_id && g_pGameLevel)
+        {
+            if (auto* av = smart_cast<CXrrPeerAvatar*>(Level().Objects.net_Find(new_av)))
+                av->set_xrr_player_id(player_id);
+            std::string_view eff = disguise_book.effective_community(player_id);
+            if (eff.empty())
+                eff = fac;
+            if (!eff.empty())
+                apply_peer_avatar_community(new_av, eff);
+        }
+    }
+}
+
+void apply_local_respawn_now(const Vec3& pos, float yaw, RespawnDestKind dest, PeerIdLeasePool* guest_leases)
+{
+    local_life_state = PlayerLifeState::alive;
+    local_bleedout_ms = 0;
+    local_respawn_ms = 0;
+    local_finish_off_sent = false;
+    local_respawn_dest = dest;
+    local_respawn_grace_until = Device.dwTimeGlobal + respawn_grace_ms;
+
+    if (auto* actor = Actor())
+    {
+        strip_local_inventory_to_pistol(guest_leases);
+        auto& cond = actor->conditions();
+        actor->SetfHealth(1.0f);
+        cond.ClearWounds();
+        cond.SetRadiation(0.f);
+        cond.SetPsyHealth(1.0f);
+        cond.SetMaxPower(1.0f);
+        cond.SetPower(1.0f);
+        cond.SetSatiety(std::max(cond.GetSatiety(), 0.7f));
+        cond.RestorePeerBoosters({});
+        actor->MoveActor(Fvector().set(pos.x, pos.y, pos.z), Fvector().set(0.f, yaw, 0.f));
+    }
+
+    send_local_player_seed();
+    post_respawn_sync_at_ms = Device.dwTimeGlobal + 350u;
+    call_life_world_sync_respawn(dest);
+}
+
+void apply_local_revive(std::string_view medkit_section, std::string_view rescuer_name)
+{
+    const std::uint64_t self_id = session.local_player_id();
+    local_life_state = PlayerLifeState::alive;
+    local_bleedout_ms = 0;
+    local_finish_off_sent = false;
+    wounded_player_ids.erase(self_id);
+    clear_local_wounds_and_dot();
+    if (auto* actor = Actor(); actor && actor->g_Alive())
+    {
+        actor->SetfHealth(std::max(actor->GetfHealth(), 0.30f));
+        if (actor->conditions().GetRadiation() > 0.30f)
+            actor->conditions().ChangeRadiation(0.30f - actor->conditions().GetRadiation());
+    }
+    call_world_sync_player_wounded_changed(self_id, false, static_cast<int>(WoundedExitReason::rescued));
+    call_world_sync_actor_revived(static_cast<int>(WoundedExitReason::rescued), medkit_section, rescuer_name);
+}
+
+bool is_player_wounded_and_alive(std::uint64_t pid)
+{
+    if (!wounded_player_ids.contains(pid))
+        return false;
+    if (pid == session.local_player_id())
+        return local_life_state == PlayerLifeState::downed && Actor() && Actor()->g_Alive();
+    std::uint16_t av_id = no_entity_id;
+    if (session.is_host())
+    {
+        const auto it = host_peers.find(pid);
+        if (it == host_peers.end())
+            return true;
+        if (it->second.dead)
+            return false;
+        av_id = it->second.avatar_id;
+    }
+    else
+    {
+        const auto it = remote_players.find(pid);
+        if (it != remote_players.end())
+            av_id = it->second.avatar_id;
+    }
+    if (av_id != no_entity_id && g_pGameLevel)
+    {
+        if (auto* avatar = smart_cast<CEntityAlive*>(Level().Objects.net_Find(av_id)))
+            return avatar->g_Alive() != FALSE;
+    }
+    return true;
+}
+
+void trigger_local_squad_wipe_fatal()
+{
+    if (local_squad_wipe_fatal)
+        return;
+    const bool was_downed = (local_life_state == PlayerLifeState::downed);
+    local_squad_wipe_fatal = true;
+    local_life_state = PlayerLifeState::wiped;
+    local_bleedout_ms = 0;
+    local_respawn_ms = 0;
+    local_finish_off_sent = false;
+    wounded_player_ids.clear();
+    respawning_player_ms.clear();
+    if (was_downed)
+        call_world_sync_player_wounded_changed(
+            session.local_player_id(), false, static_cast<int>(WoundedExitReason::bleedout));
+    call_life_world_sync_squad_wipe();
+    if (auto* actor = Actor(); actor && !actor->AlreadyDie())
+    {
+        actor->SetfHealth(0.f);
+        actor->KillEntity(actor->ID(), TRUE);
+    }
+}
+
+void trigger_host_squad_wipe()
+{
+    if (!session.is_host())
+        return;
+    WoundedStateEvent ev;
+    ev.sub = WoundedSub::squad_wipe;
+    ev.target_id = session.local_player_id();
+    session.send_wounded_state(ev);
+    trigger_local_squad_wipe_fatal();
+}
+
+void host_emit_respawn_wait(std::uint64_t player_id)
+{
+    const auto target = resolve_host_respawn_target();
+    const bool was_wounded = wounded_player_ids.erase(player_id) > 0;
+    respawning_player_ms[player_id] = default_respawn_wait_ms;
+    if (was_wounded)
+        call_world_sync_player_wounded_changed(player_id, false, static_cast<int>(WoundedExitReason::bleedout));
+
+    WoundedStateEvent ev;
+    ev.sub = WoundedSub::respawn_wait;
+    ev.target_id = player_id;
+    ev.dest_kind = target.kind;
+    ev.respawn_ms = default_respawn_wait_ms;
+    session.send_wounded_state(ev);
+
+    if (player_id == session.local_player_id())
+    {
+        local_life_state = PlayerLifeState::respawning;
+        local_bleedout_ms = 0;
+        local_respawn_ms = default_respawn_wait_ms;
+        local_respawn_dest = target.kind;
+        prepare_local_actor_incapacitated();
+        call_life_world_sync_respawn_wait(default_respawn_wait_ms, target.kind);
+    }
+    else if (auto it = host_peers.find(player_id); it != host_peers.end())
+    {
+        it->second.dead = true;
+        if (peer_avatar_online(it->second.avatar_id))
+            apply_peer_avatar_death(it->second.avatar_id);
+    }
+}
+
+void host_execute_player_respawn(std::uint64_t player_id)
+{
+    const auto target = resolve_host_respawn_target();
+    wounded_player_ids.erase(player_id);
+    respawning_player_ms.erase(player_id);
+
+    WoundedStateEvent ev;
+    ev.sub = WoundedSub::respawn_execute;
+    ev.target_id = player_id;
+    ev.dest_kind = target.kind;
+    ev.gvid = target.gvid;
+    ev.lvid = target.lvid;
+    ev.pos = target.pos;
+    ev.yaw = target.yaw;
+    session.send_wounded_state(ev);
+
+    if (player_id == session.local_player_id())
+        apply_local_respawn_now(target.pos, target.yaw, target.kind, nullptr);
+    else
+    {
+        respawn_peer_avatar_at(player_id, target.pos, target.lvid, target.gvid);
+        if (const auto it = host_peers.find(player_id); it != host_peers.end())
+        {
+            if (auto* rec = host_peer_db.find_for_peer(player_id, it->second.nickname))
+            {
+                strip_peer_record_to_pistol(*rec);
+                rec->level_name = current_level_name_str();
+                rec->gvid = target.gvid;
+                rec->lvid = target.lvid;
+                rec->pos = target.pos;
+                rec->yaw = target.yaw;
+            }
+        }
+    }
+}
+
+void broadcast_squad_camp_sync(std::uint64_t target_peer_id = 0)
+{
+    if (!session.is_host() || !squad_camp.active)
+        return;
+    WoundedStateEvent ev;
+    ev.sub = WoundedSub::camp_sync;
+    ev.actor_id = squad_camp.set_by;
+    ev.campfire_id = squad_camp.campfire_id;
+    ev.level_name = squad_camp.level_name;
+    ev.gvid = squad_camp.gvid;
+    ev.lvid = squad_camp.lvid;
+    ev.pos = squad_camp.pos;
+    ev.yaw = squad_camp.yaw;
+    if (target_peer_id != 0)
+        session.send_wounded_state_to(target_peer_id, ev);
+    else
+        session.send_wounded_state(ev);
+}
+
+bool apply_host_set_squad_camp(std::uint16_t campfire_id, std::uint64_t actor_id, float max_dist = 5.0f)
+{
+    if (!session.is_host() || !g_pGameLevel || !is_leasable_id(campfire_id))
+        return false;
+    auto* fire = smart_cast<CZoneCampfire*>(Level().Objects.net_Find(campfire_id));
+    if (!fire || fire->getDestroy())
+        return false;
+    if (actor_id == session.local_player_id())
+    {
+        if (!Actor() || Actor()->Position().distance_to_sqr(fire->Position()) > max_dist * max_dist)
+            return false;
+    }
+    else if (const auto it = host_peers.find(actor_id); it != host_peers.end())
+    {
+        auto* av = (it->second.avatar_id != no_entity_id) ? Level().Objects.net_Find(it->second.avatar_id) : nullptr;
+        if (!av || av->Position().distance_to_sqr(fire->Position()) > max_dist * max_dist)
+            return false;
+    }
+    else
+    {
+        return false;
+    }
+
+    Vec3 safe_pos{};
+    u32 safe_lvid = 0;
+    u32 safe_gvid = 0;
+    float safe_yaw = 0.f;
+    if (!find_safe_campfire_respawn_pos(*fire, safe_pos, safe_lvid, safe_gvid, safe_yaw))
+        return false;
+
+    squad_camp = SquadCampState{
+        .active = true,
+        .level_name = current_level_name_str(),
+        .campfire_id = campfire_id,
+        .lvid = safe_lvid,
+        .gvid = safe_gvid,
+        .pos = safe_pos,
+        .yaw = safe_yaw,
+        .set_by = actor_id,
+    };
+    save_squad_camp_to_mdata();
+    broadcast_squad_camp_sync();
+    call_life_world_sync_camp_updated(find_player_display_nick(actor_id), squad_camp.level_name);
+    return true;
+}
+
+bool enter_local_downed()
+{
+    if (local_life_state != PlayerLifeState::alive || local_squad_wipe_fatal)
+        return false;
+    local_life_state = PlayerLifeState::downed;
+    local_bleedout_ms = default_bleedout_ms;
+    local_finish_off_sent = false;
+    const std::uint64_t self_id = session.local_player_id();
+    wounded_player_ids.insert(self_id);
+    prepare_local_actor_incapacitated();
+    call_world_sync_player_wounded_changed(self_id, true, 0);
+
+    if (session.is_host())
+    {
+        const auto res = host_life_arbiter.enter_downed(self_id, default_bleedout_ms, active_squad_player_ids());
+        if (res.squad_wiped)
+        {
+            trigger_host_squad_wipe();
+            return true;
+        }
+        WoundedStateEvent ev;
+        ev.sub = WoundedSub::enter;
+        ev.target_id = self_id;
+        ev.cause = WoundedCause::lethal_clamp;
+        ev.bleedout_ms = default_bleedout_ms;
+        session.send_wounded_state(ev);
+    }
+    else
+    {
+        WoundedStateEvent ev;
+        ev.sub = WoundedSub::enter;
+        ev.target_id = self_id;
+        ev.cause = WoundedCause::lethal_clamp;
+        ev.bleedout_ms = default_bleedout_ms;
+        session.send_wounded_state(ev);
+    }
+    return true;
+}
+
+void request_local_finish_off()
+{
+    if (local_life_state != PlayerLifeState::downed || local_squad_wipe_fatal || local_finish_off_sent)
+        return;
+    local_finish_off_sent = true;
+    const std::uint64_t self_id = session.local_player_id();
+    if (session.is_host())
+    {
+        const auto res = host_life_arbiter.force_respawn_wait(
+            self_id, default_respawn_wait_ms, active_squad_player_ids());
+        if (res.squad_wiped)
+            trigger_host_squad_wipe();
+        else if (res.changed)
+            host_emit_respawn_wait(self_id);
+    }
+    else
+    {
+        WoundedStateEvent ev;
+        ev.sub = WoundedSub::finish_off;
+        ev.target_id = self_id;
+        session.send_wounded_state(ev);
+    }
+}
+
+void tick_respawn_ui_timers(std::uint32_t dt_ms)
+{
+    if (local_life_state == PlayerLifeState::downed)
+        local_bleedout_ms = dt_ms >= local_bleedout_ms ? 0u : (local_bleedout_ms - dt_ms);
+    if (local_life_state == PlayerLifeState::respawning)
+        local_respawn_ms = dt_ms >= local_respawn_ms ? 0u : (local_respawn_ms - dt_ms);
+    for (auto& [pid, ms] : respawning_player_ms)
+        ms = dt_ms >= ms ? 0u : (ms - dt_ms);
+}
+
+void tick_post_respawn_sync()
+{
+    if (post_respawn_sync_at_ms == 0 || Device.dwTimeGlobal < post_respawn_sync_at_ms)
+        return;
+    post_respawn_sync_at_ms = 0;
+    if (session.state() != LanSession::State::connected ||
+        local_life_state != PlayerLifeState::alive || !local_actor_ready())
+        return;
+    equip_local_pistol_if_holstered();
+    send_local_player_seed();
+    if (!session.is_host() && peer_live_sent)
+    {
+        if (auto prog = capture_guest_progress_with_rewards())
+            if (session.send_peer_progress(*prog))
+                last_sent_progress = *prog;
+        if (auto inv = capture_local_peer_inventory())
+            if (session.send_player_inventory(*inv))
+                last_sent_inventory = std::move(*inv);
+    }
+}
+
 const char* state_name(LanSession::State state)
 {
     switch (state)
@@ -2538,6 +3564,7 @@ void reset_avatar_state()
 
 void reset_join_state()
 {
+    new_character_save.reset();
     reset_avatar_state();
     current_roster.clear();
     local_chat_inbox.clear();
@@ -2555,13 +3582,11 @@ void reset_join_state()
     guest_credit_ledger.clear();
     guest_reward_ledger.clear();
     host_task_run_seq.clear();
-    host_rescue_arbiter.clear();
+    reset_level_life_state();
+    squad_camp = {};
+    host_last_level_entry = {};
     combat_hit_dedupe.clear();
     combat_grenade_dedupe.clear();
-    local_wounded = false;
-    local_bleedout_ms = 0;
-    local_rescue_target_id = 0;
-    wounded_player_ids.clear();
     reset_npc_behavior_state();
     reset_stage6_state();
     reset_stage7_state();
@@ -2608,7 +3633,23 @@ void sync_world_join()
             npc_claims.disconnect(dropped_id);
             host_trade_ledger.clear_peer(dropped_id);
             host_money_ledger.clear_peer(dropped_id);
-            host_rescue_arbiter.clear_peer(dropped_id);
+            const bool was_respawning = host_life_arbiter.state_of(dropped_id) == PlayerLifeState::respawning;
+            if (was_respawning)
+            {
+                if (const auto it = host_peers.find(dropped_id); it != host_peers.end())
+                {
+                    if (auto* rec = host_peer_db.find_for_peer(dropped_id, it->second.nickname))
+                    {
+                        const auto target = resolve_host_respawn_target();
+                        strip_peer_record_to_pistol(*rec);
+                        rec->level_name = current_level_name_str();
+                        rec->gvid = target.gvid;
+                        rec->lvid = target.lvid;
+                        rec->pos = target.pos;
+                        rec->yaw = target.yaw;
+                    }
+                }
+            }
             stage6_sleep_votes.clear_peer(dropped_id);
             stage7_squads.on_peer_disconnected(dropped_id);
             if (stage8_corpse_drags.on_peer_disconnected(dropped_id))
@@ -2630,7 +3671,10 @@ void sync_world_join()
                 session.send_player_tag(rm, dropped_id);
             }
             stage7_focus_dirty = true;
-            wounded_player_ids.erase(dropped_id);
+            if (wounded_player_ids.erase(dropped_id) > 0)
+                call_world_sync_player_wounded_changed(
+                    dropped_id, false, static_cast<int>(WoundedExitReason::disconnected));
+            respawning_player_ms.erase(dropped_id);
             combat_hit_dedupe.clear_sender(dropped_id);
             combat_grenade_dedupe.clear_sender(dropped_id);
             if (disguise_book.clear_peer(dropped_id))
@@ -2652,6 +3696,11 @@ void sync_world_join()
                 broadcast_player_roster();
             if (session.connected_peer_count() > 0 && stage6_sleep_votes.ready_count() > 0)
                 complete_host_sleep_if_ready(stage6_sleep_votes.check_consensus(active_sleep_voters()));
+            const auto remaining_squad = active_squad_player_ids();
+            const bool wiped = host_life_arbiter.on_peer_disconnected(dropped_id, remaining_squad) ||
+                (remaining_squad.size() == 1 && local_life_state != PlayerLifeState::alive && !host_life_arbiter.is_wiped());
+            if (wiped)
+                trigger_host_squad_wipe();
         }
     }
 
@@ -2679,6 +3728,7 @@ void sync_world_join()
         peer_start_dispatched = false;
         built_row_count = 0;
         reset_avatar_state();
+        reset_level_life_state();
         peer_preserving_session = true;
         peer_awaiting_transition_boot = true;
         if (g_pGameLevel && !Engine.Event.Peek("KERNEL:disconnect"))
@@ -2889,6 +3939,7 @@ bool tick_item_sync()
     {
         if (!host_world_tracking_active)
             return true;
+        tick_pending_item_states();
         tick_host_item_holds(host_leases);
         for (int i = 0; i < 16; ++i)
         {
@@ -2897,6 +3948,33 @@ bool tick_item_sync()
                 break;
             const std::uint64_t sender_id = queued_intent->peer_id;
             const auto intent = queued_intent->value;
+            if (intent.op == ItemIntentOp::peer_give && intent.gift)
+            {
+                const auto sender_it = host_peers.find(sender_id);
+                const std::string sender_nick = sender_it != host_peers.end() ? sender_it->second.nickname : std::string{};
+                PeerGiftData gift = *intent.gift;
+                gift.sender_nick = sender_nick;
+                if (gift.target_player_id == session.local_player_id())
+                {
+                    if (spawn_peer_gift_into_actor(gift, nullptr))
+                        call_world_sync_peer_gift_received(gift.sender_nick, gift.section);
+                }
+                else if (const auto target_it = host_peers.find(gift.target_player_id);
+                         target_it != host_peers.end() && target_it->second.saw_peer_live)
+                {
+                    const std::uint64_t target_id = gift.target_player_id;
+                    session.send_item_intent_to(target_id, {
+                        ItemIntentOp::peer_give, no_entity_id, no_entity_id, {}, 0, 0, std::move(gift)});
+                }
+                else
+                {
+                    gift.sender_nick.clear();
+                    session.send_item_intent_to(sender_id, {
+                        ItemIntentOp::peer_give, no_entity_id, no_entity_id, {}, 0, 0, std::move(gift)});
+                }
+                session.pop_item_intent();
+                continue;
+            }
             std::vector<HostItemEvent> replies;
             const bool is_trade = intent.op == ItemIntentOp::buy ||
                 intent.op == ItemIntentOp::sell || intent.op == ItemIntentOp::gift;
@@ -3033,7 +4111,9 @@ bool tick_item_sync()
                 {
                     const auto target_it = host_peers.find(xfer.target_player_id);
                     const std::string target_nick = target_it != host_peers.end() ? target_it->second.nickname : std::string{};
-                    if (auto* target_rec = host_peer_db.find_for_peer(xfer.target_player_id, target_nick))
+                    // A credit parked before CLIENT_READY must not also be in the restore snapshot.
+                    if (auto* target_rec = host_peer_db.find_for_peer(xfer.target_player_id, target_nick);
+                        target_rec && target_it != host_peers.end() && target_it->second.saw_client_ready)
                     {
                         const std::uint32_t t_money = target_rec->progress.money > 0
                             ? static_cast<std::uint32_t>(target_rec->progress.money) : 0u;
@@ -3076,6 +4156,7 @@ bool tick_item_sync()
 
     if (!peer_world_built)
         return true;
+    tick_pending_item_states();
     for (int i = 0; i < 16; ++i)
     {
         const auto* queued_event = session.next_item_event();
@@ -3099,6 +4180,11 @@ bool tick_item_sync()
     }
     if (peer_live_sent)
     {
+        for (const auto& gift_intent : session.take_peer_gifts())
+        {
+            if (gift_intent.gift && spawn_peer_gift_into_actor(*gift_intent.gift, &peer_leases))
+                call_world_sync_peer_gift_received(gift_intent.gift->sender_nick, gift_intent.gift->section);
+        }
         for (const auto& intent : take_guest_item_intents())
         {
             if (!session.send_item_intent(intent))
@@ -3442,6 +4528,11 @@ std::string set_ui_error(std::string_view key, std::string text)
     return pending_ui_error_text;
 }
 
+LanSession::JoinMode join_mode()
+{
+    return g_pGameLevel ? LanSession::JoinMode::join_trial : LanSession::JoinMode::from_menu;
+}
+
 std::string start_lan(bool host, std::string_view address)
 {
     sync_runtime_settings();
@@ -3461,7 +4552,7 @@ std::string start_lan(bool host, std::string_view address)
 
     install_returning_peer_lookup(host);
 
-    if (host ? !session.host(address, *hello) : !session.join(address, *hello))
+    if (host ? !session.host(address, *hello) : !session.join(address, *hello, join_mode()))
         return set_ui_error(session.error_key(), std::string(session.error()));
     pending_ui_error_key.clear();
     pending_ui_error_text.clear();
@@ -3497,7 +4588,7 @@ std::string start_steam(bool host, std::uint64_t host_steam64)
 
     install_returning_peer_lookup(host);
 
-    if (host ? !session.host_steam(*hello, 0) : !session.join_steam(host_steam64, *hello, 0))
+    if (host ? !session.host_steam(*hello, 0) : !session.join_steam(host_steam64, *hello, 0, join_mode()))
         return set_ui_error(session.error_key(), std::string(session.error()));
     if (host)
     {
@@ -3603,6 +4694,35 @@ int lua_join(lua_State* lua)
     size_t size = 0;
     const char* address = luaL_checklstring(lua, 1, &size);
     return lua_start(lua, false, std::string_view(address, size));
+}
+
+void clear_steam_session()
+{
+    if (steam_transport)
+    {
+        steam_transport->leave_lobby();
+        steam_transport->clear_rich_presence();
+    }
+    active_steam_host_id = 0;
+    last_presence_party_size = 0;
+}
+
+int lua_is_connecting(lua_State* lua)
+{
+    lua_pushboolean(lua, session.is_connecting());
+    return 1;
+}
+
+int lua_cancel_connect(lua_State* lua)
+{
+    const bool cancelled = session.cancel_connect();
+    if (cancelled)
+    {
+        clear_steam_session();
+        log_status();
+    }
+    lua_pushboolean(lua, cancelled);
+    return 1;
 }
 
 int lua_leave(lua_State*)
@@ -3973,6 +5093,9 @@ void push_avatar_telemetry_table(
     lua_createtable(lua, 0, 24);
     lua_pushnumber(lua, static_cast<lua_Number>(pid));
     lua_setfield(lua, -2, "player_id");
+    const std::string pid_str = std::to_string(pid);
+    lua_pushlstring(lua, pid_str.data(), pid_str.size());
+    lua_setfield(lua, -2, "player_id_str");
     lua_pushboolean(lua, is_host_entry ? 1 : 0);
     lua_setfield(lua, -2, "is_host");
     lua_pushboolean(lua, info.spawned ? 1 : 0);
@@ -4019,8 +5142,13 @@ void push_avatar_telemetry_table(
     lua_setfield(lua, -2, "weapon_state");
     lua_pushinteger(lua, info.weapon_reload_substate);
     lua_setfield(lua, -2, "weapon_reload_substate");
-    lua_pushboolean(lua, wounded_player_ids.contains(pid) ? 1 : 0);
+    lua_pushboolean(lua, is_player_wounded_and_alive(pid) ? 1 : 0);
     lua_setfield(lua, -2, "wounded");
+    const auto rsp_it = respawning_player_ms.find(pid);
+    lua_pushboolean(lua, rsp_it != respawning_player_ms.end() ? 1 : 0);
+    lua_setfield(lua, -2, "respawning");
+    lua_pushinteger(lua, rsp_it != respawning_player_ms.end() ? static_cast<lua_Integer>(rsp_it->second) : 0);
+    lua_setfield(lua, -2, "respawn_ms");
 }
 
 int lua_avatar_status(lua_State* lua)
@@ -4435,6 +5563,25 @@ int lua_show_party_hud(lua_State* lua)
     return 1;
 }
 
+int lua_nameplate_distance(lua_State* lua)
+{
+    lua_pushinteger(lua, xrr_nameplate_distance());
+    return 1;
+}
+
+int lua_ads_overlay_alpha(lua_State* lua)
+{
+    lua_pushinteger(lua, xrr_ads_overlay_alpha());
+    return 1;
+}
+
+int lua_is_aiming(lua_State* lua)
+{
+    const bool aiming = g_pGameLevel && Actor() && !Actor()->getDestroy() && Actor()->IsZoomAimingMode();
+    lua_pushboolean(lua, aiming ? 1 : 0);
+    return 1;
+}
+
 int lua_retry_steam(lua_State* lua)
 {
     steam_attempted = false;
@@ -4700,6 +5847,61 @@ int lua_transfer_money(lua_State* lua)
     return 1;
 }
 
+int lua_give_item_to_peer(lua_State* lua)
+{
+    const auto target_str = luaL_checkstring(lua, 1);
+    const auto item_n = luaL_checkinteger(lua, 2);
+    std::uint64_t target_id = 0;
+    if (!target_str || !*target_str || std::sscanf(target_str, "%llu", &target_id) != 1 ||
+        item_n <= 0 || item_n >= no_entity_id ||
+        session.state() != LanSession::State::connected || !g_pGameLevel || !Actor() || Actor()->getDestroy())
+    {
+        lua_pushboolean(lua, 0);
+        return 1;
+    }
+
+    const bool is_host_role = session.is_host();
+    if (is_host_role)
+    {
+        const auto it = host_peers.find(target_id);
+        if (it == host_peers.end() || !it->second.saw_peer_live)
+        {
+            lua_pushboolean(lua, 0);
+            return 1;
+        }
+    }
+    else
+    {
+        if (!peer_live_sent || !remote_players.contains(target_id))
+        {
+            lua_pushboolean(lua, 0);
+            return 1;
+        }
+    }
+
+    PeerGiftData gift;
+    if (!capture_local_actor_gift(static_cast<std::uint16_t>(item_n), target_id, gift, !is_host_role))
+    {
+        lua_pushboolean(lua, 0);
+        return 1;
+    }
+
+    bool ok = false;
+    if (is_host_role)
+    {
+        gift.sender_nick = load_local_nickname(true);
+        ok = session.send_item_intent_to(target_id, {
+            ItemIntentOp::peer_give, no_entity_id, no_entity_id, {}, 0, 0, std::move(gift)});
+    }
+    else
+    {
+        ok = session.send_item_intent({
+            ItemIntentOp::peer_give, no_entity_id, no_entity_id, {}, 0, 0, std::move(gift)});
+    }
+    lua_pushboolean(lua, ok ? 1 : 0);
+    return 1;
+}
+
 int lua_request_quest_list(lua_State* lua)
 {
     const auto npc_n = luaL_checkinteger(lua, 1);
@@ -4798,7 +6000,8 @@ int lua_broadcast_quest_reward(lua_State* lua)
         const std::string key = QuestRewardLedger::make_key(reward.task_id, reward.run_id, reward.part_index);
         for (const auto& [pid, peer] : host_peers)
         {
-            if (auto* rec = host_peer_db.find_for_peer(pid, peer.nickname))
+            // A pending reward must not seed the restored claim ledger.
+            if (auto* rec = host_peer_db.find_for_peer(pid, peer.nickname); rec && peer.saw_client_ready)
                 merge_claimed_rewards(rec->progress.claimed_rewards, {key});
         }
     }
@@ -4895,6 +6098,81 @@ int lua_report_gesture(lua_State* lua)
     return 1;
 }
 
+int lua_play_emote(lua_State* lua)
+{
+    const char* base = luaL_checkstring(lua, 1);
+    const char* sound = luaL_optstring(lua, 2, "");
+    const bool low = lua_toboolean(lua, 3) != 0;
+    emote_start(base, sound, low);
+    return 0;
+}
+
+int lua_stop_emote(lua_State* /*lua*/)
+{
+    emote_stop();
+    return 0;
+}
+
+int lua_rescue_hold_ms(lua_State* lua)
+{
+    lua_pushinteger(lua, default_rescue_hold_ms);
+    return 1;
+}
+
+int lua_request_scripted_rescue(lua_State* lua)
+{
+    const char* player_str = luaL_checkstring(lua, 1);
+    const char* rescuer_name = luaL_checkstring(lua, 2);
+    if (!session.is_host() || session.state() != LanSession::State::connected ||
+        host_peers.empty() || !player_str || !*player_str ||
+        !rescuer_name || !*rescuer_name || std::strlen(rescuer_name) > max_rescuer_name_len)
+    {
+        lua_pushboolean(lua, 0);
+        return 1;
+    }
+    std::uint64_t target_id = 0;
+    if (xr_strcmp(player_str, "local") == 0)
+        target_id = session.local_player_id();
+    else if (!parse_strict_u64(player_str, target_id) || target_id == 0)
+    {
+        lua_pushboolean(lua, 0);
+        return 1;
+    }
+
+    if (target_id == session.local_player_id())
+    {
+        if (local_life_state != PlayerLifeState::downed || !Actor() || !Actor()->g_Alive() ||
+            !host_life_arbiter.request_scripted_rescue(target_id))
+        {
+            lua_pushboolean(lua, 0);
+            return 1;
+        }
+        apply_local_revive("", rescuer_name);
+        WoundedStateEvent exit_ev;
+        exit_ev.sub = WoundedSub::exit;
+        exit_ev.target_id = target_id;
+        exit_ev.actor_id = 0;
+        exit_ev.exit_reason = WoundedExitReason::rescued;
+        exit_ev.rescuer_name = rescuer_name;
+        session.send_wounded_state(exit_ev);
+        lua_pushboolean(lua, 1);
+        return 1;
+    }
+
+    if (!host_peers.contains(target_id) || !is_player_wounded_and_alive(target_id))
+    {
+        lua_pushboolean(lua, 0);
+        return 1;
+    }
+    WoundedStateEvent ev;
+    ev.sub = WoundedSub::script_rescue;
+    ev.target_id = target_id;
+    ev.actor_id = 0;
+    ev.rescuer_name = rescuer_name;
+    lua_pushboolean(lua, session.send_wounded_state_to(target_id, ev) ? 1 : 0);
+    return 1;
+}
+
 int lua_push_peer(lua_State* lua)
 {
     const char* target_str = luaL_checkstring(lua, 1);
@@ -4921,8 +6199,9 @@ int lua_push_peer(lua_State* lua)
 int lua_wounded_status(lua_State* lua)
 {
     const char* medkit = find_local_rescue_medkit();
-    lua_createtable(lua, 0, 7);
-    lua_pushboolean(lua, local_wounded ? 1 : 0);
+    const auto key_name = camp_key_name_str();
+    lua_createtable(lua, 0, 11);
+    lua_pushboolean(lua, local_life_state == PlayerLifeState::downed ? 1 : 0);
     lua_setfield(lua, -2, "downed");
     lua_pushinteger(lua, local_bleedout_ms);
     lua_setfield(lua, -2, "bleedout_ms");
@@ -4936,6 +6215,94 @@ int lua_wounded_status(lua_State* lua)
     lua_setfield(lua, -2, "rescue_medkit");
     lua_pushinteger(lua, static_cast<lua_Integer>(wounded_player_ids.size()));
     lua_setfield(lua, -2, "wounded_count");
+    lua_pushstring(lua, life_state_name(local_life_state));
+    lua_setfield(lua, -2, "life_state");
+    lua_pushinteger(lua, local_respawn_ms);
+    lua_setfield(lua, -2, "respawn_ms");
+    lua_pushstring(lua, respawn_dest_name(local_respawn_dest));
+    lua_setfield(lua, -2, "respawn_dest");
+    lua_pushlstring(lua, key_name.data(), key_name.size());
+    lua_setfield(lua, -2, "camp_key_name");
+    return 1;
+}
+
+int lua_nearest_campfire(lua_State* lua)
+{
+    const float radius = static_cast<float>(luaL_optnumber(lua, 1, 3.0));
+    auto* fire = find_nearest_campfire(radius);
+    if (!fire)
+    {
+        lua_pushnil(lua);
+        return 1;
+    }
+    lua_createtable(lua, 0, 5);
+    lua_pushinteger(lua, fire->ID());
+    lua_setfield(lua, -2, "id");
+    lua_pushnumber(lua, fire->Position().x);
+    lua_setfield(lua, -2, "x");
+    lua_pushnumber(lua, fire->Position().y);
+    lua_setfield(lua, -2, "y");
+    lua_pushnumber(lua, fire->Position().z);
+    lua_setfield(lua, -2, "z");
+    lua_pushboolean(lua, (squad_camp.active && squad_camp.campfire_id == fire->ID() &&
+        squad_camp.level_name == current_level_name_str()) ? 1 : 0);
+    lua_setfield(lua, -2, "is_camp");
+    return 1;
+}
+
+int lua_set_squad_camp(lua_State* lua)
+{
+    const int raw_id = static_cast<int>(luaL_checkinteger(lua, 1));
+    if (session.state() != LanSession::State::connected || raw_id <= 0 || raw_id >= 0xffff)
+    {
+        lua_pushboolean(lua, 0);
+        return 1;
+    }
+    const auto campfire_id = static_cast<u16>(raw_id);
+    if (session.is_host())
+    {
+        lua_pushboolean(lua, apply_host_set_squad_camp(campfire_id, session.local_player_id()) ? 1 : 0);
+        return 1;
+    }
+    WoundedStateEvent req;
+    req.sub = WoundedSub::camp_set_request;
+    req.actor_id = session.local_player_id();
+    req.campfire_id = campfire_id;
+    lua_pushboolean(lua, session.send_wounded_state(req) ? 1 : 0);
+    return 1;
+}
+
+int lua_squad_camp(lua_State* lua)
+{
+    if (!squad_camp.active)
+    {
+        lua_pushnil(lua);
+        return 1;
+    }
+    lua_createtable(lua, 0, 8);
+    lua_pushlstring(lua, squad_camp.level_name.data(), squad_camp.level_name.size());
+    lua_setfield(lua, -2, "level_name");
+    lua_pushinteger(lua, squad_camp.campfire_id);
+    lua_setfield(lua, -2, "campfire_id");
+    lua_pushinteger(lua, squad_camp.gvid);
+    lua_setfield(lua, -2, "gvid");
+    lua_pushinteger(lua, squad_camp.lvid);
+    lua_setfield(lua, -2, "lvid");
+    lua_pushnumber(lua, squad_camp.pos.x);
+    lua_setfield(lua, -2, "x");
+    lua_pushnumber(lua, squad_camp.pos.y);
+    lua_setfield(lua, -2, "y");
+    lua_pushnumber(lua, squad_camp.pos.z);
+    lua_setfield(lua, -2, "z");
+    lua_pushboolean(lua, squad_camp.level_name == current_level_name_str() ? 1 : 0);
+    lua_setfield(lua, -2, "on_current_level");
+    return 1;
+}
+
+int lua_camp_key_name(lua_State* lua)
+{
+    const auto name = camp_key_name_str();
+    lua_pushlstring(lua, name.data(), name.size());
     return 1;
 }
 
@@ -4945,6 +6312,7 @@ int lua_request_rescue(lua_State* lua)
     const char* medkit = luaL_optstring(lua, 2, "medkit");
     std::uint64_t target_id = 0;
     if (session.state() != LanSession::State::connected ||
+        local_life_state != PlayerLifeState::alive ||
         !target_str || std::sscanf(target_str, "%llu", &target_id) != 1 ||
         target_id == 0 || target_id == session.local_player_id() ||
         !find_local_rescue_medkit())
@@ -4960,7 +6328,7 @@ int lua_request_rescue(lua_State* lua)
     bool ok = false;
     if (session.is_host())
     {
-        const bool granted = host_rescue_arbiter.request_rescue(target_id, req.actor_id, req.medkit_section);
+        const bool granted = host_life_arbiter.request_rescue(target_id, req.actor_id, req.medkit_section);
         WoundedStateEvent res = req;
         res.sub = WoundedSub::rescue_result;
         res.granted = granted;
@@ -4968,7 +6336,7 @@ int lua_request_rescue(lua_State* lua)
         if (granted)
         {
             consume_local_rescue_medkit(req.medkit_section);
-            host_rescue_arbiter.exit_downed(target_id);
+            host_life_arbiter.complete_rescue(target_id);
             wounded_player_ids.erase(target_id);
             WoundedStateEvent exit_ev;
             exit_ev.sub = WoundedSub::exit;
@@ -5201,6 +6569,21 @@ bool intercept_guest_trade_item(
 void register_lan_commands()
 {
     register_settings_commands(on_settings_changed, []() { return session.state() == LanSession::State::connected; });
+    set_emote_hooks(
+        [](const char* base, GestureEdge edge, const char* sound) -> bool
+        {
+            if (session.state() != LanSession::State::connected || !base || !base[0])
+                return false;
+            return session.send_peer_anim({
+                session.local_player_id(),
+                encode_phased_gesture_tag(base, edge),
+                sound ? sound : "",
+            });
+        },
+        []() -> bool
+        {
+            return session.state() == LanSession::State::connected;
+        });
     static LanCommand host("xrr_host", "[steam | UDP port]", [](LPCSTR args)
     {
         std::string_view raw(args ? args : "");
@@ -6539,12 +7922,15 @@ void register_lan_lua(lua_State* lua)
         {"host_auto", lua_host_auto}, {"join_auto", lua_join_auto},
         {"online_enabled", lua_online_enabled}, {"steam_enabled", lua_steam_enabled},
         {"host_steam_enabled", lua_host_steam_enabled}, {"show_names", lua_show_names},
-        {"show_party_hud", lua_show_party_hud}, {"retry_steam", lua_retry_steam},
+        {"show_party_hud", lua_show_party_hud}, {"nameplate_distance", lua_nameplate_distance},
+        {"ads_overlay_alpha", lua_ads_overlay_alpha}, {"is_aiming", lua_is_aiming},
+        {"retry_steam", lua_retry_steam},
         {"transport_info", lua_transport_info}, {"take_pending_steam_join", lua_take_pending_steam_join},
         {"invite_steam", lua_invite_steam}, {"invite_steam_friend", lua_invite_steam_friend},
         {"steam_friends", lua_steam_friends}, {"open_steam_overlay", lua_open_steam_overlay},
         {"steam_overlay_enabled", lua_steam_overlay_enabled},
         {"relaunch_for_steam_overlay", lua_relaunch_for_steam_overlay},
+        {"is_connecting", lua_is_connecting}, {"cancel_connect", lua_cancel_connect},
         {"status", lua_status}, {"character_status", lua_character_status},
         {"clear_character_error", lua_clear_character_error},
         {"show_start_info", lua_show_start_info},
@@ -6575,6 +7961,7 @@ void register_lan_lua(lua_State* lua)
         {"flush_peer_state", lua_flush_peer_state},
         {"open_container", lua_open_container},
         {"transfer_money", lua_transfer_money},
+        {"give_item_to_peer", lua_give_item_to_peer},
         {"request_quest_list", lua_request_quest_list},
         {"active_npc_id", lua_active_npc_id},
         {"accept_quest", lua_accept_quest},
@@ -6584,9 +7971,17 @@ void register_lan_lua(lua_State* lua)
         {"report_grenade_throw", lua_report_grenade_throw},
         {"report_peer_hit", lua_report_peer_hit},
         {"report_gesture", lua_report_gesture},
+        {"play_emote", lua_play_emote},
+        {"stop_emote", lua_stop_emote},
         {"push_peer", lua_push_peer},
         {"wounded_status", lua_wounded_status},
         {"request_rescue", lua_request_rescue},
+        {"request_scripted_rescue", lua_request_scripted_rescue},
+        {"rescue_hold_ms", lua_rescue_hold_ms},
+        {"nearest_campfire", lua_nearest_campfire},
+        {"set_squad_camp", lua_set_squad_camp},
+        {"squad_camp", lua_squad_camp},
+        {"camp_key_name", lua_camp_key_name},
         {"set_disguise", lua_set_disguise},
         {"expose_disguise", lua_expose_disguise},
         {"disguise_status", lua_disguise_status},
@@ -6693,6 +8088,40 @@ void preinit_steam_for_overlay()
     }
 }
 
+WireBytes capture_item_script_data(std::uint16_t id)
+{
+    WireBytes data;
+    int top = 0;
+    if (lua_State* L = push_stage6_world_sync_fn("capture_item_data", top))
+    {
+        lua_pushinteger(L, id);
+        if (lua_pcall(L, 1, 1, 0) != 0)
+            Msg("![xrRazom] capture_item_data(%u): %s", unsigned(id), lua_tostring(L, -1));
+        else
+        {
+            std::size_t size = 0;
+            const char* bytes = lua_tolstring(L, -1, &size);
+            if (bytes && size <= max_item_se_data_bytes)
+                data.assign(bytes, bytes + size);
+        }
+        lua_settop(L, top);
+    }
+    return data;
+}
+
+void apply_item_script_data(std::uint16_t id, const WireBytes& data)
+{
+    int top = 0;
+    if (lua_State* L = push_stage6_world_sync_fn("apply_item_data", top))
+    {
+        lua_pushinteger(L, id);
+        lua_pushlstring(L, reinterpret_cast<const char*>(data.data()), data.size());
+        if (lua_pcall(L, 2, 0, 0) != 0)
+            Msg("![xrRazom] apply_item_data(%u): %s", unsigned(id), lua_tostring(L, -1));
+        lua_settop(L, top);
+    }
+}
+
 void sync_steam_startup()
 {
     sync_runtime_settings();
@@ -6728,12 +8157,31 @@ void poll_lan()
         std::vector<TransportStatusEvent> ignored;
         steam_transport->poll(ignored);
     }
-    session.poll();
+    const bool was_connecting = session.is_connecting();
+    session.poll(host_world_load_pending);
+    if (session.take_accepted_trial() && g_pGameLevel)
+    {
+        if (Engine.Event.Peek("KERNEL:disconnect") || Engine.Event.Peek("KERNEL:start") ||
+            Engine.Event.Peek("KERNEL:quit"))
+        {
+            session.stop();
+        }
+        else
+        {
+            peer_preserving_session = true;
+            peer_awaiting_transition_boot = true;
+            Msg("[xrRazom] GUEST: join_trial accepted, leaving local world");
+            Engine.Event.Defer("KERNEL:disconnect");
+        }
+    }
+    if (was_connecting && session.state() == LanSession::State::idle && steam_transport)
+        clear_steam_session();
     if (steam_transport)
     {
         if (auto join_id = steam_transport->take_pending_steam_join())
         {
-            pending_steam_join = *join_id;
+            if (session.state() == LanSession::State::idle)
+                pending_steam_join = *join_id;
             Msg("[xrRazom] Steam overlay join requested -> host=%llu",
                 static_cast<unsigned long long>(*join_id));
         }
@@ -6760,16 +8208,24 @@ void poll_lan()
     log_character_status();
 }
 
+bool tick_menu(bool active)
+{
+    // Device::on_idle already pumps the transport, including while loading.
+    // Open the menu for the existing Steam invite handler only once gameplay is ready.
+    if (!active && pending_steam_join && session.state() == LanSession::State::idle &&
+        !last_steam_overlay_active && !Device.dwPrecacheFrame && local_actor_ready() &&
+        !Engine.Event.Peek("KERNEL:disconnect") && !Engine.Event.Peek("KERNEL:start"))
+        Console->Execute("main_menu on");
+
+    return session.needs_menu_level_frame() && (session.is_host() || peer_world_built) &&
+        !host_world_load_pending && !peer_preserving_session && local_actor_ready();
+}
+
 void close_lan()
 {
-    const bool was_host_or_idle = session.is_host() || session.state() == LanSession::State::idle;
-    if (steam_transport)
-    {
-        steam_transport->leave_lobby();
-        steam_transport->clear_rich_presence();
-    }
-    active_steam_host_id = 0;
-    last_presence_party_size = 0;
+    const bool was_host_or_idle = session.is_host() || session.state() == LanSession::State::idle ||
+        session.is_connecting();
+    clear_steam_session();
     voice_end_session();
     session.stop();
     reset_join_state();
@@ -6900,8 +8356,8 @@ bool is_coop_session_active()
 
 bool is_preserving_session_across_unload()
 {
-    return session.state() == LanSession::State::connected &&
-        (session.is_host() ? host_preserving_session : peer_preserving_session);
+    return session.is_host() ? host_preserving_session :
+        (session.state() == LanSession::State::connected && peer_preserving_session);
 }
 
 void on_local_weapon_reload(const CWeapon& weapon, WeaponStateEdge edge)
@@ -6949,41 +8405,156 @@ void on_local_grenade_throw(const char* section, const Fvector& origin, const Fv
     session.send_player_grenade_throw(g);
 }
 
-bool on_local_actor_hit_clamp(float current_hp, float& in_out_power)
+void on_local_actor_condition_clamp(float curr_health, float& in_out_delta_health,
+                                    float& in_out_delta_rad, float& in_out_delta_psy,
+                                    bool is_direct_hit, bool invuln_active)
 {
-    if (!player_sync_active() || !std::isfinite(current_hp) || !std::isfinite(in_out_power) || in_out_power <= 0.f)
-        return false;
-    if (local_wounded)
+    if (local_squad_wipe_fatal)
+        return;
+    if (local_life_state == PlayerLifeState::respawning || Device.dwTimeGlobal < local_respawn_grace_until)
     {
-        in_out_power *= 0.12f; // donor XRR_WND_DMG_SCALE
-        return false;
+        in_out_delta_health = std::max(0.f, in_out_delta_health);
+        in_out_delta_rad = std::min(0.f, in_out_delta_rad);
+        in_out_delta_psy = std::max(0.f, in_out_delta_psy);
+        return;
     }
-    constexpr float floor_hp = 0.10f; // donor XRR_WND_FLOOR_HP
-    if (current_hp - in_out_power > 0.f)
+    if (invuln_active || !coop_respawn_active() || !std::isfinite(curr_health) || !std::isfinite(in_out_delta_health))
+        return;
+
+    constexpr float floor_hp = 0.15f;
+    constexpr float downed_finish_hp = 0.055f;
+    if (local_life_state == PlayerLifeState::alive)
+    {
+        if (curr_health + in_out_delta_health <= 0.f)
+        {
+            in_out_delta_health = floor_hp - curr_health;
+            in_out_delta_psy = std::max(0.f, in_out_delta_psy);
+            enter_local_downed();
+        }
+        return;
+    }
+    if (local_life_state == PlayerLifeState::downed)
+    {
+        if (!is_direct_hit)
+        {
+            in_out_delta_health = 0.f;
+            in_out_delta_rad = std::min(0.f, in_out_delta_rad);
+            in_out_delta_psy = std::max(0.f, in_out_delta_psy);
+            return;
+        }
+        if (in_out_delta_health < 0.f)
+        {
+            in_out_delta_health *= 0.12f;
+            if (curr_health + in_out_delta_health <= downed_finish_hp)
+            {
+                in_out_delta_health = floor_hp - curr_health;
+                request_local_finish_off();
+            }
+        }
+        else if (curr_health + in_out_delta_health > floor_hp)
+        {
+            in_out_delta_health = floor_hp - curr_health;
+        }
+    }
+}
+
+bool intercept_local_actor_kill(std::uint16_t /*who_id*/)
+{
+    if (!coop_respawn_active() || local_squad_wipe_fatal)
         return false;
+    if (local_life_state == PlayerLifeState::alive)
+    {
+        if (auto* actor = Actor())
+            actor->SetfHealth(0.15f);
+        enter_local_downed();
+        return true;
+    }
+    if (local_life_state == PlayerLifeState::downed)
+    {
+        if (auto* actor = Actor())
+            actor->SetfHealth(0.15f);
+        request_local_finish_off();
+        return true;
+    }
+    if (local_life_state == PlayerLifeState::respawning)
+    {
+        if (auto* actor = Actor())
+            actor->SetfHealth(1.0f);
+        return true;
+    }
+    return false;
+}
 
-    in_out_power = std::max(0.f, current_hp - floor_hp);
-    local_wounded = true;
-    local_bleedout_ms = default_bleedout_ms;
-    const std::uint64_t self_id = session.local_player_id();
-    wounded_player_ids.insert(self_id);
+bool is_local_actor_downed()
+{
+    return local_life_state == PlayerLifeState::downed;
+}
 
-    WoundedStateEvent ev;
-    ev.sub = WoundedSub::enter;
-    ev.target_id = self_id;
-    ev.cause = WoundedCause::lethal_clamp;
-    ev.bleedout_ms = default_bleedout_ms;
+bool is_local_actor_respawning()
+{
+    return local_life_state == PlayerLifeState::respawning;
+}
+
+bool is_remote_authored(const CObject* object)
+{
+    if (!object)
+        return false;
+    if (smart_cast<const CXrrPeerAvatar*>(object))
+        return true;
+    return is_lan_guest() && is_creature_mirror(object->ID());
+}
+
+bool is_host_session()
+{
+    return session.is_host() &&
+        (session.state() == LanSession::State::listening ||
+         session.state() == LanSession::State::connected);
+}
+
+bool any_live_player_matches(bool (*predicate)(const CEntityAlive*, void*), void* context)
+{
+    if (!predicate || !g_pGameLevel)
+        return false;
+    if (Actor() && Actor()->g_Alive() && predicate(Actor(), context))
+        return true;
+    for (const auto& [peer_id, peer] : host_peers)
+    {
+        (void)peer_id;
+        if (peer.avatar_id == no_entity_id)
+            continue;
+        auto* av = smart_cast<CXrrPeerAvatar*>(Level().Objects.net_Find(peer.avatar_id));
+        if (av && av->g_Alive() && predicate(av, context))
+            return true;
+    }
+    return false;
+}
+
+bool is_local_actor_incapacitated()
+{
+    return local_life_state == PlayerLifeState::downed || local_life_state == PlayerLifeState::respawning;
+}
+
+bool on_set_camp_key_pressed()
+{
+    if (session.state() != LanSession::State::connected || local_life_state != PlayerLifeState::alive)
+        return false;
+    auto* fire = find_nearest_campfire(3.0f);
+    if (!fire)
+        return false;
     if (session.is_host())
-        host_rescue_arbiter.enter_downed(self_id, ev.bleedout_ms);
-    session.send_wounded_state(ev);
-    return true;
+        return apply_host_set_squad_camp(fire->ID(), session.local_player_id());
+    WoundedStateEvent req;
+    req.sub = WoundedSub::camp_set_request;
+    req.actor_id = session.local_player_id();
+    req.campfire_id = fire->ID();
+    return session.send_wounded_state(req);
 }
 
 void on_local_actor_death()
 {
-    if (!local_wounded)
+    if (local_life_state != PlayerLifeState::downed)
         return;
-    local_wounded = false;
+    local_life_state = PlayerLifeState::alive;
     local_bleedout_ms = 0;
     const std::uint64_t self_id = session.local_player_id();
     wounded_player_ids.erase(self_id);
@@ -6994,7 +8565,7 @@ void on_local_actor_death()
         ev.target_id = self_id;
         ev.exit_reason = WoundedExitReason::killed;
         if (session.is_host())
-            host_rescue_arbiter.exit_downed(self_id);
+            host_life_arbiter.complete_rescue(self_id);
         session.send_wounded_state(ev);
     }
 }
@@ -7205,6 +8776,8 @@ bool on_host_controller_psy_hit(std::uint16_t monster_id, std::uint16_t target_e
 
 void tick_level()
 {
+    if (peer_preserving_session)
+        return;
     if (session.state() != LanSession::State::connected || !local_actor_ready())
     {
         refresh_guest_switch_view(std::span<const std::uint16_t>{});
@@ -7217,12 +8790,15 @@ void tick_level()
     if (!tick_creature_sync())
         return;
     tick_npc_locks();
+    emote_frame();
     if (session.state() != LanSession::State::connected)
         return;
 
     pump_incoming_chats();
     if (session.is_host())
     {
+        if (!host_camp_entry_loaded)
+            load_host_camp_and_entry_from_mdata();
         for (const auto& [sender, shots] : session.take_actor_shots())
             session.send_actor_shots(shots, sender);
         for (const auto& [sender, grenade] : session.take_player_grenade_throws())
@@ -7237,10 +8813,7 @@ void tick_level()
             if (hit.victim_id == session.local_player_id())
             {
                 if (auto* actor = Actor(); actor && actor->g_Alive())
-                {
-                    const float hp = std::max(0.f, actor->GetfHealth() - hit.damage);
-                    actor->SetfHealth(hp);
-                }
+                    actor->conditions().ChangeHealth(-hit.damage);
             }
             else
             {
@@ -7248,7 +8821,15 @@ void tick_level()
             }
         }
         for (const auto& [sender, anim] : session.take_peer_anims())
+        {
+            if (const auto it = host_peers.find(sender);
+                it != host_peers.end() && it->second.avatar_id != no_entity_id && g_pGameLevel)
+            {
+                if (auto* avatar = smart_cast<CXrrPeerAvatar*>(Level().Objects.net_Find(it->second.avatar_id)))
+                    avatar->apply_peer_anim(anim);
+            }
             session.send_peer_anim(anim, sender);
+        }
         for (const auto& [sender, push] : session.take_peer_pushes())
         {
             (void)sender;
@@ -7259,23 +8840,49 @@ void tick_level()
         {
             if (ev.sub == WoundedSub::enter && ev.target_id == sender)
             {
-                if (host_rescue_arbiter.enter_downed(ev.target_id, ev.bleedout_ms))
+                const auto res = host_life_arbiter.enter_downed(
+                    ev.target_id, ev.bleedout_ms, active_squad_player_ids());
+                if (res.squad_wiped)
                 {
                     wounded_player_ids.insert(ev.target_id);
+                    session.send_wounded_state(ev, sender);
+                    trigger_host_squad_wipe();
+                }
+                else if (res.changed)
+                {
+                    wounded_player_ids.insert(ev.target_id);
+                    call_world_sync_player_wounded_changed(ev.target_id, true, 0);
                     session.send_wounded_state(ev, sender);
                 }
             }
             else if (ev.sub == WoundedSub::exit && ev.target_id == sender)
             {
-                if (host_rescue_arbiter.exit_downed(ev.target_id))
+                const bool cleared = host_life_arbiter.complete_rescue(ev.target_id) ||
+                    host_life_arbiter.request_scripted_rescue(ev.target_id);
+                if (cleared)
                 {
                     wounded_player_ids.erase(ev.target_id);
+                    call_world_sync_player_wounded_changed(
+                        ev.target_id, false, static_cast<int>(ev.exit_reason));
                     session.send_wounded_state(ev, sender);
                 }
             }
+            else if (ev.sub == WoundedSub::finish_off && ev.target_id == sender)
+            {
+                const auto res = host_life_arbiter.force_respawn_wait(
+                    ev.target_id, default_respawn_wait_ms, active_squad_player_ids());
+                if (res.squad_wiped)
+                    trigger_host_squad_wipe();
+                else if (res.changed)
+                    host_emit_respawn_wait(ev.target_id);
+            }
+            else if (ev.sub == WoundedSub::camp_set_request && ev.actor_id == sender)
+            {
+                apply_host_set_squad_camp(ev.campfire_id, sender);
+            }
             else if (ev.sub == WoundedSub::rescue_request && ev.actor_id == sender)
             {
-                const bool granted = host_rescue_arbiter.request_rescue(
+                const bool granted = host_life_arbiter.request_rescue(
                     ev.target_id, sender, ev.medkit_section);
                 WoundedStateEvent res = ev;
                 res.sub = WoundedSub::rescue_result;
@@ -7283,15 +8890,12 @@ void tick_level()
                 session.send_wounded_state_to(sender, res);
                 if (granted)
                 {
-                    host_rescue_arbiter.exit_downed(ev.target_id);
+                    host_life_arbiter.complete_rescue(ev.target_id);
                     wounded_player_ids.erase(ev.target_id);
+                    call_world_sync_player_wounded_changed(
+                        ev.target_id, false, static_cast<int>(WoundedExitReason::rescued));
                     if (ev.target_id == session.local_player_id())
-                    {
-                        local_wounded = false;
-                        local_bleedout_ms = 0;
-                        if (auto* actor = Actor(); actor && actor->g_Alive())
-                            actor->SetfHealth(std::max(actor->GetfHealth(), 0.30f));
-                    }
+                        apply_local_revive(ev.medkit_section, "");
                     WoundedStateEvent exit_ev;
                     exit_ev.sub = WoundedSub::exit;
                     exit_ev.target_id = ev.target_id;
@@ -7302,27 +8906,22 @@ void tick_level()
                 }
             }
         }
-        for (const auto bled_out_id : host_rescue_arbiter.tick(current_time_delta_ms()))
-        {
-            wounded_player_ids.erase(bled_out_id);
-            if (bled_out_id == session.local_player_id())
-            {
-                local_wounded = false;
-                local_bleedout_ms = 0;
-                if (auto* actor = Actor(); actor && actor->g_Alive())
-                    actor->SetfHealth(0.f);
-            }
-            WoundedStateEvent exit_ev;
-            exit_ev.sub = WoundedSub::exit;
-            exit_ev.target_id = bled_out_id;
-            exit_ev.exit_reason = WoundedExitReason::bleedout;
-            session.send_wounded_state(exit_ev);
-            session.send_player_died_for(bled_out_id);
-        }
-        if (local_wounded)
         {
             const std::uint32_t dt = current_time_delta_ms();
-            local_bleedout_ms = dt >= local_bleedout_ms ? 0u : (local_bleedout_ms - dt);
+            const auto tick_res = host_life_arbiter.tick(dt, active_squad_player_ids());
+            if (tick_res.squad_wiped)
+            {
+                trigger_host_squad_wipe();
+            }
+            else
+            {
+                for (const auto pid : tick_res.entered_respawn_wait)
+                    host_emit_respawn_wait(pid);
+                for (const auto pid : tick_res.ready_to_respawn)
+                    host_execute_player_respawn(pid);
+            }
+            tick_respawn_ui_timers(dt);
+            tick_post_respawn_sync();
         }
         for (const auto& [sender, disg] : session.take_peer_disguises())
         {
@@ -7681,11 +9280,19 @@ void tick_level()
             if (hit.victim_id == session.local_player_id())
             {
                 if (auto* actor = Actor(); actor && actor->g_Alive())
-                    actor->SetfHealth(std::max(0.f, actor->GetfHealth() - hit.damage));
+                    actor->conditions().ChangeHealth(-hit.damage);
             }
         }
         for (const auto& [from, anim] : session.take_peer_anims())
-            (void)from, (void)anim;
+        {
+            (void)from;
+            if (const auto it = remote_players.find(anim.player_id);
+                it != remote_players.end() && it->second.avatar_id != no_entity_id && g_pGameLevel)
+            {
+                if (auto* avatar = smart_cast<CXrrPeerAvatar*>(Level().Objects.net_Find(it->second.avatar_id)))
+                    avatar->apply_peer_anim(anim);
+            }
+        }
         for (const auto& [from, push] : session.take_peer_pushes())
             (void)from, (void)push;
         for (const auto& [from, ev] : session.take_wounded_state_events())
@@ -7693,7 +9300,22 @@ void tick_level()
             (void)from;
             if (ev.sub == WoundedSub::enter)
             {
-                wounded_player_ids.insert(ev.target_id);
+                if (wounded_player_ids.insert(ev.target_id).second)
+                    call_world_sync_player_wounded_changed(ev.target_id, true, 0);
+            }
+            else if (ev.sub == WoundedSub::script_rescue && ev.target_id == session.local_player_id())
+            {
+                if (local_life_state == PlayerLifeState::downed && Actor() && Actor()->g_Alive())
+                {
+                    apply_local_revive("", ev.rescuer_name);
+                    WoundedStateEvent exit_ev;
+                    exit_ev.sub = WoundedSub::exit;
+                    exit_ev.target_id = session.local_player_id();
+                    exit_ev.actor_id = 0;
+                    exit_ev.exit_reason = WoundedExitReason::rescued;
+                    exit_ev.rescuer_name = ev.rescuer_name;
+                    session.send_wounded_state(exit_ev);
+                }
             }
             else if (ev.sub == WoundedSub::rescue_result && ev.granted &&
                      ev.actor_id == session.local_player_id())
@@ -7702,29 +9324,69 @@ void tick_level()
             }
             else if (ev.sub == WoundedSub::exit)
             {
-                wounded_player_ids.erase(ev.target_id);
+                const bool was_wounded = wounded_player_ids.erase(ev.target_id) > 0;
+                if (ev.target_id == session.local_player_id() && ev.exit_reason == WoundedExitReason::rescued)
+                    apply_local_revive(ev.medkit_section, ev.rescuer_name);
+                else if (was_wounded)
+                    call_world_sync_player_wounded_changed(
+                        ev.target_id, false, static_cast<int>(ev.exit_reason));
+            }
+            else if (ev.sub == WoundedSub::respawn_wait)
+            {
+                if (wounded_player_ids.erase(ev.target_id) > 0)
+                    call_world_sync_player_wounded_changed(
+                        ev.target_id, false, static_cast<int>(WoundedExitReason::bleedout));
+                respawning_player_ms[ev.target_id] = ev.respawn_ms;
                 if (ev.target_id == session.local_player_id())
                 {
-                    local_wounded = false;
+                    local_life_state = PlayerLifeState::respawning;
                     local_bleedout_ms = 0;
-                    if (ev.exit_reason == WoundedExitReason::rescued)
-                    {
-                        if (auto* actor = Actor(); actor && actor->g_Alive())
-                            actor->SetfHealth(std::max(actor->GetfHealth(), 0.30f));
-                    }
-                    else if (ev.exit_reason == WoundedExitReason::bleedout)
-                    {
-                        if (auto* actor = Actor(); actor && actor->g_Alive())
-                            actor->SetfHealth(0.f);
-                    }
+                    local_respawn_ms = ev.respawn_ms;
+                    local_respawn_dest = ev.dest_kind;
+                    local_finish_off_sent = false;
+                    prepare_local_actor_incapacitated();
+                    call_life_world_sync_respawn_wait(ev.respawn_ms, ev.dest_kind);
+                }
+                else
+                {
+                    auto& rp = remote_players[ev.target_id];
+                    rp.player_id = ev.target_id;
+                    if (peer_avatar_online(rp.avatar_id))
+                        apply_peer_avatar_death(rp.avatar_id);
+                    else if (rp.deferred_actions.size() < 64)
+                        rp.deferred_actions.push_back(PlayerDied{ev.target_id});
                 }
             }
+            else if (ev.sub == WoundedSub::respawn_execute)
+            {
+                wounded_player_ids.erase(ev.target_id);
+                respawning_player_ms.erase(ev.target_id);
+                if (ev.target_id == session.local_player_id())
+                    apply_local_respawn_now(ev.pos, ev.yaw, ev.dest_kind, &peer_leases);
+                else
+                    respawn_peer_avatar_at(ev.target_id, ev.pos, ev.lvid, ev.gvid);
+            }
+            else if (ev.sub == WoundedSub::squad_wipe)
+            {
+                trigger_local_squad_wipe_fatal();
+            }
+            else if (ev.sub == WoundedSub::camp_sync)
+            {
+                squad_camp = SquadCampState{
+                    .active = true,
+                    .level_name = ev.level_name,
+                    .campfire_id = ev.campfire_id,
+                    .lvid = ev.lvid,
+                    .gvid = ev.gvid,
+                    .pos = ev.pos,
+                    .yaw = ev.yaw,
+                    .set_by = ev.actor_id,
+                };
+                call_life_world_sync_camp_updated(find_player_display_nick(ev.actor_id), ev.level_name);
+            }
         }
-        if (local_wounded)
-        {
-            const std::uint32_t dt = current_time_delta_ms();
-            local_bleedout_ms = dt >= local_bleedout_ms ? 0u : (local_bleedout_ms - dt);
-        }
+        tick_respawn_ui_timers(current_time_delta_ms());
+        tick_post_respawn_sync();
         for (const auto& anim : session.take_npc_script_anims())
             apply_peer_npc_script_anim(anim);
         for (const auto& shots : session.take_npc_shots())
@@ -8306,6 +9968,7 @@ void tick_level()
                     .progress = {0, ready.rank, ready.reputation},
                 };
                 host_peer_db.upsert(std::move(created));
+                new_character_save.schedule(std::chrono::steady_clock::now());
             }
             else
             {
@@ -8420,6 +10083,31 @@ void tick_level()
                 session.send_rf_bind_to(ready.player_id, rf);
             for (const auto& ch : stage7_progress.radio_channels())
                 session.send_radio_channel_state_to(ready.player_id, ch);
+            if (squad_camp.active)
+                broadcast_squad_camp_sync(ready.player_id);
+            for (const auto wpid : wounded_player_ids)
+            {
+                if (wpid == ready.player_id)
+                    continue;
+                WoundedStateEvent wev;
+                wev.sub = WoundedSub::enter;
+                wev.target_id = wpid;
+                wev.cause = WoundedCause::lethal_clamp;
+                const auto left = host_life_arbiter.bleedout_ms_left(wpid);
+                wev.bleedout_ms = left > 0 ? left : default_bleedout_ms;
+                session.send_wounded_state_to(ready.player_id, wev);
+            }
+            for (const auto& [rpid, ms_left] : respawning_player_ms)
+            {
+                if (rpid == ready.player_id)
+                    continue;
+                WoundedStateEvent rev;
+                rev.sub = WoundedSub::respawn_wait;
+                rev.target_id = rpid;
+                rev.respawn_ms = ms_left > 0 ? ms_left : 1000u;
+                rev.dest_kind = resolve_host_respawn_target().kind;
+                session.send_wounded_state_to(ready.player_id, rev);
+            }
 
             broadcast_player_roster();
         }
@@ -8446,7 +10134,7 @@ void tick_level()
             peer.last_state = state;
             if (peer.avatar_id != no_entity_id && !apply_peer_avatar_state(peer.avatar_id, state))
                 peer.deferred_avatar_state = state;
-            if (peer.saw_peer_live)
+            if (peer.saw_peer_live && host_life_arbiter.state_of(peer.peer_id) != PlayerLifeState::respawning)
             {
                 if (auto* rec = host_peer_db.find_for_peer(peer.peer_id, peer.nickname))
                 {
@@ -8671,6 +10359,8 @@ void tick_level()
             }
             for (auto& inv : session.take_player_inventories())
             {
+                if (host_life_arbiter.state_of(inv.peer_id) == PlayerLifeState::respawning)
+                    continue;
                 if (const auto it = host_peers.find(inv.peer_id); it != host_peers.end())
                 {
                     if (auto* rec = host_peer_db.find_for_peer(inv.peer_id, it->second.nickname))
@@ -8683,6 +10373,13 @@ void tick_level()
                         rec->items = std::move(inv.value.items);
                     }
                 }
+            }
+            // Drain the first inventory/progress snapshots before writing the host save.
+            const auto save_now = std::chrono::steady_clock::now();
+            if (Actor()->g_Alive() && !host_world_load_pending && new_character_save.take_due(save_now))
+            {
+                Msg("[xrRazom] HOST: Autosaving new guest character");
+                Console->Execute((std::string("save ") + Core.UserName + " - autosave").c_str());
             }
             for (const auto& entry : session.take_peer_name_changes())
             {
@@ -8723,7 +10420,9 @@ void tick_level()
                     session.send_player_name_change_to(entry.peer_id, {NameChangeKind::reject, res.error()});
                 }
             }
-            if (auto save_req = session.take_peer_quicksave_request(); save_req && xrr_allow_save_load())
+            if (auto save_req = session.take_peer_quicksave_request(); save_req && xrr_allow_save_load() &&
+                !(new_character_save.covers_autosave(save_now) &&
+                  stricmp(save_req->save_name.c_str(), (std::string(Core.UserName) + " - autosave").c_str()) == 0))
             {
                 Msg("[xrRazom] HOST: Executing guest save request '%s'", save_req->save_name.c_str());
                 if (save_req->save_name.empty())
@@ -8849,6 +10548,8 @@ void tick_level()
             return;
         }
         local_death_sent = false;
+        if (local_life_state == PlayerLifeState::respawning)
+            return;
 
         const std::uint32_t dt_ms = current_time_delta_ms();
         send_accum_ms += dt_ms;
@@ -8885,7 +10586,9 @@ u16 draw_leased_id()
 
 void on_level_unload()
 {
+    new_character_save.reset();
     reset_avatar_state();
+    reset_level_life_state();
     host_world_tracking_active = false;
     host_env_sync_active = false;
     host_world_sync_active = false;
@@ -8927,6 +10630,18 @@ void on_host_change_level(u16 dest_gvid, u32 dest_lvid, const Fvector& dest_pos,
     if (!session.is_host() || session.state() != LanSession::State::connected)
         return;
     const std::string dest_level = lookup_level_name_for_gvid(dest_gvid);
+    if (!dest_level.empty())
+    {
+        host_last_level_entry = LevelEntryPoint{
+            .valid = true,
+            .level_name = dest_level,
+            .lvid = dest_lvid,
+            .gvid = dest_gvid,
+            .pos = {dest_pos.x, dest_pos.y, dest_pos.z},
+            .yaw = dest_yaw,
+        };
+        save_last_level_entry_to_mdata();
+    }
     const auto snaps = session.connected_peers();
     for (const auto& snap : snaps)
     {
@@ -8952,7 +10667,7 @@ void on_host_change_level(u16 dest_gvid, u32 dest_lvid, const Fvector& dest_pos,
 
 void on_host_load_game()
 {
-    if (!session.is_host() || session.state() != LanSession::State::connected || host_preserving_session)
+    if (!session.is_host() || host_preserving_session)
         return;
     host_preserving_session = true;
     host_world_load_pending = true;
@@ -8963,7 +10678,7 @@ void on_host_load_game()
 
 void on_host_quick_load_begin()
 {
-    if (!session.is_host() || session.state() != LanSession::State::connected || host_preserving_session)
+    if (!session.is_host() || host_preserving_session)
         return;
     host_preserving_session = true;
     host_world_load_pending = true;
@@ -9083,6 +10798,8 @@ void on_alife_ids_restored(const char* scop_path, xrServer& server)
         return;
     // The old level can still be active when the transition request is handled.
     host_world_load_pending = false;
+    host_preserving_session = false;
+    new_character_save.reset();
     host_peer_db.clear();
     clear_sleeping_peer_id_tracking();
     if (!scop_path || !*scop_path)
@@ -9110,6 +10827,8 @@ void on_alife_ids_restored(const char* scop_path, xrServer& server)
 void on_alife_new_game()
 {
     host_world_load_pending = false;
+    host_preserving_session = false;
+    new_character_save.reset();
     host_peer_db.clear();
     clear_sleeping_peer_id_tracking();
 }

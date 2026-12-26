@@ -1,0 +1,150 @@
+if not xrrazom_lan then
+    return
+end
+
+local EMOTES = {
+    dance    = { clip = "xrr_leer_dance" },
+    wave     = { clip = "xrr_leer_wave" },
+    yes      = { clip = "xrr_leer_yes" },
+    no       = { clip = "xrr_leer_no" },
+    backflip = { clip = "xrr_leer_backflip" },
+    good_job = { clip = "xrr_leer_good_job" },
+    clapping = { clip = "xrr_leer_clapping", sound = "xrr_emotes\\clapping" },
+    facepalm = { clip = "xrr_leer_facepalm" },
+    sit      = { clip = "xrr_leer_sit_squat", low = true },
+    fright   = { clip = "xrr_leer_fright", low = true },
+}
+
+GUI = nil
+
+_G.xrr_open_emote_wheel = function()
+    GUI = GUI or UIEmoteWheel()
+    if not GUI:IsShown() then
+        GUI:Open()
+    end
+end
+
+local mask_hidden = false
+
+local function set_mask_hidden(hidden)
+    if hidden == mask_hidden then
+        return
+    end
+    mask_hidden = hidden
+    if actor_effects and actor_effects.switch_helm and actor_effects.Update_Mask and db and db.actor then
+        actor_effects.switch_helm()
+        actor_effects.Update_Mask(db.actor)
+    end
+end
+
+_G.xrr_on_emote_view = function(on)
+    if not (db and db.actor) then
+        return
+    end
+    local mask_on = (ui_options and ui_options.get) and ui_options.get("video/player/mask_hud") or false
+    set_mask_hidden(on and mask_on or false)
+end
+
+local function close_on_unload()
+    if GUI and GUI:IsShown() then
+        GUI:Close()
+    end
+    mask_hidden = false
+end
+
+function on_game_start()
+    if RegisterScriptCallback then
+        RegisterScriptCallback("actor_on_net_destroy", close_on_unload)
+    end
+end
+
+class "UIEmoteWheel" (CUIScriptWnd)
+
+function UIEmoteWheel:__init() super()
+    self:SetWndRect(Frect():set(0, 0, 1024, 768))
+    self:AllowMovement(false)
+
+    self.xml = CScriptXmlInit()
+    self.xml:ParseFile("ui_xrr_emote_wheel.xml")
+
+    self.dialog = self.xml:InitStatic("wheel", self)
+    self.xml:InitStatic("wheel:background", self.dialog)
+
+    self.buttons = {}
+    for name in pairs(EMOTES) do
+        local button = self.xml:Init3tButton("wheel:btn_" .. name, self.dialog)
+        self:Register(button, "btn_" .. name)
+        self:AddCallback("btn_" .. name, ui_events.BUTTON_CLICKED, function() self:Pick(name) end, self)
+        self.buttons[name] = button
+    end
+
+    self.hint = self.xml:InitTextWnd("wheel:hint", self.dialog)
+    self.hovered = nil
+end
+
+function UIEmoteWheel:__finalize() end
+
+function UIEmoteWheel:Open()
+    self:ShowDialog(true)
+    if Register_UI then
+        Register_UI("UIEmoteWheel", "xrr_emotes")
+    end
+end
+
+function UIEmoteWheel:Close()
+    if not self:IsShown() then
+        return
+    end
+    self.hovered = nil
+    self.hint:SetText("")
+    self:HideDialog()
+    self:Show(false)
+    if Unregister_UI then
+        Unregister_UI("UIEmoteWheel")
+    end
+end
+
+function UIEmoteWheel:Pick(name)
+    self:Close()
+    local emote = EMOTES[name]
+    if emote and xrrazom_lan.play_emote then
+        xrrazom_lan.play_emote(emote.clip, emote.sound or "", emote.low or false)
+    end
+end
+
+function UIEmoteWheel:Update()
+    CUIScriptWnd.Update(self)
+
+    local hovered
+    for name, button in pairs(self.buttons) do
+        if button:IsCursorOverWindow() then
+            hovered = name
+        end
+    end
+    if hovered ~= self.hovered then
+        self.hovered = hovered
+        local text = ""
+        if hovered then
+            text = (game and game.translate_string) and game.translate_string("ui_xrr_emote_" .. hovered) or hovered
+        end
+        self.hint:SetText(text)
+    end
+end
+
+function UIEmoteWheel:OnKeyboard(dik, action)
+    local res = CUIScriptWnd.OnKeyboard(self, dik, action)
+    if res then
+        return res
+    end
+
+    local bind = dik_to_bind and dik_to_bind(dik) or nil
+    local kb_emote = key_bindings and key_bindings.kXRR_EMOTE or nil
+    local kb_quit = key_bindings and key_bindings.kQUIT or nil
+    local dik_esc = DIK_keys and DIK_keys.DIK_ESCAPE or nil
+    if (action == ui_events.WINDOW_KEY_RELEASED and kb_emote and bind == kb_emote)
+        or (action == ui_events.WINDOW_KEY_PRESSED and ((kb_quit and bind == kb_quit) or (dik_esc and dik == dik_esc))) then
+        self:Close()
+        return true
+    end
+    return res
+end

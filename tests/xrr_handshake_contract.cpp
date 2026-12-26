@@ -118,15 +118,15 @@ bool compatibility()
 
 bool build_tag_check()
 {
-    if (build_version() != "1.5-mvk.29")
+    if (build_version() != "1.6-mvk.33")
         return false;
     const auto host = fixture();
     Hello old_host = host;
-    old_host.build = "1.5-mvk.29";
+    old_host.build = "1.6-mvk.33";
     Hello old_peer = old_host;
     old_peer.player_id = 7;
     old_peer.nickname = "Guest";
-    old_peer.build = "1.5-mvk.28";
+    old_peer.build = "1.5-mvk.32";
     return check_hello(old_host, old_peer) == HelloError::build_mismatch;
 }
 

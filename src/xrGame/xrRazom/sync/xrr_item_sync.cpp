@@ -4,6 +4,7 @@
 #include "../../InventoryOwner.h"
 #include "../../Level.h"
 #include "../../Weapon.h"
+#include "../../WeaponAmmo.h"
 #include "../../eatable_item.h"
 #include "../../ai_object_location.h"
 #include "../../ai_space.h"
@@ -18,6 +19,7 @@
 #include "xrr_creation_rows.h"
 #include "xrr_creation_rows_engine.h"
 #include "xrr_item_sync.h"
+#include "xrr_pending_item_states.h"
 #include "xrr_mirror_map.h"
 #include "xrr_world_engine.h"
 #include "xrr_world_rows_codec.h"
@@ -45,6 +47,7 @@ std::bitset<no_entity_id> host_queued_items;
 std::unordered_map<u16, float> host_pending_conditions;
 std::unordered_map<u16, std::uint64_t> host_pending_peer_holds;
 
+PendingItemStates pending_item_states;
 std::bitset<no_entity_id> guest_shared_items;
 std::bitset<no_entity_id> authorized_item_takes;
 std::bitset<no_entity_id> authorized_item_rejects;
@@ -52,6 +55,7 @@ std::bitset<no_entity_id> guest_sent_take_intents;
 std::deque<ItemIntent> guest_pending_take_intents;
 std::deque<u16> guest_pending_drop_ids;
 std::bitset<no_entity_id> guest_queued_drops;
+std::bitset<no_entity_id> suppressed_guest_drops;
 
 constexpr std::size_t host_items_per_frame = 16;
 
@@ -74,6 +78,22 @@ bool is_shared_world_item_record(const CALifeSimulator& alife, const CSE_ALifeDy
 }
 
 void sync_client_item_to_server(CALifeSimulator& alife, CSE_ALifeDynamicObject& se);
+
+// Match CWeapon::Load for server-only loot. Resolve against local sections
+// before net_Spawn so modular weapons do not pick a different random scope.
+LPCSTR scope_sections(const CSE_ALifeItemWeapon& weapon)
+{
+    if (weapon.m_scope_status != ALife::eAddonAttachable ||
+        !weapon.m_addon_flags.test(CSE_ALifeItemWeapon::eWeaponAddonScope))
+        return nullptr;
+    const auto section = weapon.s_name.c_str();
+    if (READ_IF_EXISTS(pSettings, r_bool, section, "modular_attachments", false))
+    {
+        const auto group = pSettings->r_string(section, "modular_scope_group");
+        return pSettings->r_string(group, "scopes");
+    }
+    return READ_IF_EXISTS(pSettings, r_string, section, "scopes_sect", section);
+}
 
 ItemState capture_item_state(CALifeSimulator& alife, CSE_ALifeDynamicObject& se)
 {
@@ -100,6 +120,12 @@ ItemState capture_item_state(CALifeSimulator& alife, CSE_ALifeDynamicObject& se)
         st.ammo_elapsed = se_wpn->a_elapsed;
         st.ammo_type = se_wpn->ammo_type;
         st.addons_state = se_wpn->m_addon_flags.get();
+        if (const auto scopes = scope_sections(*se_wpn); scopes && se_wpn->m_cur_scope < _GetItemCount(scopes))
+        {
+            string128 section;
+            _GetItem(scopes, se_wpn->m_cur_scope, section);
+            st.scope_section = section;
+        }
     }
     if (g_pGameLevel)
     {
@@ -115,6 +141,12 @@ ItemState capture_item_state(CALifeSimulator& alife, CSE_ALifeDynamicObject& se)
                 st.ammo_elapsed = static_cast<std::uint16_t>(std::clamp(elapsed, 0, 0xffff));
                 st.ammo_type = wpn->GetAmmoType();
                 st.addons_state = wpn->GetAddonsState();
+                if (wpn->IsScopeAttached() && wpn->m_cur_scope < wpn->m_scopes.size())
+                {
+                    const auto& section = wpn->m_scopes[wpn->m_cur_scope];
+                    if (section.size() && section.size() <= max_item_scope_len)
+                        st.scope_section = section.c_str();
+                }
             }
             if (auto* eatable = cli->cast_eatable_item(); eatable && eatable->GetMaxUses() > 0)
             {
@@ -136,6 +168,11 @@ ItemState capture_item_state(CALifeSimulator& alife, CSE_ALifeDynamicObject& se)
             }
         }
     }
+    if (!st.scope_section.empty())
+        st.field_mask |= item_state_scope;
+    st.se_data = capture_item_script_data(se.ID);
+    if (!st.se_data.empty())
+        st.field_mask |= item_state_se_data;
     return st;
 }
 
@@ -425,7 +462,7 @@ void on_item_ownership_changed(CSE_Abstract& entity, std::uint16_t new_parent)
         guest_sent_take_intents.reset(entity.ID);
         return;
     }
-    if (!guest_shared_items[entity.ID])
+    if (!guest_shared_items[entity.ID] && !suppressed_guest_drops[entity.ID])
         queue_guest_drop(entity.ID);
 }
 
@@ -443,10 +480,12 @@ void on_item_unregistered(CSE_ALifeDynamicObject& object)
         return;
     if (host_item_capture && host_shared_items[object.ID])
         queue_host_item(object.ID);
+    pending_item_states.erase(object.ID);
     guest_shared_items.reset(object.ID);
     authorized_item_takes.reset(object.ID);
     authorized_item_rejects.reset(object.ID);
     guest_sent_take_intents.reset(object.ID);
+    suppressed_guest_drops.reset(object.ID);
 }
 
 void on_item_condition_set(std::uint16_t item_id, float condition)
@@ -471,6 +510,7 @@ void reset_item_sync()
     host_pending_conditions.clear();
     host_pending_peer_holds.clear();
 
+    pending_item_states.clear();
     guest_shared_items.reset();
     authorized_item_takes.reset();
     authorized_item_rejects.reset();
@@ -478,6 +518,13 @@ void reset_item_sync()
     guest_pending_take_intents.clear();
     guest_pending_drop_ids.clear();
     guest_queued_drops.reset();
+    suppressed_guest_drops.reset();
+}
+
+void suppress_guest_drop_for_destroy(std::uint16_t item_id)
+{
+    if (is_leasable_id(item_id))
+        suppressed_guest_drops.set(item_id);
 }
 
 std::vector<HostItemEvent> take_host_item_events()
@@ -514,6 +561,7 @@ std::vector<HostItemEvent> take_host_item_events()
             host_shared_items.set(id);
             host_item_parents[id] = se->ID_Parent;
             events.emplace_back(ItemSpawn{id, se->ID_Parent, std::move(row)});
+            events.emplace_back(capture_item_state(*alife, *se));
             continue;
         }
         if (was_shared && now_shared)
@@ -860,6 +908,231 @@ void move_guest_sold_item_to_npc(std::uint16_t item_id, std::uint16_t npc_id)
     send_ownership_take(npc_id, item_id, true);
 }
 
+static void apply_client_item_state(const ItemState& state)
+{
+    if (auto* cli = smart_cast<CInventoryItem*>(Level().Objects.net_Find(state.item_id)))
+    {
+        cli->ChangeCondition(state.condition - cli->GetCondition());
+        if (auto* wpn = smart_cast<CWeapon*>(cli))
+        {
+            if (state.field_mask & item_state_ammo)
+            {
+                wpn->SetAmmoType(state.ammo_type);
+                wpn->SetAmmoElapsed(state.ammo_elapsed);
+            }
+            if (state.field_mask & item_state_addons)
+            {
+                if (state.field_mask & item_state_scope)
+                {
+                    for (std::size_t i = 0; i < wpn->m_scopes.size() && i <= 0xff; ++i)
+                    {
+                        if (state.scope_section != wpn->m_scopes[i].c_str())
+                            continue;
+                        wpn->m_cur_scope = static_cast<u8>(i);
+                        wpn->sync_cur_scope_to_server();
+                        break;
+                    }
+                }
+                wpn->SetAddonsState(state.addons_state);
+                wpn->InitAddons();
+                wpn->UpdateAddonsVisibility();
+            }
+        }
+        if ((state.field_mask & item_state_uses) != 0)
+        {
+            if (auto* eatable = cli->cast_eatable_item(); eatable && eatable->GetMaxUses() > 0)
+                eatable->SetRemainingUses(std::min(state.remaining_uses, eatable->GetMaxUses()));
+        }
+        if (state.field_mask & item_state_upgrades)
+        {
+            for (const auto& upg : state.upgrades)
+            {
+                shared_str upg_id(upg.c_str());
+                if (!cli->has_upgrade(upg_id))
+                    cli->add_upgrade(upg_id, true);
+            }
+        }
+        if (state.field_mask & item_state_se_data)
+            apply_item_script_data(state.item_id, state.se_data);
+    }
+}
+
+void tick_pending_item_states()
+{
+    if (g_pGameLevel)
+        pending_item_states.tick([](u16 id) { return Level().Objects.net_Find(id) != nullptr; },
+                                 apply_client_item_state);
+}
+
+bool capture_local_actor_gift(
+    std::uint16_t item_id, std::uint64_t target_player_id,
+    PeerGiftData& out_gift, bool is_guest)
+{
+    auto* alife = const_cast<CALifeSimulator*>(ai().get_alife());
+    CActor* actor = Actor();
+    if (!alife || !g_pGameLevel || !actor || actor->getDestroy() ||
+        item_id == 0 || item_id >= no_entity_id)
+        return false;
+
+    auto* se = std::as_const(*alife).objects().object(item_id, true);
+    if (!se || se->ID_Parent != 0 || !smart_cast<CSE_ALifeInventoryItem*>(se))
+        return false;
+
+    const char* sect = se->s_name.c_str();
+    if (!sect || !sect[0] || xr_strcmp(sect, "bolt") == 0 || xr_strcmp(sect, "bolt_bullet") == 0)
+        return false;
+
+    const ItemState st = capture_item_state(*alife, *se);
+    out_gift = {};
+    out_gift.target_player_id = target_player_id;
+    out_gift.section = sect;
+    out_gift.condition = st.condition;
+    out_gift.field_mask = st.field_mask;
+    out_gift.ammo_elapsed = st.ammo_elapsed;
+    out_gift.ammo_type = st.ammo_type;
+    out_gift.addons_state = st.addons_state;
+    out_gift.remaining_uses = st.remaining_uses;
+    out_gift.upgrades = st.upgrades;
+    out_gift.se_data = st.se_data;
+    out_gift.scope_section = st.scope_section;
+
+    if (auto* cli_ammo = smart_cast<CWeaponAmmo*>(Level().Objects.net_Find(item_id)))
+    {
+        out_gift.field_mask |= peer_gift_ammo_box;
+        out_gift.ammo_in_box = cli_ammo->m_boxCurr;
+    }
+    else if (auto* se_ammo = smart_cast<CSE_ALifeItemAmmo*>(se))
+    {
+        out_gift.field_mask |= peer_gift_ammo_box;
+        out_gift.ammo_in_box = se_ammo->a_elapsed;
+    }
+
+    if (is_guest)
+        suppress_guest_drop_for_destroy(item_id);
+    remove_alife_item(*alife, *se);
+    return true;
+}
+
+bool spawn_peer_gift_into_actor(const PeerGiftData& gift, PeerIdLeasePool* guest_leases)
+{
+    auto* alife = const_cast<CALifeSimulator*>(ai().get_alife());
+    CActor* actor = Actor();
+    if (!alife || !g_pGameLevel || !Level().Server || !actor || actor->getDestroy() ||
+        !pSettings || gift.section.empty() || !pSettings->section_exist(gift.section.c_str()))
+        return false;
+
+    auto* se_actor = std::as_const(*alife).objects().object(0, true);
+    const Fvector spawn_pos = se_actor ? se_actor->o_Position : actor->Position();
+    const u32 spawn_lvid = se_actor ? se_actor->m_tNodeID : actor->ai_location().level_vertex_id();
+    const GameGraph::_GRAPH_ID spawn_gvid = se_actor ? se_actor->m_tGraphID : actor->ai_location().game_vertex_id();
+
+    CSE_ALifeDynamicObject* se = nullptr;
+    if (guest_leases)
+    {
+        const auto drawn = guest_leases->draw(Device.dwFrame);
+        if (!drawn.id)
+        {
+            Msg("![xrRazom] Skipped peer gift '%s': no free leased ID", gift.section.c_str());
+            return false;
+        }
+        auto* entity = F_entity_Create(gift.section.c_str());
+        se = smart_cast<CSE_ALifeDynamicObject*>(entity);
+        if (!se || !smart_cast<CSE_ALifeInventoryItem*>(se))
+        {
+            if (entity)
+                F_entity_Destroy(entity);
+            Level().Server->FreeID(*drawn.id, 0);
+            return false;
+        }
+        se->ID = *drawn.id;
+        se->ID_Parent = 0;
+        se->o_Position = spawn_pos;
+        se->m_tNodeID = spawn_lvid;
+        se->m_tGraphID = spawn_gvid;
+        se->m_story_id = INVALID_STORY_ID;
+        se->m_flags.set(CSE_ALifeObject::flCanSave, TRUE);
+        se->s_flags.set(M_SPAWN_OBJECT_LOCAL, TRUE);
+    }
+    else
+    {
+        auto* created = alife->spawn_item(
+            gift.section.c_str(), spawn_pos, spawn_lvid, spawn_gvid, 0, false);
+        se = smart_cast<CSE_ALifeDynamicObject*>(created);
+        if (!se || !smart_cast<CSE_ALifeInventoryItem*>(se))
+        {
+            if (created)
+            {
+                Level().Server->FreeID(created->ID, 0);
+                F_entity_Destroy(created);
+            }
+            return false;
+        }
+    }
+
+    if (auto* se_item = smart_cast<CSE_ALifeInventoryItem*>(se))
+    {
+        se_item->m_fCondition = gift.condition;
+        if (gift.field_mask & item_state_upgrades)
+        {
+            se_item->m_upgrades.clear();
+            for (const auto& upg : gift.upgrades)
+                se_item->m_upgrades.emplace_back(upg.c_str());
+        }
+    }
+    if (auto* se_ammo = smart_cast<CSE_ALifeItemAmmo*>(se);
+        se_ammo && (gift.field_mask & peer_gift_ammo_box))
+    {
+        se_ammo->a_elapsed = gift.ammo_in_box;
+    }
+    if (auto* se_wpn = smart_cast<CSE_ALifeItemWeapon*>(se))
+    {
+        if (gift.field_mask & item_state_ammo)
+        {
+            se_wpn->a_elapsed = gift.ammo_elapsed;
+            se_wpn->ammo_type = gift.ammo_type;
+        }
+        if (gift.field_mask & item_state_addons)
+            se_wpn->m_addon_flags.assign(gift.addons_state);
+        if (gift.field_mask & item_state_scope)
+        {
+            if (const auto scopes = scope_sections(*se_wpn))
+            {
+                const int count = _GetItemCount(scopes);
+                for (int i = 0; i < count && i <= 0xff; ++i)
+                {
+                    string128 section;
+                    _GetItem(scopes, i, section);
+                    if (gift.scope_section == section)
+                    {
+                        se_wpn->m_cur_scope = static_cast<u8>(i);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    alife->register_object(se, true);
+    if (!se->m_bOnline)
+        alife->switch_online(se);
+
+    ItemState st;
+    st.item_id = se->ID;
+    st.condition = gift.condition;
+    st.field_mask = gift.field_mask & item_state_known_mask;
+    st.ammo_elapsed = gift.ammo_elapsed;
+    st.ammo_type = gift.ammo_type;
+    st.addons_state = gift.addons_state;
+    st.remaining_uses = gift.remaining_uses;
+    st.upgrades = gift.upgrades;
+    st.se_data = gift.se_data;
+    st.scope_section = gift.scope_section;
+    pending_item_states.push(st);
+    if (Level().Objects.net_Find(st.item_id))
+        apply_client_item_state(pending_item_states.take(st.item_id));
+    return true;
+}
+
 bool apply_peer_item_event(const HostItemEvent& event, PeerIdLeasePool& leases)
 {
     auto* alife = const_cast<CALifeSimulator*>(ai().get_alife());
@@ -935,6 +1208,7 @@ bool apply_peer_item_event(const HostItemEvent& event, PeerIdLeasePool& leases)
         authorized_item_rejects.reset(remove->item_id);
         if (remove->cause == ItemRemoveCause::denied)
             return true;
+        pending_item_states.erase(remove->item_id);
         if (auto* se = std::as_const(*alife).objects().object(remove->item_id, true); se && se->ID_Parent != 0)
             remove_alife_item(*alife, *se);
         return true;
@@ -963,40 +1237,28 @@ bool apply_peer_item_event(const HostItemEvent& event, PeerIdLeasePool& leases)
                 }
                 if (state->field_mask & item_state_addons)
                     se_wpn->m_addon_flags.assign(state->addons_state);
-            }
-        }
-        if (auto* cli = smart_cast<CInventoryItem*>(Level().Objects.net_Find(state->item_id)))
-        {
-            cli->ChangeCondition(state->condition - cli->GetCondition());
-            if (auto* wpn = smart_cast<CWeapon*>(cli))
-            {
-                if (state->field_mask & item_state_ammo)
+                if (state->field_mask & item_state_scope)
                 {
-                    wpn->SetAmmoType(state->ammo_type);
-                    wpn->SetAmmoElapsed(state->ammo_elapsed);
-                }
-                if (state->field_mask & item_state_addons)
-                {
-                    wpn->SetAddonsState(state->addons_state);
-                    wpn->InitAddons();
-                    wpn->UpdateAddonsVisibility();
-                }
-            }
-            if ((state->field_mask & item_state_uses) != 0)
-            {
-                if (auto* eatable = cli->cast_eatable_item(); eatable && eatable->GetMaxUses() > 0)
-                    eatable->SetRemainingUses(std::min(state->remaining_uses, eatable->GetMaxUses()));
-            }
-            if (state->field_mask & item_state_upgrades)
-            {
-                for (const auto& upg : state->upgrades)
-                {
-                    shared_str upg_id(upg.c_str());
-                    if (!cli->has_upgrade(upg_id))
-                        cli->add_upgrade(upg_id, true);
+                    if (const auto scopes = scope_sections(*se_wpn))
+                    {
+                        const int count = _GetItemCount(scopes);
+                        for (int i = 0; i < count && i <= 0xff; ++i)
+                        {
+                            string128 section;
+                            _GetItem(scopes, i, section);
+                            if (state->scope_section == section)
+                            {
+                                se_wpn->m_cur_scope = static_cast<u8>(i);
+                                break;
+                            }
+                        }
+                    }
                 }
             }
         }
+        pending_item_states.push(*state);
+        if (Level().Objects.net_Find(state->item_id))
+            apply_client_item_state(pending_item_states.take(state->item_id));
         return true;
     }
 

@@ -42,4 +42,9 @@ void reset_local_peer_inventory_restore();
 const char* peer_inventory_restore_status();
 
 std::optional<LoadLevelTarget> make_returning_peer_spawn_target(const PeerRecord& record);
+
+bool is_pistol_section(const char* section);
+bool equip_local_pistol_if_holstered();
+void strip_local_inventory_to_pistol(PeerIdLeasePool* guest_leases);
+void strip_peer_record_to_pistol(PeerRecord& record);
 }

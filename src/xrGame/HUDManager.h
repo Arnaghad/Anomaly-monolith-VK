@@ -2,6 +2,7 @@
 
 #include "../xrEngine/CustomHUD.h"
 #include "HitMarker.h"
+#include "HoldProgress.h"
 #include "HUDTarget.h"
 #include "GamePersistent.h"
 
@@ -58,6 +59,7 @@ private:
 	//.	CUI*					pUI;
 	CUIGameCustom* pUIGame;
 	CHitMarker HitMarker;
+	CHoldProgress m_hold_progress;
 	CHUDTarget* m_pHUDTarget;
 	bool b_online;
 	SPickParam PP;
@@ -78,6 +80,8 @@ public:
 	{
 		return pUIGame;
 	}
+
+	CHoldProgress& HoldProgress() { return m_hold_progress; }
 
 	void HitMarked(int idx, float power, const Fvector& dir);
 	bool AddGrenade_ForMark(CGrenade* grn);

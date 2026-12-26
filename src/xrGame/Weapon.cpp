@@ -23,6 +23,9 @@
 #include "game_cl_base.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "ai_object_location.h"
+#include "ai_space.h"
+#include "alife_simulator.h"
+#include "alife_object_registry.h"
 #include "../xrPhysics/MathUtils.h"
 #include "object_broker.h"
 #include "player_hud.h"
@@ -48,6 +51,16 @@
 
 
 float f_weapon_deterioration = 1.0f;
+
+static bool is_remote_weapon_parent(const CObject* parent)
+{
+#ifdef XRAY_ENABLE_XRRAZOM
+	return xrr::is_remote_authored(parent);
+#else
+	(void)parent;
+	return false;
+#endif
+}
 extern CUIXml* pWpnScopeXml;
 
 //////////
@@ -372,13 +385,14 @@ void CWeapon::UpdateZoomParams() {
 	}
 
 	if (IsZoomed()) {
-		scope_radius = SDS_Radius(m_zoomtype == 1);
-		if (m_zoomtype == 0 && zoomFlags.test(SDS_SPEED) && (scope_radius > 0.0)) {
-			sens_multiple = scope_scrollpower;
-		} else {
-			sens_multiple = 1.0f;
+		if (!is_remote_weapon_parent(H_Parent())) {
+			scope_radius = SDS_Radius(m_zoomtype == 1);
+			if (m_zoomtype == 0 && zoomFlags.test(SDS_SPEED) && (scope_radius > 0.0)) {
+				sens_multiple = scope_scrollpower;
+			} else {
+				sens_multiple = 1.0f;
+			}
 		}
-
 
 		if (m_zoom_params.m_bUseDynamicZoom) {
 			SetZoomFactor(m_fRTZoomFactor / zoom_multiple);
@@ -429,7 +443,8 @@ void CWeapon::UpdateUIScope()
 	if (!g_dedicated_server)
 	{
 		xr_delete(m_UIScope);
-		scope_2dtexactive = 0; //crookr
+		if (!is_remote_weapon_parent(H_Parent()))
+			scope_2dtexactive = 0; //crookr
 
 		if (!scope_tex_name || scope_tex_name.equal("none") || g_player_hud->m_adjust_mode) {
 			//
@@ -445,7 +460,8 @@ void CWeapon::UpdateUIScope()
 void CWeapon::ResetUIScope()
 {
 	xr_delete(m_UIScope);
-	scope_2dtexactive = 0; //crookr
+	if (!is_remote_weapon_parent(H_Parent()))
+		scope_2dtexactive = 0; //crookr
 }
 
 void CWeapon::SetUIScope(LPCSTR scope_texture)
@@ -541,6 +557,9 @@ void CWeapon::SetZoomType(u8 new_zoom_type)
 {
     int previous_zoom_type = m_zoomtype;
     m_zoomtype = new_zoom_type;
+
+    if (is_remote_weapon_parent(H_Parent()))
+        return;
 
     ::luabind::functor<void> funct;
     if (ai().script_engine().functor("_G.CWeapon_OnSwitchZoomType", funct))
@@ -1116,9 +1135,19 @@ BOOL CWeapon::net_Spawn(CSE_Abstract* DC)
 	iAmmoElapsed = E->a_elapsed;
 	m_flagsAddOnState = E->m_addon_flags.get();
 	
-	if (m_modular_attachments && m_cur_scope == 0 && (m_flagsAddOnState & CSE_ALifeItemWeapon::eWeaponAddonScope) != 0 && m_scopes.size() > 1)
+	// The save blob load() read m_cur_scope from is cleared at an offline switch; the record is not, and
+	// every index writer syncs it. A record of 0 (a save from before it) keeps the blob's index.
+	const bool record_index = E->m_cur_scope > 0 && E->m_cur_scope < m_scopes.size();
+	if (record_index)
+		m_cur_scope = E->m_cur_scope;
+	else if (m_cur_scope >= m_scopes.size())
+		m_cur_scope = 0;
+
+	if (m_modular_attachments && (record_index || m_cur_scope == 0) &&
+		(m_flagsAddOnState & CSE_ALifeItemWeapon::eWeaponAddonScope) != 0 && m_scopes.size() > 1)
 	{
-		m_cur_scope = ::Random.randI(1, m_scopes.size());
+		if (!record_index)
+			m_cur_scope = u8(::Random.randI(1, m_scopes.size()));
 		CWeaponMagazined* wm = smart_cast<CWeaponMagazined*>(this);
 		if (wm)
 		{
@@ -1127,12 +1156,13 @@ BOOL CWeapon::net_Spawn(CSE_Abstract* DC)
 			m_scopeItem->Load(m_scopes[m_cur_scope].c_str());
 		}
 	}
+	sync_cur_scope_to_server();
 
 	m_ammoType = E->ammo_type;
 	SetState(E->wpn_state);
 	SetNextState(E->wpn_state);
 
-    if (!m_ammoTypes[m_ammoType].c_str())
+    if (m_ammoType >= m_ammoTypes.size() || !m_ammoTypes[m_ammoType].c_str())
     {
         Msg("![%s] ERROR: CWeapon::net_Spawn: m_ammoTypes[m_ammoType] is invalid, m_ammoTypes.size %d, m_ammoType %d", Name(), m_ammoTypes.size(), m_ammoType);
         m_ammoType = 0;
@@ -1176,9 +1206,19 @@ BOOL CWeapon::IsUpdating()
 	return bIsActiveItem || bWorking; // || IsPending() || getVisible();
 }
 
+void CWeapon::sync_cur_scope_to_server()
+{
+	const CALifeSimulator* alife = ai().get_alife();
+	CSE_Abstract* se = alife ? alife->objects().object(ID(), true) : nullptr;
+	CSE_ALifeItemWeapon* weapon_se = se ? se->cast_item_weapon() : nullptr;
+	if (weapon_se)
+		weapon_se->m_cur_scope = m_cur_scope;
+}
+
 void CWeapon::net_Export(NET_Packet& P)
 {
 	inherited::net_Export(P);
+	sync_cur_scope_to_server();
 
 	P.w_float_q8(GetCondition(), 0.0f, 1.0f);
 
@@ -2308,7 +2348,17 @@ void CWeapon::SetScopeAliveDetector(LPCSTR s)
 
 void CWeapon::OnZoomOut()
 {
+	if (!IsZoomed())
+		return;
+
 	m_zoom_params.m_bIsZoomModeNow = false;
+
+	if (is_remote_weapon_parent(H_Parent()))
+	{
+		m_zoom_params.m_fCurrentZoomFactor = g_fov;
+		ResetSubStateTime();
+		return;
+	}
 
 	if (m_bHandleZoomParameters)
 	{

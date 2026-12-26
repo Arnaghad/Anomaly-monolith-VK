@@ -18,6 +18,7 @@ constexpr int world_fixtures_failed = failure + 3;
 constexpr int creature_sync_failed = failure + 4;
 constexpr int item_sync_failed = failure + 5;
 constexpr int env_sync_failed = failure + 6;
+constexpr int send_overflow = failure + 7;
 constexpr int first_hello_error = failure + 16;
 
 WireBytes encode_hello_accepted(std::uint64_t host_id, std::string_view host_nickname, HostRules rules)
@@ -293,13 +294,24 @@ TransportMode LanSession::active_transport_mode() const
 bool LanSession::send_reliable(ConnHandle conn, std::span<const std::uint8_t> bytes)
 {
     auto* transport = active_transport();
-    return transport && transport->send_message(conn, bytes, true);
+    if (!transport)
+        return false;
+    auto* slot = is_host() ? find_peer_by_conn(conn) : nullptr;
+    auto& pending_close = slot ? slot->remote_close : remote_close_;
+    if (pending_close == send_overflow)
+        return false;
+    const auto result = transport->send_message(conn, bytes, true);
+    // Broadcast callers iterate host_peers_. Retire just this connection at the
+    // poll boundary (or in the caller's immediate drop), never erase it here.
+    if (result == SendResult::limit_exceeded)
+        pending_close = send_overflow;
+    return result == SendResult::sent;
 }
 
 bool LanSession::send_unreliable(ConnHandle conn, std::span<const std::uint8_t> bytes)
 {
     auto* transport = active_transport();
-    return transport && transport->send_message(conn, bytes, false);
+    return transport && transport->send_message(conn, bytes, false) == SendResult::sent;
 }
 
 bool LanSession::host(std::string_view address, const Hello& hello)
@@ -307,9 +319,12 @@ bool LanSession::host(std::string_view address, const Hello& hello)
     return start(address, hello, true);
 }
 
-bool LanSession::join(std::string_view address, const Hello& hello)
+bool LanSession::join(std::string_view address, const Hello& hello, JoinMode mode)
 {
-    return start(address, hello, false);
+    if (!start(address, hello, false))
+        return false;
+    join_trial_ = mode == JoinMode::join_trial;
+    return true;
 }
 
 bool LanSession::host_steam(const Hello& hello, int virtual_port)
@@ -317,9 +332,39 @@ bool LanSession::host_steam(const Hello& hello, int virtual_port)
     return start_p2p(0, hello, true, virtual_port);
 }
 
-bool LanSession::join_steam(std::uint64_t host_steam64, const Hello& hello, int virtual_port)
+bool LanSession::join_steam(std::uint64_t host_steam64, const Hello& hello, int virtual_port, JoinMode mode)
 {
-    return start_p2p(host_steam64, hello, false, virtual_port);
+    if (!start_p2p(host_steam64, hello, false, virtual_port))
+        return false;
+    join_trial_ = mode == JoinMode::join_trial;
+    return true;
+}
+
+bool LanSession::is_connecting() const
+{
+    return !is_host() && (state_ == State::connecting || state_ == State::checking);
+}
+
+bool LanSession::cancel_connect()
+{
+    if (!is_connecting())
+        return false;
+    stop();
+    return true;
+}
+
+bool LanSession::take_accepted_trial()
+{
+    // Keep the accepted socket and any SHOW_START / LOAD_LEVEL already received.
+    if (!join_trial_ || state_ != State::connected)
+        return false;
+    join_trial_ = false;
+    return true;
+}
+
+bool LanSession::needs_menu_level_frame() const
+{
+    return state_ == State::connected && !join_trial_;
 }
 
 bool LanSession::set_net_sim(const NetSimConfig& cfg)
@@ -730,6 +775,7 @@ bool LanSession::start_p2p(std::uint64_t host_steam64, const Hello& hello, bool 
 
 void LanSession::release_transport()
 {
+    join_trial_ = false;
     remote_rules_.reset();
     if (auto* transport = active_transport())
     {
@@ -788,6 +834,13 @@ void LanSession::drop(std::string reason, int close_reason, bool linger, std::st
         }
         return;
     }
+    if (remote_close_ == send_overflow)
+    {
+        close_reason = send_overflow;
+        reason = "xrRazom reliable send buffer full";
+        key = "ui_xrr_err_connection_lost";
+        linger = false;
+    }
     if (auto* transport = active_transport(); transport && connection_ != invalid_conn_handle)
         transport->close_connection(connection_, close_reason, linger);
     connection_ = invalid_conn_handle;
@@ -814,6 +867,13 @@ void LanSession::drop_host_peer(ConnHandle conn, std::string reason, int close_r
     auto it = std::ranges::find_if(host_peers_, [conn](const HostPeerSlot& s) { return s.connection == conn; });
     if (it == host_peers_.end())
         return;
+    if (it->remote_close == send_overflow)
+    {
+        close_reason = send_overflow;
+        reason = "xrRazom reliable send buffer full";
+        key = "ui_xrr_err_connection_lost";
+        linger = false;
+    }
     const std::uint64_t dropped_id = it->peer_id;
     const bool was_connected = (it->state == State::connected);
     if (auto* transport = active_transport(); transport && it->connection != invalid_conn_handle)
@@ -861,6 +921,7 @@ void LanSession::drop_host_peer(ConnHandle conn, std::string reason, int close_r
 
 void LanSession::clear_level_scoped_queues()
 {
+    guest_live_ = false;
     npc_lock_events_.clear();
     container_opens_in_.clear();
     container_readies_in_.clear();
@@ -962,6 +1023,7 @@ void LanSession::clear_level_scoped_queues()
     {
         item_intents_in_.clear();
         item_intent_bytes_in_ = 0;
+        peer_gifts_in_.clear();
     }
     if (is_level(MessageType::TIME_SYNC))
         time_sync_in_.reset();
@@ -1038,6 +1100,7 @@ void LanSession::clear_all_world_queues()
     fixture_bytes_in_ = 0;
     item_events_in_.clear();
     item_event_bytes_in_ = 0;
+    peer_gifts_in_.clear();
     logic_sections_in_.clear();
     task_events_in_.clear();
     player_chats_in_.clear();
@@ -1315,6 +1378,14 @@ bool LanSession::send_item_intent(const ItemIntent& intent)
     return wire && send_reliable(connection_, *wire);
 }
 
+bool LanSession::send_item_intent_to(std::uint64_t peer_id, const ItemIntent& intent)
+{
+    if (!is_host() || state_ != State::connected || intent.op != ItemIntentOp::peer_give)
+        return false;
+    const auto wire = encode_item_intent(intent);
+    return wire && send_to_peer(peer_id, *wire, true);
+}
+
 bool LanSession::send_item_spawn(const ItemSpawn& spawn, std::uint64_t exclude_peer_id)
 {
     const auto wire = encode_item_spawn(spawn);
@@ -1455,7 +1526,10 @@ bool LanSession::send_peer_live()
 {
     if (is_host() || state_ != State::connected)
         return false;
-    return send_reliable(connection_, encode_peer_live());
+    if (!world_create_seen_ || !send_reliable(connection_, encode_peer_live()))
+        return false;
+    guest_live_ = true;
+    return true;
 }
 
 bool LanSession::send_player_state(const PlayerState& state, bool reliable, std::uint64_t exclude_peer_id)
@@ -1724,6 +1798,18 @@ void LanSession::pop_item_intent()
 {
     item_intent_bytes_in_ -= item_intents_in_.front().value.row.size();
     item_intents_in_.pop_front();
+}
+
+std::vector<ItemIntent> LanSession::take_peer_gifts()
+{
+    std::vector<ItemIntent> out;
+    out.reserve(peer_gifts_in_.size());
+    while (!peer_gifts_in_.empty())
+    {
+        out.push_back(std::move(peer_gifts_in_.front()));
+        peer_gifts_in_.pop_front();
+    }
+    return out;
 }
 
 const HostItemEvent* LanSession::next_item_event() const
@@ -2034,6 +2120,8 @@ bool LanSession::send_money_transfer_to(std::uint64_t peer_id, const MoneyTransf
 
 std::vector<FromPeer<MoneyTransfer>> LanSession::take_money_transfers()
 {
+    if (!is_host() && !guest_live_)
+        return {};
     return std::exchange(money_transfers_in_, {});
 }
 
@@ -2074,7 +2162,7 @@ bool LanSession::send_quest_reward(const QuestReward& reward, std::uint64_t excl
     if (!is_host())
         return false;
     const auto bytes = encode_quest_reward(reward);
-    return bytes && broadcast_ready(*bytes, true, exclude_peer_id);
+    return bytes && broadcast_connected(*bytes, true, exclude_peer_id);
 }
 
 bool LanSession::send_quest_reward_to(std::uint64_t peer_id, const QuestReward& reward)
@@ -2107,6 +2195,8 @@ std::vector<FromPeer<QuestSkip>> LanSession::take_quest_skips()
 
 std::vector<QuestReward> LanSession::take_quest_rewards()
 {
+    if (!guest_live_)
+        return {};
     return std::exchange(quest_rewards_in_, {});
 }
 
@@ -2669,11 +2759,26 @@ std::vector<FromPeer<MapMarkEvent>> LanSession::take_map_marks() { return std::e
 std::vector<FromPeer<PlayerTagEvent>> LanSession::take_player_tags() { return std::exchange(player_tags_in_, {}); }
 std::vector<GameNewsEvent> LanSession::take_game_news() { return std::exchange(game_news_in_, {}); }
 std::vector<PeerScreenMsgEvent> LanSession::take_peer_screen_msgs() { return std::exchange(peer_screen_msgs_in_, {}); }
-std::vector<StatIncrementEvent> LanSession::take_stat_increments() { return std::exchange(stat_increments_in_, {}); }
+std::vector<StatIncrementEvent> LanSession::take_stat_increments()
+{
+    if (!guest_live_)
+        return {};
+    return std::exchange(stat_increments_in_, {});
+}
 std::vector<FromPeer<RankingRequest>> LanSession::take_ranking_requests() { return std::exchange(ranking_requests_in_, {}); }
 std::vector<RankingResponse> LanSession::take_ranking_responses() { return std::exchange(ranking_responses_in_, {}); }
-std::vector<StringListBulk> LanSession::take_join_achievements() { return std::exchange(join_achievements_in_, {}); }
-std::vector<FromPeer<std::string>> LanSession::take_achievement_earneds() { return std::exchange(achievement_earneds_in_, {}); }
+std::vector<StringListBulk> LanSession::take_join_achievements()
+{
+    if (!guest_live_)
+        return {};
+    return std::exchange(join_achievements_in_, {});
+}
+std::vector<FromPeer<std::string>> LanSession::take_achievement_earneds()
+{
+    if (!is_host() && !guest_live_)
+        return {};
+    return std::exchange(achievement_earneds_in_, {});
+}
 std::vector<StringListBulk> LanSession::take_join_encyclopedias() { return std::exchange(join_encyclopedia_in_, {}); }
 std::vector<FromPeer<std::string>> LanSession::take_encyclopedia_unlockeds() { return std::exchange(encyclopedia_unlockeds_in_, {}); }
 std::vector<RfBindEvent> LanSession::take_rf_binds() { return std::exchange(rf_binds_in_, {}); }
@@ -3004,7 +3109,7 @@ void LanSession::on_status(const TransportStatusEvent& event)
         if (!slot)
             return;
         if (event.state == ConnState::closed_by_peer || event.state == ConnState::problem_detected)
-            slot->remote_close = event.end_reason;
+            slot->remote_close = slot->remote_close.value_or(event.end_reason);
         return;
     }
 
@@ -3014,11 +3119,11 @@ void LanSession::on_status(const TransportStatusEvent& event)
     {
         state_ = State::checking;
         deadline_ = Clock::now() + handshake_timeout;
-        if (!send_reliable(connection_, outgoing_hello_))
+        if (!send_reliable(connection_, outgoing_hello_) && !remote_close_)
             remote_close_ = failure;
     }
     if (event.state == ConnState::closed_by_peer || event.state == ConnState::problem_detected)
-        remote_close_ = event.end_reason;
+        remote_close_ = remote_close_.value_or(event.end_reason);
 }
 
 void LanSession::accept_hello(ConnHandle conn, std::span<const std::uint8_t> packet)
@@ -3593,8 +3698,19 @@ void LanSession::receive_host(ConnHandle conn, std::span<const std::uint8_t> pac
     else if (type == MessageType::WOUNDED_STATE)
     {
         const auto event = decode_wounded_state(packet);
-        if (!peer_world_sent || !event || wounded_events_in_.size() >= 128 ||
-            event->sub == WoundedSub::rescue_result || event->sub == WoundedSub::script_rescue)
+        const bool host_only = event && (
+            event->sub == WoundedSub::rescue_result ||
+            event->sub == WoundedSub::script_rescue ||
+            event->sub == WoundedSub::respawn_wait ||
+            event->sub == WoundedSub::respawn_execute ||
+            event->sub == WoundedSub::squad_wipe ||
+            event->sub == WoundedSub::camp_sync);
+        const bool bad_sender = event && (
+            ((event->sub == WoundedSub::enter || event->sub == WoundedSub::exit ||
+              event->sub == WoundedSub::finish_off) && event->target_id != sender_id) ||
+            ((event->sub == WoundedSub::rescue_request ||
+              event->sub == WoundedSub::camp_set_request) && event->actor_id != sender_id));
+        if (!peer_world_sent || !event || wounded_events_in_.size() >= 128 || host_only || bad_sender)
         {
             drop_host_peer(conn, "Invalid xrRazom WOUNDED_STATE message", env_sync_failed);
             return;
@@ -4199,6 +4315,26 @@ void LanSession::receive_guest(std::span<const std::uint8_t> packet, bool reliab
             }
             npc_hit_peers_in_.push_back(*hit);
         }
+        else if (type == MessageType::ITEM_INTENT)
+        {
+            if (!world_create_seen_)
+            {
+                fail_item_sync("xrRazom ITEM_INTENT arrived before WORLD_CREATE");
+                return;
+            }
+            auto intent = decode_item_intent(packet);
+            if (!intent || intent->op != ItemIntentOp::peer_give)
+            {
+                fail_item_sync(intent ? "Unexpected xrRazom ITEM_INTENT op from host" : intent.error());
+                return;
+            }
+            if (peer_gifts_in_.size() >= max_buffered_item_events)
+            {
+                fail_item_sync("Too many pending xrRazom peer gift messages");
+                return;
+            }
+            peer_gifts_in_.push_back(std::move(*intent));
+        }
         else if (type == MessageType::ITEM_SPAWN || type == MessageType::ITEM_MOVE ||
                  type == MessageType::ITEM_REMOVE || type == MessageType::ITEM_STATE)
         {
@@ -4378,7 +4514,7 @@ void LanSession::receive_guest(std::span<const std::uint8_t> packet, bool reliab
         else if (type == MessageType::MONEY_TRANSFER)
         {
             const auto transfer = decode_money_transfer(packet);
-            if (!world_create_seen_ || !transfer || transfer->kind == MoneyTransferKind::transfer_request ||
+            if (!transfer || transfer->kind == MoneyTransferKind::transfer_request ||
                 money_transfers_in_.size() >= 128)
             {
                 fail_item_sync("Invalid xrRazom MONEY_TRANSFER response");
@@ -4399,7 +4535,7 @@ void LanSession::receive_guest(std::span<const std::uint8_t> packet, bool reliab
         else if (type == MessageType::QUEST_REWARD)
         {
             const auto reward = decode_quest_reward(packet);
-            if (!world_create_seen_ || !reward || quest_rewards_in_.size() >= 128)
+            if (!reward || quest_rewards_in_.size() >= 128)
             {
                 fail_env_sync("Invalid xrRazom QUEST_REWARD");
                 return;
@@ -5155,7 +5291,7 @@ void LanSession::receive_guest(std::span<const std::uint8_t> packet, bool reliab
         drop("Unexpected xrRazom handshake response", reason_code(HelloError::unexpected_message));
 }
 
-void LanSession::poll()
+void LanSession::poll(bool hold_hello)
 {
     auto* transport = active_transport();
     if (!transport || state_ == State::idle)
@@ -5177,8 +5313,17 @@ void LanSession::poll()
         TransportPacket pkt;
         for (const auto conn : conns)
         {
-            for (int i = 0; i < 8 && find_peer_by_conn(conn); ++i)
+            for (int i = 0; i < 8; ++i)
             {
+                auto* peer = find_peer_by_conn(conn);
+                if (!peer || peer->remote_close == send_overflow)
+                    break;
+                // Leave HELLO in the reliable transport until the new PeerDb is installed.
+                if (hold_hello && peer->state == State::checking)
+                {
+                    peer->deadline = Clock::now() + handshake_timeout;
+                    break;
+                }
                 if (!transport->receive_message(conn, pkt, max_wire_message_size))
                     break;
                 receive_host(conn, pkt.bytes, pkt.reliable);
@@ -5199,7 +5344,7 @@ void LanSession::poll()
     }
 
     TransportPacket pkt;
-    for (int i = 0; i < 8 && connection_ != invalid_conn_handle; ++i)
+    for (int i = 0; i < 8 && connection_ != invalid_conn_handle && remote_close_ != send_overflow; ++i)
     {
         if (!transport->receive_message(connection_, pkt, max_wire_message_size))
             break;

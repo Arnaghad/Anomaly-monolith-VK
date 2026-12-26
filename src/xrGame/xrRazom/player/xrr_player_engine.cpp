@@ -1,6 +1,7 @@
 #include "../../StdAfx.h"
 #include "xrr_player_engine.h"
 #include "xrr_peer_avatar.h"
+#include "../bridge/xrr_bridge_player.h"
 #include "../../../xrCore/pal/cp1251.h"
 
 #include "../../Actor.h"
@@ -244,7 +245,7 @@ std::optional<PlayerState> sample_local_player_state(std::uint64_t player_id, st
     state.vel = {vel.x, vel.y, vel.z};
 
     state.body_yaw = -angle_normalize_signed(actor->xrr_model_yaw());
-    if (CCameraBase* cam = actor->cam_Active())
+    if (CCameraBase* cam = (actor->active_cam() == eacFreeLook) ? actor->cam_FirstEye() : actor->cam_Active())
     {
         state.torso_yaw = cam->yaw;
         state.torso_pitch = cam->pitch;
@@ -261,6 +262,10 @@ std::optional<PlayerState> sample_local_player_state(std::uint64_t player_id, st
     const u16 active_slot = actor->inventory().GetActiveSlot();
     state.slot = (active_slot == NO_ACTIVE_SLOT) ? 0 : static_cast<std::uint8_t>(active_slot);
     state.mstate = actor->MovingState();
+    if (is_local_actor_downed())
+        state.mstate |= xrr_mstate_wounded;
+    if (is_local_actor_respawning())
+        state.mstate |= xrr_mstate_respawning;
     const bool seated = actor->Holder() != nullptr;
     if (seated)
         state.mstate |= xrr_mstate_seated;

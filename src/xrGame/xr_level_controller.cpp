@@ -119,6 +119,8 @@ _action actions[] = {
 	{"cam_autoaim", kCAM_AUTOAIM, _sp},
 	{"editor", kEDITOR, _both},
 	{"xrr_voice_ptt", kXRR_VOICE_PTT, _both},
+	{"xrr_set_camp", kXRR_SET_CAMP, _both},
+	{"xrr_emote", kXRR_EMOTE, _both},
 	{NULL, kLASTACTION, _both}
 };
 

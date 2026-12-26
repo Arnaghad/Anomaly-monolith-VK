@@ -1,5 +1,7 @@
 #include "net/xrr_lan_session.h"
 #include "sync/xrr_trade_ledger.h"
+#include "sync/xrr_pending_item_states.h"
+#include "player/xrr_new_character_save.h"
 
 #include <algorithm>
 #include <array>
@@ -11,6 +13,7 @@ namespace
 {
 using namespace std::chrono_literals;
 using State = xrr::LanSession::State;
+using JoinMode = xrr::LanSession::JoinMode;
 using CharacterState = xrr::LanSession::CharacterState;
 using WorldRowsState = xrr::LanSession::WorldRowsState;
 
@@ -38,6 +41,141 @@ xrr::Hello make_hello(bool hosting, bool incompatible_config)
         .config_files = {{"system.ltx", 195}},
     };
 }
+
+bool delayed_state_and_save()
+{
+    xrr::PendingItemStates queue;
+    xrr::ItemState state{.item_id = 42, .condition = 0.6f,
+        .field_mask = xrr::item_state_addons | xrr::item_state_scope | xrr::item_state_se_data,
+        .addons_state = 1, .se_data = {0, 7}, .scope_section = "scope_1"};
+    queue.push(state);
+    queue.push({43, 0.8f});
+    queue.push({44, 0.7f});
+    queue.erase(44);
+    std::vector<xrr::ItemState> applied;
+    auto apply = [&](const auto& s) { applied.push_back(s); };
+    for (int i = 0; i < 119; ++i)
+        queue.tick([](auto) { return false; }, apply);
+    queue.push({42, 0.35f});
+    queue.tick([](auto id) { return id == 42; }, apply);
+    queue.tick([](auto) { return true; }, apply);
+    state.condition = 0.35f;
+    if (applied != std::vector{state})
+        return false;
+    queue.push(state);
+    queue.clear();
+    queue.tick([](auto) { return true; }, apply);
+    if (applied.size() != 1)
+        return false;
+
+    xrr::NewCharacterSave save;
+    const auto now = std::chrono::steady_clock::now();
+    if (save.take_due(now)) return false;
+    save.schedule(now);
+    save.schedule(now + 4s);
+    if (!save.covers_autosave(now + 5s) || save.take_due(now + 8999ms) ||
+        !save.take_due(now + 9s) || save.take_due(now + 10s) ||
+        !save.covers_autosave(now + 10s) || save.covers_autosave(now + 14s))
+        return false;
+    save.schedule(now + 11s);
+    save.reset();
+    return !save.covers_autosave(now + 12s) && !save.take_due(now + 20s);
+}
+
+struct TestTransport final : xrr::ITransport
+{
+    std::vector<xrr::TransportStatusEvent> events;
+    xrr::WireBytes hello;
+    xrr::WireBytes accepted;
+    xrr::ConnHandle closed = 0;
+    xrr::SendResult result = xrr::SendResult::sent;
+    unsigned sends = 0;
+
+    xrr::TransportMode mode() const override { return xrr::TransportMode::steam; }
+    bool has_p2p() const override { return true; }
+    xrr::ListenHandle listen_ip(std::string_view) override { return 0; }
+    xrr::ConnHandle connect_ip(std::string_view) override { return 0; }
+    xrr::ListenHandle listen_p2p(int) override { return 1; }
+    xrr::ConnHandle connect_p2p(std::uint64_t, int) override { return 2; }
+    bool accept_connection(xrr::ConnHandle) override { return true; }
+    void close_connection(xrr::ConnHandle conn, int, bool) override { closed = conn; }
+    void close_listen_socket(xrr::ListenHandle) override {}
+    xrr::SendResult send_message(xrr::ConnHandle, std::span<const std::uint8_t> bytes, bool) override
+    {
+        if (sends == 0)
+            accepted.assign(bytes.begin(), bytes.end());
+        ++sends;
+        return result;
+    }
+    bool receive_message(xrr::ConnHandle, xrr::TransportPacket& pkt, std::size_t) override
+    {
+        if (hello.empty()) return false;
+        pkt = {std::exchange(hello, {}), true};
+        return true;
+    }
+    bool query_pending_reliable(xrr::ConnHandle, std::size_t&) override { return false; }
+    void apply_net_sim(const xrr::TransportNetSim&) override {}
+    void poll(std::vector<xrr::TransportStatusEvent>& out) override { out.swap(events); }
+};
+
+bool hold_hello_and_overflow()
+{
+    TestTransport transport;
+    xrr::LanSession session;
+    session.attach_external_transport(&transport);
+    if (!session.host_steam(make_hello(true, false))) return false;
+    transport.events.push_back({2, 1, xrr::ConnState::connecting});
+    transport.hello = *xrr::encode_hello(make_hello(false, false));
+    session.poll(true);
+    session.poll(true);
+    if (session.is_connecting() || session.cancel_connect() || session.needs_menu_level_frame() ||
+        transport.sends || transport.hello.empty() || session.connected_peer_count())
+        return false;
+    session.set_returning_peer_lookup([](auto, auto) { return std::optional<std::string>{"dolg"}; });
+    session.poll();
+    if (!session.needs_menu_level_frame() || session.take_accepted_trial() ||
+        !session.is_returning_peer() || session.faction() != "dolg" || transport.sends != 2)
+        return false;
+    transport.result = xrr::SendResult::failed;
+    if (session.send_achievement_earned("test")) return false;
+    session.poll();
+    if (transport.closed || session.connected_peer_count() != 1) return false;
+    transport.result = xrr::SendResult::limit_exceeded;
+    if (session.send_achievement_earned("test")) return false;
+    session.poll();
+    if (transport.closed != 2 || session.state() != State::listening ||
+        session.error_key() != "ui_xrr_err_connection_lost") return false;
+    session.stop();
+    transport.closed = 0;
+    transport.result = xrr::SendResult::sent;
+    if (!session.join_steam(3, make_hello(false, false), 0, JoinMode::join_trial)) return false;
+    transport.events.push_back({2, 0, xrr::ConnState::connected});
+    session.poll();
+    if (session.state() != State::checking || !session.is_connecting() || session.take_accepted_trial() ||
+        !session.cancel_connect() || session.is_connecting() || session.take_accepted_trial())
+        return false;
+    transport.closed = 0;
+    transport.hello = transport.accepted;
+    if (!session.join_steam(3, make_hello(false, false), 0, JoinMode::join_trial)) return false;
+    transport.events.push_back({2, 0, xrr::ConnState::connected});
+    session.poll();
+    if (session.state() != State::connected || session.is_connecting() || session.cancel_connect() ||
+        !session.take_accepted_trial() || session.take_accepted_trial()) return false;
+    transport.result = xrr::SendResult::limit_exceeded;
+    const auto previous_sends = transport.sends;
+    const xrr::PlayerState tick{.player_id = 2, .seq = 1, .mask = xrr::ai_pos, .pos = {1.f, 2.f, 3.f}};
+    if (session.send_player_state(tick, false) || transport.sends != previous_sends + 1)
+        return false;
+    session.poll();
+    if (transport.closed || session.state() != State::connected) return false;
+    session.stop();
+    transport.closed = 0;
+    if (!session.join_steam(3, make_hello(false, false))) return false;
+    transport.events.push_back({2, 0, xrr::ConnState::connected});
+    session.poll();
+    return transport.closed == 2 && session.state() == State::idle &&
+        session.error_key() == "ui_xrr_err_connection_lost";
+}
 }
 
 int main(int argc, char** argv)
@@ -49,6 +187,11 @@ int main(int argc, char** argv)
     const std::string address = std::string("127.0.0.1:") + argv[2];
     if (mode == "cancel")
     {
+        if (!delayed_state_and_save() || !hold_hello_and_overflow())
+        {
+            std::cerr << "Deferred item, autosave, HELLO or overflow contract failed\n";
+            return 1;
+        }
         const auto hello = make_hello(false, false);
         for (const auto* invalid : {"127.0.0.1:0", "127.0.0.1:123junk", "256.0.0.1:27015"})
             if (session.join(invalid, hello) || session.state() != State::idle)
@@ -56,9 +199,9 @@ int main(int argc, char** argv)
 
         for (int i = 0; i < 2; ++i)
         {
-            if (!session.join(address, hello) || session.state() != State::connecting)
+            if (!session.join(address, hello, JoinMode::join_trial) || !session.is_connecting() ||
+                session.take_accepted_trial() || !session.cancel_connect() || session.cancel_connect())
                 return 1;
-            session.stop();
             session.poll();
             if (session.state() != State::idle || session.character_state() != CharacterState::unavailable ||
                 !session.error().empty())
@@ -115,12 +258,13 @@ int main(int argc, char** argv)
             }
             std::cout << "Listening" << std::endl;
         }
-        else if (!session.join(address, char_hello))
+        else if (!session.join(address, char_hello, JoinMode::join_trial))
         {
             std::cerr << session.error() << '\n';
             return 1;
         }
 
+        bool local_world = true;
         bool sent_dup_name = false;
         bool saw_dup_err = false;
         bool sent_valid = false;
@@ -128,8 +272,21 @@ int main(int argc, char** argv)
         while (std::chrono::steady_clock::now() < deadline)
         {
             session.poll();
+            if (is_char_host)
+            {
+                if (session.is_connecting() || session.cancel_connect() ||
+                    session.needs_menu_level_frame() != (session.connected_peer_count() != 0))
+                    return 1;
+            }
+            else if (session.take_accepted_trial())
+            {
+                if (!local_world || session.state() != State::connected || session.is_connecting() ||
+                    session.cancel_connect() || session.take_accepted_trial()) return 1;
+                local_world = false;
+            }
             if (!is_char_host && session.character_state() == CharacterState::choosing)
             {
+                if (local_world) return 1;
                 const auto& got_start = session.show_start_info();
                 if (!got_start || *got_start != expected_start)
                     return 1;
@@ -270,9 +427,53 @@ int main(int argc, char** argv)
         g2_rescue.target_id = 2u;
         g2_rescue.actor_id = 3u;
         g2_rescue.medkit_section = "medkit";
+        xrr::WoundedStateEvent g2_camp_req{};
+        g2_camp_req.sub = xrr::WoundedSub::camp_set_request;
+        g2_camp_req.actor_id = 3u;
+        g2_camp_req.campfire_id = 8281u;
+        xrr::WoundedStateEvent host_camp_sync{};
+        host_camp_sync.sub = xrr::WoundedSub::camp_sync;
+        host_camp_sync.actor_id = 3u;
+        host_camp_sync.campfire_id = 8281u;
+        host_camp_sync.level_name = "l01_escape";
+        host_camp_sync.gvid = 55u;
+        host_camp_sync.lvid = 9999u;
+        host_camp_sync.pos = {1.f, 2.f, 3.f};
+        host_camp_sync.yaw = 0.5f;
+        xrr::WoundedStateEvent g1_finish_off{};
+        g1_finish_off.sub = xrr::WoundedSub::finish_off;
+        g1_finish_off.target_id = 2u;
+        xrr::WoundedStateEvent host_respawn_wait{};
+        host_respawn_wait.sub = xrr::WoundedSub::respawn_wait;
+        host_respawn_wait.target_id = 2u;
+        host_respawn_wait.dest_kind = xrr::RespawnDestKind::camp;
+        host_respawn_wait.respawn_ms = 30'000u;
+        xrr::WoundedStateEvent host_respawn_exec{};
+        host_respawn_exec.sub = xrr::WoundedSub::respawn_execute;
+        host_respawn_exec.target_id = 2u;
+        host_respawn_exec.dest_kind = xrr::RespawnDestKind::camp;
+        host_respawn_exec.gvid = 55u;
+        host_respawn_exec.lvid = 9999u;
+        host_respawn_exec.pos = {1.f, 2.f, 3.f};
+        host_respawn_exec.yaw = 0.5f;
         xrr::RescueArbiter host_arbiter;
         bool host_saw_shots = false, host_saw_gren = false, host_saw_ff = false;
         bool host_rescue_ok = false, got_rescue_res = false, got_ff_hit = false;
+        bool host_saw_scripted_exit = false, got_script_rescue = false;
+        bool host_saw_phased_anim = false, got_phased_anim = false;
+        const xrr::PeerAnim g1_phased_anim{2u, xrr::encode_phased_gesture_tag("xrr_leer_wave", xrr::GestureEdge::enter), ""};
+        xrr::WoundedStateEvent host_script_rescue{};
+        host_script_rescue.sub = xrr::WoundedSub::script_rescue;
+        host_script_rescue.target_id = 3u;
+        host_script_rescue.rescuer_name = "Test medic";
+        xrr::WoundedStateEvent g2_scripted_exit{};
+        g2_scripted_exit.sub = xrr::WoundedSub::exit;
+        g2_scripted_exit.target_id = 3u;
+        g2_scripted_exit.actor_id = 0u;
+        g2_scripted_exit.exit_reason = xrr::WoundedExitReason::rescued;
+        g2_scripted_exit.rescuer_name = "Test medic";
+        bool host_saw_camp_req = false, got_camp_sync = false;
+        bool host_saw_finish_off = false, got_respawn_wait = false, got_respawn_exec = false;
         const xrr::NpcScriptAnim npc_anim{1200u, 1u, "sit_ass"};
         const xrr::NpcShots npc_shots{1200u, 2u, {1.f, 2.f, 3.f}, {0.f, 0.f, 1.f}};
         const xrr::NpcGrenadeThrow npc_gren{1200u, 77u, "grenade_f1", {1.f, 2.f, 3.f}, {2.f, 4.f, 6.f}};
@@ -388,6 +589,19 @@ int main(int argc, char** argv)
         std::uint64_t last_item_winner = 0;
         xrr::TradeRequestLedger trade_ledger;
         bool g1_buy_sent = false, g2_buy_sent = false, g1_buy_result = false, g2_buy_result = false;
+        bool host_saw_peer_give = false, got_peer_gift = false;
+        xrr::PeerGiftData g1_gift_data;
+        g1_gift_data.target_player_id = 3u;
+        g1_gift_data.section = "wpn_ak74";
+        g1_gift_data.condition = 0.8f;
+        g1_gift_data.field_mask = xrr::item_state_addons | xrr::item_state_scope | xrr::item_state_se_data | xrr::peer_gift_ammo_box;
+        g1_gift_data.addons_state = 1;
+        g1_gift_data.ammo_in_box = 19;
+        g1_gift_data.se_data = {0x5a, 0xa5};
+        g1_gift_data.scope_section = "wpn_addon_scope";
+        const xrr::ItemIntent g1_peer_give{xrr::ItemIntentOp::peer_give, xrr::no_entity_id, xrr::no_entity_id, {}, 0u, 0u, g1_gift_data};
+        xrr::PeerGiftData expected_g2_gift = g1_gift_data;
+        expected_g2_gift.sender_nick = "Strelok";
         const xrr::ItemIntent buy_last_g1{xrr::ItemIntentOp::buy, 501, 500, {}, 77u, 500u};
         const xrr::ItemIntent buy_last_g2{xrr::ItemIntentOp::buy, 501, 500, {}, 77u, 500u};
         const xrr::ContainerOpen open_npc{xrr::ContainerKind::npc, 500};
@@ -735,6 +949,25 @@ int main(int argc, char** argv)
                 }
                 while (const auto* intent = session.next_peer_item_intent())
                 {
+                    if (intent->value.op == xrr::ItemIntentOp::peer_give)
+                    {
+                        if (intent->peer_id != 2u || !intent->value.gift ||
+                            intent->value.gift->target_player_id != 3u ||
+                            intent->value.gift->section != g1_gift_data.section ||
+                            intent->value.gift->scope_section != g1_gift_data.scope_section ||
+                            intent->value.gift->ammo_in_box != g1_gift_data.ammo_in_box ||
+                            intent->value.gift->se_data != g1_gift_data.se_data)
+                            return 1;
+                        xrr::PeerGiftData fwd = *intent->value.gift;
+                        fwd.sender_nick = "Strelok";
+                        if (!session.send_item_intent_to(3u, {
+                                xrr::ItemIntentOp::peer_give, xrr::no_entity_id, xrr::no_entity_id,
+                                {}, 0u, 0u, std::move(fwd)}))
+                            return 1;
+                        host_saw_peer_give = true;
+                        session.pop_item_intent();
+                        continue;
+                    }
                     if (intent->value.op == xrr::ItemIntentOp::buy)
                     {
                         if (intent->value.item_id != 501 || intent->value.container_id != 500)
@@ -861,7 +1094,33 @@ int main(int argc, char** argv)
                         if (!session.send_wounded_state_to(3u, res))
                             return 1;
                     }
+                    else if (ev.sub == xrr::WoundedSub::camp_set_request && owner == 3u && ev == g2_camp_req)
+                    {
+                        host_saw_camp_req = true;
+                        if (!session.send_wounded_state(host_camp_sync))
+                            return 1;
+                    }
+                    else if (ev.sub == xrr::WoundedSub::finish_off && owner == 2u && ev == g1_finish_off)
+                    {
+                        host_saw_finish_off = true;
+                        if (!session.send_wounded_state(host_respawn_wait) ||
+                            !session.send_wounded_state(host_respawn_exec) ||
+                            !session.send_wounded_state_to(3u, host_script_rescue))
+                            return 1;
+                    }
+                    else if (ev.sub == xrr::WoundedSub::exit && owner == 3u && ev == g2_scripted_exit)
+                    {
+                        host_saw_scripted_exit = true;
+                    }
                     else
+                        return 1;
+                }
+                for (const auto& [owner, anim] : session.take_peer_anims())
+                {
+                    if (owner != 2u || anim != g1_phased_anim)
+                        return 1;
+                    host_saw_phased_anim = true;
+                    if (!session.send_peer_anim(anim, owner))
                         return 1;
                 }
                 for (const auto dropped : session.take_disconnected_peers())
@@ -882,8 +1141,11 @@ int main(int argc, char** argv)
                     else if (dropped == 3u && host_saw_g1_disc && sent_roster2 &&
                              host_intent_2 && host_intent_3 && host_chat_2 && host_chat_3 &&
                              host_saw_money && host_sales_count == 1 && host_replays_count == 1 &&
+                             host_saw_peer_give &&
                              last_item_winner != 0 && host_saw_q_list && host_saw_q_accept && host_saw_q_skip &&
                              host_saw_shots && host_saw_gren && host_saw_ff && host_rescue_ok &&
+                             host_saw_scripted_exit && host_saw_phased_anim &&
+                             host_saw_camp_req && host_saw_finish_off &&
                              host_stage5_sent && host_saw_disguise && host_saw_faction &&
                              host_stage6_sent && host_saw_time_adv && host_saw_sleep_done &&
                              host_saw_pulse && host_saw_art_rev && host_saw_beep &&
@@ -952,10 +1214,13 @@ int main(int argc, char** argv)
                                 !session.send_item_intent(shared_intent) ||
                                 !session.send_item_intent(buy_last_g1) ||
                                 !session.send_item_intent(buy_last_g1) ||
+                                !session.send_item_intent(g1_peer_give) ||
+                                !session.send_peer_anim(g1_phased_anim) ||
                                 !session.send_actor_shots(g1_shots) ||
                                 !session.send_player_grenade_throw(g1_gren) ||
                                 !session.send_peer_actor_hit(g1_hit) ||
                                 !session.send_wounded_state(g1_enter) ||
+                                !session.send_wounded_state(g1_finish_off) ||
                                 !session.send_peer_disguise(g1_disg) ||
                                 !session.send_peer_faction_change(g1_faction) ||
                                 !session.send_time_advance_request(g1_time_req) ||
@@ -1010,7 +1275,8 @@ int main(int argc, char** argv)
                                 !session.send_alife_teleport(g2_alife_tp) ||
                                 !session.send_ranking_request(g2_rank_req) ||
                                 !session.send_despawn_request(g2_despawn_req) ||
-                                !session.send_peer_mine_plant(g2_mine_plant))
+                                !session.send_peer_mine_plant(g2_mine_plant) ||
+                                !session.send_wounded_state(g2_camp_req))
                                 return 1;
                             g2_buy_sent = true;
                         }
@@ -1115,6 +1381,12 @@ int main(int argc, char** argv)
                 {
                     if (v != npc_flg) return 1;
                     got_npc_flg = true;
+                }
+                for (const auto& gift_msg : session.take_peer_gifts())
+                {
+                    if (is_g1 || !gift_msg.gift || *gift_msg.gift != expected_g2_gift)
+                        return 1;
+                    got_peer_gift = true;
                 }
                 for (const auto& v : session.take_npc_info_portions())
                 {
@@ -1428,8 +1700,16 @@ int main(int argc, char** argv)
                 }
                 for (const auto& [sender, ev] : session.take_wounded_state_events())
                 {
-                    if (is_g1 || sender != 1u)
+                    if (sender != 1u)
                         return 1;
+                    if (is_g1)
+                    {
+                        if (ev.sub != xrr::WoundedSub::camp_sync &&
+                            ev.sub != xrr::WoundedSub::respawn_wait &&
+                            ev.sub != xrr::WoundedSub::respawn_execute)
+                            return 1;
+                        continue;
+                    }
                     if (ev.sub == xrr::WoundedSub::enter && ev == g1_enter)
                     {
                         if (!session.send_wounded_state(g2_rescue))
@@ -1439,13 +1719,40 @@ int main(int argc, char** argv)
                     {
                         got_rescue_res = true;
                     }
+                    else if (ev.sub == xrr::WoundedSub::camp_sync && ev == host_camp_sync)
+                    {
+                        got_camp_sync = true;
+                    }
+                    else if (ev.sub == xrr::WoundedSub::respawn_wait && ev == host_respawn_wait)
+                    {
+                        got_respawn_wait = true;
+                    }
+                    else if (ev.sub == xrr::WoundedSub::respawn_execute && ev == host_respawn_exec)
+                    {
+                        got_respawn_exec = true;
+                    }
+                    else if (ev.sub == xrr::WoundedSub::script_rescue && ev == host_script_rescue)
+                    {
+                        got_script_rescue = true;
+                        if (!session.send_wounded_state(g2_scripted_exit))
+                            return 1;
+                    }
                     else
                     {
                         return 1;
                     }
                 }
+                for (const auto& [from, anim] : session.take_peer_anims())
+                {
+                    (void)from;
+                    if (is_g1 || anim != g1_phased_anim)
+                        return 1;
+                    got_phased_anim = true;
+                }
                 if (!is_g1 && got_retry && got_cont_denied && got_cont_ready && got_money_ok &&
-                    g2_buy_result && got_q_list && guest_q_rewards_paid == 1 && got_ff_hit && got_rescue_res &&
+                    g2_buy_result && got_peer_gift && got_q_list && guest_q_rewards_paid == 1 && got_ff_hit && got_rescue_res &&
+                    got_script_rescue && got_phased_anim &&
+                    got_camp_sync && got_respawn_wait && got_respawn_exec &&
                     got_roster3 && got_roster2 && got_peer_state && got_g1_eq && got_peer_chat && got_final_chat &&
                     got_npc_anim && got_npc_shots && got_npc_gren && got_npc_edge && got_ctrl_psy && got_npc_snd &&
                     got_npc_flg && got_npc_info && got_comm_rels && got_npc_comm &&
@@ -1485,7 +1792,8 @@ int main(int argc, char** argv)
         return 1;
 
     const auto hello = make_hello(hosting, !hosting && mismatch);
-    if (hosting ? !session.host(std::string("0.0.0.0:") + argv[2], hello) : !session.join(address, hello))
+    if (hosting ? !session.host(std::string("0.0.0.0:") + argv[2], hello)
+                : !session.join(address, hello, mismatch ? JoinMode::join_trial : JoinMode::from_menu))
     {
         std::cerr << session.error() << '\n';
         return 1;
@@ -1749,6 +2057,8 @@ int main(int argc, char** argv)
     const xrr::MapSpotDelta transition_spot_delta{xrr::MapSpotDeltaOp::add, xrr::MapSpotFamily::custom, 2105u, "xrr_test", "Survives reset", ""};
     const xrr::SquadDelta transition_squad_delta{9u, xrr::SquadDeltaOp::upsert, {2305u, 2306u, "stalker", 300u, 99999u, {5.f, 1.f, -12.f}, {2306u}}};
     const xrr::StatIncrementEvent transition_stat{"killed_mutants", 2u, 20, 0};
+    const xrr::QuestReward transition_reward{5u, 0u, "esc_m_task_1", 2500, {"medkit"}};
+    const xrr::MoneyTransfer transition_credit{8u, 2u, 250u, xrr::MoneyTransferKind::trade_credit, false};
     const std::string transition_ach{"transition_hero"};
     const xrr::DestroyableDestroy transition_dest{2590u, {0.f, 1.f, 0.f}};
     const xrr::ExplosiveExplode transition_expl{2591u, 1u, {1.f, 2.f, 3.f}, {0.f, 1.f, 0.f}};
@@ -1800,6 +2110,7 @@ int main(int argc, char** argv)
     while (std::chrono::steady_clock::now() < deadline)
     {
         session.poll();
+        if (session.take_accepted_trial()) return 1; // No trial is allowed to commit in this scenario.
         if (!hosting && session.character_state() == CharacterState::choosing)
         {
             if (session.select_character("not-a-faction") || !session.select_character("csky") ||
@@ -1896,6 +2207,17 @@ int main(int argc, char** argv)
             }
             else if (guest_got_world2 && !guest_got_second_world_create)
             {
+                // Events both before and after the reset must wait for restoration.
+                if (!session.take_stat_increments().empty() || !session.take_achievement_earneds().empty() ||
+                    !session.take_quest_rewards().empty() || !session.take_money_transfers().empty() ||
+                    !session.send_peer_live())
+                    return 1;
+                const auto rewards = session.take_quest_rewards();
+                const auto transfers = session.take_money_transfers();
+                if (rewards.size() != 1 || rewards.front() != transition_reward ||
+                    transfers.size() != 1 || transfers.front().value != transition_credit ||
+                    !session.take_quest_rewards().empty() || !session.take_money_transfers().empty())
+                    return 1;
                 guest_got_second_world_create = true;
             }
             else
@@ -2364,7 +2686,9 @@ int main(int argc, char** argv)
                 !session.send_world_object_spawn(transition_wobj_sp) ||
                 !session.send_world_object_remove(transition_wobj_rm) ||
                 !session.send_static_released(transition_static_rel) ||
-                !session.send_session_reset(xrr::SessionResetKind::level_transition))
+                !session.send_session_reset(xrr::SessionResetKind::level_transition) ||
+                !session.send_quest_reward(transition_reward) ||
+                !session.send_money_transfer_to(2, transition_credit))
                 return 1;
             host_sent_reset = true;
             if (session.world_rows_state() != WorldRowsState::waiting)
@@ -2428,6 +2752,8 @@ int main(int argc, char** argv)
                 }
                 return session.state() == State::listening ? 0 : 1;
             }
+            if (session.is_connecting() || session.cancel_connect() || session.needs_menu_level_frame())
+                return 1;
             const auto& diff = session.mods_diff();
             return diff && diff->kind == xrr::DiffKind::config_rejected && diff->config_files == hello.config_files
                 ? 0 : 1;

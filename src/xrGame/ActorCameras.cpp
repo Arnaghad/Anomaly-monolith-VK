@@ -18,6 +18,9 @@
 #include "../xrEngine/GameMtlLib.h"
 #include "../xrEngine/xr_collide_form.h"
 #include "camera_viewport_clip.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_player.h"
+#endif
 
 //#include "elevatorstate.h"
 #include "CharacterPhysicsSupport.h"
@@ -782,7 +785,13 @@ void CActor::cam_Update(float dt, float fFOV)
 
 	CCameraBase* C = cam_Active();
 
+#ifdef XRAY_ENABLE_XRRAZOM
+	Fvector pivot = point;
+	pivot.y -= xrr::emote_pivot_drop(this);
+	C->Update(pivot, dangle);
+#else
 	C->Update(point, dangle);
+#endif
 	C->f_fov = fFOV;
 
 	if (eacFirstEye != cam_active)
@@ -794,6 +803,9 @@ void CActor::cam_Update(float dt, float fFOV)
 	{
 		collide_camera(*cameras[eacFirstEye], _viewport_near, this);
 	}
+#ifdef XRAY_ENABLE_XRRAZOM
+	xrr::emote_glide_camera(this, dt);
+#endif
 
 	if (cam_active == eacFirstEye) {
         bool firstPersonDeathDiedNow = firstPersonDeath && !g_Alive() && m_FPCam;

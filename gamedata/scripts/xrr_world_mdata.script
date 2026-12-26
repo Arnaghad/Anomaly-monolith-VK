@@ -13,6 +13,8 @@ local WORLD_KEYS = {
     "workshop_stashes",
     "anomalous_hidden_stash",
     "multifetch_data",
+    "xrr_squad_camp",
+    "xrr_last_level_entry",
 }
 
 local function snapshot_script_state()
@@ -180,6 +182,56 @@ function set_world_uid(hex)
     if st and type(hex) == "string" and #hex > 0 then
         st.xrr_world_uid = hex
     end
+end
+
+function get_squad_camp()
+    local st = alife_storage_manager and alife_storage_manager.get_state and alife_storage_manager.get_state()
+    if st and type(st.xrr_squad_camp) == "table" then
+        return st.xrr_squad_camp
+    end
+    return nil
+end
+
+function set_squad_camp(level_name, campfire_id, gvid, lvid, x, y, z, yaw, set_by)
+    local st = alife_storage_manager and alife_storage_manager.get_state and alife_storage_manager.get_state()
+    if not st or type(level_name) ~= "string" or level_name == "" then
+        return
+    end
+    st.xrr_squad_camp = {
+        level_name = level_name,
+        campfire_id = tonumber(campfire_id) or 0,
+        gvid = tonumber(gvid) or 0,
+        lvid = tonumber(lvid) or 0,
+        x = tonumber(x) or 0,
+        y = tonumber(y) or 0,
+        z = tonumber(z) or 0,
+        yaw = tonumber(yaw) or 0,
+        set_by = tonumber(set_by) or 0,
+    }
+end
+
+function get_last_level_entry()
+    local st = alife_storage_manager and alife_storage_manager.get_state and alife_storage_manager.get_state()
+    if st and type(st.xrr_last_level_entry) == "table" then
+        return st.xrr_last_level_entry
+    end
+    return nil
+end
+
+function set_last_level_entry(level_name, gvid, lvid, x, y, z, yaw)
+    local st = alife_storage_manager and alife_storage_manager.get_state and alife_storage_manager.get_state()
+    if not st or type(level_name) ~= "string" or level_name == "" then
+        return
+    end
+    st.xrr_last_level_entry = {
+        level_name = level_name,
+        gvid = tonumber(gvid) or 0,
+        lvid = tonumber(lvid) or 0,
+        x = tonumber(x) or 0,
+        y = tonumber(y) or 0,
+        z = tonumber(z) or 0,
+        yaw = tonumber(yaw) or 0,
+    }
 end
 
 local function split_csv(str)

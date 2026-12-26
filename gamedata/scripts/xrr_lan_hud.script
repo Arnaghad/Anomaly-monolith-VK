@@ -3,6 +3,7 @@ if not xrrazom_lan then
 end
 
 local SPOT_TYPE = "ui_pda2_companion_location"
+local CAMP_SPOT_TYPE = "xrr_camp_location"
 local MAX_CHAT_LINES = 6
 local MAX_PARTY_SLOTS = 4
 local MAX_NAMETAGS = 8
@@ -10,10 +11,16 @@ local CHAT_TTL_MS = 12000
 local HP_BAR_FULL_W = 142
 local RESCUE_BAR_FULL_W = 216
 local RESCUE_DIST = 2.5
+local AIM_FADE_INNER = 0.08
+local AIM_FADE_OUTER = 0.18
+local AIM_FADE_TIME_MS = 150
+local ADS_LIFT_UI = 0.04 * 768
+local DIST_FADE_START_FRAC = 0.70
 
 local hud_wnd = nil
 local chat_dialog = nil
 local spots_by_id = {}
+local camp_spot_id = nil
 local chat_history = {}
 local last_nametag_visible = false
 local last_nametag_x = 0
@@ -24,6 +31,8 @@ local use_held = false
 local rescue_target_id = nil
 local rescue_hold_start = 0
 local rescue_sent = false
+local aim_fade = 0
+local aim_fade_last_ms = nil
 
 local function tr(id)
     if game and game.translate_string then
@@ -40,6 +49,65 @@ local function to_ui(s)
         return xrrazom_lan.utf8_to_ui(s)
     end
     return s
+end
+
+local function with_alpha(argb, alpha)
+    local a = math.max(0, math.min(255, math.floor(alpha)))
+    local r = math.floor(argb / 0x10000) % 256
+    local g = math.floor(argb / 0x100) % 256
+    local b = argb % 256
+    return GetARGB(a, r, g, b)
+end
+
+local function update_aim_fade()
+    local now = time_global and time_global() or 0
+    local dt_ms = 16
+    if aim_fade_last_ms ~= nil then
+        dt_ms = math.max(0, math.min(100, now - aim_fade_last_ms))
+    end
+    aim_fade_last_ms = now
+    local aiming = xrrazom_lan.is_aiming and xrrazom_lan.is_aiming() or false
+    local step = dt_ms / AIM_FADE_TIME_MS
+    if aiming then
+        aim_fade = math.min(1, aim_fade + step)
+    else
+        aim_fade = math.max(0, aim_fade - step)
+    end
+end
+
+local function ads_overlay_effect(left, top, right, bottom)
+    if aim_fade <= 0 then
+        return 1.0, 0.0
+    end
+    local cx, cy = 512, 384
+    local nx = math.max(left, math.min(cx, right))
+    local ny = math.max(top, math.min(cy, bottom))
+    local d = device and device() or nil
+    local x_scale = (d and d.width and d.height and d.height > 0)
+        and ((d.width / d.height) / (1024 / 768)) or 1.0
+    local dx = (nx - cx) * x_scale / 768
+    local dy = (ny - cy) / 768
+    local dist = math.sqrt(dx * dx + dy * dy)
+    local near_centre = math.max(0, math.min(1, 1 - (dist - AIM_FADE_INNER) / (AIM_FADE_OUTER - AIM_FADE_INNER)))
+    local weight = aim_fade * near_centre
+    local min_alpha_pct = xrrazom_lan.ads_overlay_alpha and tonumber(xrrazom_lan.ads_overlay_alpha()) or 15
+    local min_alpha = math.max(0, math.min(1, min_alpha_pct / 100))
+    return 1 - (1 - min_alpha) * weight, ADS_LIFT_UI * weight
+end
+
+local function distance_alpha_scale(dist)
+    local max_dist = xrrazom_lan.nameplate_distance and tonumber(xrrazom_lan.nameplate_distance()) or 0
+    if max_dist <= 0 then
+        return 1.0
+    end
+    if dist >= max_dist then
+        return 0.0
+    end
+    local fade_start = max_dist * DIST_FADE_START_FRAC
+    if dist <= fade_start then
+        return 1.0
+    end
+    return (max_dist - dist) / (max_dist - fade_start)
 end
 
 local function main_menu_open()
@@ -87,6 +155,30 @@ local function remove_all_spots()
         end
     end
     spots_by_id = {}
+end
+
+local function clear_camp_spot()
+    if camp_spot_id and level.map_has_object_spot and level.map_has_object_spot(camp_spot_id, CAMP_SPOT_TYPE) ~= 0 then
+        level.map_remove_object_spot(camp_spot_id, CAMP_SPOT_TYPE)
+    end
+    camp_spot_id = nil
+end
+
+local function sync_camp_spot()
+    if not (xrrazom_lan and xrrazom_lan.squad_camp) then
+        return
+    end
+    local camp = xrrazom_lan.squad_camp()
+    local target_id = (camp and camp.on_current_level and camp.campfire_id and camp.campfire_id > 0 and camp.campfire_id < 65535)
+        and camp.campfire_id or nil
+    if camp_spot_id == target_id then
+        return
+    end
+    clear_camp_spot()
+    if target_id and level.map_add_object_spot then
+        level.map_add_object_spot(target_id, CAMP_SPOT_TYPE, tr("st_xrr_camp_spot_hint"))
+        camp_spot_id = target_id
+    end
 end
 
 local function sync_spots(remotes)
@@ -189,6 +281,10 @@ function XrrLanHud:__init() super()
     self.rescue_fill = xml:InitStatic("wounded_panel:rescue_fill", self.wounded_panel)
     self.wounded_panel:Show(false)
 
+    self.camp_panel = xml:InitStatic("camp_panel", self)
+    self.camp_hint = xml:InitTextWnd("camp_panel:camp_hint", self.camp_panel)
+    self.camp_panel:Show(false)
+
     self.ping_tags = {}
     for i = 1, MAX_NAMETAGS do
         local tag = xml:InitTextWnd("ping_tag_" .. i, self)
@@ -246,7 +342,10 @@ function XrrLanHud:UpdateParty(state, is_host, remotes)
                 end
                 slot.hp_text:SetText(string.format("%d%%", math.floor(hp * 100 + 0.5)))
 
-                if not av.alive then
+                if av.respawning then
+                    local rsecs = math.max(0, math.ceil((tonumber(av.respawn_ms) or 0) / 1000))
+                    slot.dist_text:SetText(string.format(tr("ui_xrr_hud_respawning_fmt"), rsecs))
+                elseif not av.alive then
                     slot.dist_text:SetText(tr("ui_xrr_hud_dead"))
                 elseif av.wounded then
                     slot.dist_text:SetText(tr("ui_xrr_hud_wounded"))
@@ -297,28 +396,41 @@ function XrrLanHud:UpdateNametags(remotes)
                 break
             end
             if av and av.online and av.alive then
-                local head_pos = vector():set(av.x or 0, (av.y or 0) + 1.95, av.z or 0)
-                local p = game.world2ui_with_depth(head_pos, false, false)
-                if p and p.x > -9000 and p.z > 0.5 and p.z < 120 then
-                    local label = (av.nickname and av.nickname ~= "") and to_ui(av.nickname) or tr("ui_xrr_hud_guest")
-                    local vst = (av.player_id and xrrazom_lan.voice_talk_state) and xrrazom_lan.voice_talk_state(av.player_id) or 0
-                    if vst == 1 then
-                        label = label .. " " .. tr("ui_xrr_voice_tag_direct")
-                    elseif vst == 2 then
-                        label = label .. " " .. tr("ui_xrr_voice_tag_radio")
-                    elseif vst == 3 then
-                        label = label .. " " .. tr("ui_xrr_voice_tag_muted")
+                local dist = 0
+                if db and db.actor then
+                    dist = db.actor:position():distance_to(vector():set(av.x or 0, av.y or 0, av.z or 0))
+                end
+                local dist_scale = distance_alpha_scale(dist)
+                if dist_scale > 0 then
+                    local head_pos = vector():set(av.x or 0, (av.y or 0) + 1.95, av.z or 0)
+                    local p = game.world2ui_with_depth(head_pos, false, false)
+                    if p and p.x > -9000 and p.z > 0.5 then
+                        local label = (av.nickname and av.nickname ~= "") and to_ui(av.nickname) or tr("ui_xrr_hud_guest")
+                        local vst = (av.player_id and xrrazom_lan.voice_talk_state) and xrrazom_lan.voice_talk_state(av.player_id) or 0
+                        if vst == 1 then
+                            label = label .. " " .. tr("ui_xrr_voice_tag_direct")
+                        elseif vst == 2 then
+                            label = label .. " " .. tr("ui_xrr_voice_tag_radio")
+                        elseif vst == 3 then
+                            label = label .. " " .. tr("ui_xrr_voice_tag_muted")
+                        end
+                        local half_w = math.max(32, math.min(110, #label * 4.5))
+                        local ads_alpha, lift_ui = ads_overlay_effect(p.x - half_w, p.y - 12, p.x + half_w, p.y + 12)
+                        local alpha = math.floor(255 * dist_scale * ads_alpha)
+                        if alpha > 0 then
+                            local tag = self.nametags[idx]
+                            tag:SetText(label)
+                            tag:SetTextColor(GetARGB(alpha, 130, 255, 145))
+                            tag:SetWndPos(vector2():set(p.x - 110, p.y - 12 - lift_ui))
+                            tag:Show(true)
+                            if not last_nametag_visible then
+                                last_nametag_visible = true
+                                last_nametag_x = p.x
+                                last_nametag_y = p.y - lift_ui
+                            end
+                            idx = idx + 1
+                        end
                     end
-                    local tag = self.nametags[idx]
-                    tag:SetText(label)
-                    tag:SetWndPos(vector2():set(p.x - 110, p.y - 12))
-                    tag:Show(true)
-                    if not last_nametag_visible then
-                        last_nametag_visible = true
-                        last_nametag_x = p.x
-                        last_nametag_y = p.y
-                    end
-                    idx = idx + 1
                 end
             end
         end
@@ -410,9 +522,12 @@ local function detach_hud()
         chat_dialog:Close()
     end
     remove_all_spots()
+    clear_camp_spot()
     last_nametag_visible = false
     last_party_count = 0
     last_remote_nicks = {}
+    aim_fade = 0
+    aim_fade_last_ms = nil
 end
 
 local function ensure_hud()
@@ -451,6 +566,40 @@ function status()
     }
 end
 
+function XrrLanHud:UpdateCampHint()
+    if main_menu_open() or not (xrrazom_lan.nearest_campfire and xrrazom_lan.wounded_status and db.actor) then
+        self.camp_panel:Show(false)
+        return
+    end
+    local ws = xrrazom_lan.wounded_status()
+    if not ws or ws.life_state ~= "alive" then
+        self.camp_panel:Show(false)
+        return
+    end
+    local am = ActorMenu and ActorMenu.get_actor_menu and ActorMenu.get_actor_menu()
+    if am and am.IsShown and am:IsShown() then
+        self.camp_panel:Show(false)
+        return
+    end
+    local pda = ActorMenu and ActorMenu.get_pda_menu and ActorMenu.get_pda_menu()
+    if pda and pda.IsShown and pda:IsShown() then
+        self.camp_panel:Show(false)
+        return
+    end
+    local fire = xrrazom_lan.nearest_campfire(3.0)
+    if not fire then
+        self.camp_panel:Show(false)
+        return
+    end
+    self.camp_panel:Show(true)
+    if fire.is_camp then
+        self.camp_hint:SetText(tr("st_xrr_camp_active_hint"))
+    else
+        local key_name = (ws.camp_key_name and ws.camp_key_name ~= "") and ws.camp_key_name or "H"
+        self.camp_hint:SetText(string.format(tr("st_xrr_camp_set_hint"), key_name))
+    end
+end
+
 function XrrLanHud:UpdateWounded(remotes)
     if main_menu_open() or not (xrrazom_lan.wounded_status and db.actor) then
         self.wounded_panel:Show(false)
@@ -463,7 +612,32 @@ function XrrLanHud:UpdateWounded(remotes)
         self.wounded_panel:Show(false)
         return
     end
-    if ws.downed then
+    if ws.life_state == "wiped" then
+        self.wounded_panel:Show(true)
+        self.wounded_hint:SetText(tr("st_xrr_squad_wipe_hint"))
+        self.rescue_bg:Show(false)
+        self.rescue_fill:Show(false)
+        rescue_target_id = nil
+        rescue_sent = false
+        return
+    end
+    if ws.life_state == "respawning" then
+        local secs = math.max(0, math.ceil((tonumber(ws.respawn_ms) or 0) / 1000))
+        local key = "st_xrr_respawn_fallback_hint"
+        if ws.respawn_dest == "camp" then
+            key = "st_xrr_respawn_camp_hint"
+        elseif ws.respawn_dest == "level_entry" then
+            key = "st_xrr_respawn_entry_hint"
+        end
+        self.wounded_panel:Show(true)
+        self.wounded_hint:SetText(string.format(tr(key), secs))
+        self.rescue_bg:Show(false)
+        self.rescue_fill:Show(false)
+        rescue_target_id = nil
+        rescue_sent = false
+        return
+    end
+    if ws.downed or ws.life_state == "downed" then
         local secs = math.max(0, math.ceil((tonumber(ws.bleedout_ms) or 0) / 1000))
         self.wounded_panel:Show(true)
         self.wounded_hint:SetText(string.format(tr("st_xrr_wounded_hint"), secs))
@@ -502,19 +676,18 @@ function XrrLanHud:UpdateWounded(remotes)
         return
     end
 
-    local pid_str = string.format("%.0f", nearest.player_id)
+    local pid_str = (nearest.player_id_str and nearest.player_id_str ~= "")
+        and nearest.player_id_str or string.format("%.0f", nearest.player_id)
     local hold_ms = math.max(500, tonumber(ws.rescue_hold_ms) or 2500)
-    self.wounded_hint:SetText(string.format(tr("st_xrr_rescue_hold"), "F"))
-    self.rescue_bg:Show(true)
-    self.rescue_fill:Show(true)
+    local prompt = string.format(tr("st_xrr_rescue_hold"), "F")
+    local progress = 0
     if use_held then
         if rescue_target_id ~= pid_str then
             rescue_target_id = pid_str
             rescue_hold_start = time_global()
             rescue_sent = false
         end
-        local progress = math.min(1, math.max(0, (time_global() - rescue_hold_start) / hold_ms))
-        self.rescue_fill:SetWndSize(vector2():set(math.floor(RESCUE_BAR_FULL_W * progress + 0.5), 8))
+        progress = math.min(1, math.max(0, (time_global() - rescue_hold_start) / hold_ms))
         if progress >= 1 and not rescue_sent and xrrazom_lan.request_rescue then
             rescue_sent = true
             xrrazom_lan.request_rescue(pid_str, ws.rescue_medkit or "medkit")
@@ -522,7 +695,19 @@ function XrrLanHud:UpdateWounded(remotes)
     else
         rescue_target_id = nil
         rescue_sent = false
-        self.rescue_fill:SetWndSize(vector2():set(0, 8))
+    end
+
+    if level and level.show_hold_progress then
+        self.wounded_panel:Show(false)
+        self.rescue_bg:Show(false)
+        self.rescue_fill:Show(false)
+        level.show_hold_progress(prompt, progress)
+    else
+        self.wounded_panel:Show(true)
+        self.wounded_hint:SetText(prompt)
+        self.rescue_bg:Show(true)
+        self.rescue_fill:Show(true)
+        self.rescue_fill:SetWndSize(vector2():set(math.floor(RESCUE_BAR_FULL_W * progress + 0.5), 8))
     end
 end
 
@@ -549,12 +734,18 @@ function XrrLanHud:UpdatePings()
                 local p = game.world2ui_with_depth(vector():set(wx, wy, wz), false, false)
                 if p and p.x > -9000 and p.z > 0.5 and p.z < 400 then
                     local label = (pg.nick and pg.nick ~= "") and to_ui(pg.nick) or tr("st_xrr_ping_label")
-                    local tag = self.ping_tags[idx]
-                    tag:SetText(label)
-                    tag:SetTextColor(pg.hostile and GetARGB(255, 255, 85, 85) or (pg.color or GetARGB(255, 255, 220, 90)))
-                    tag:SetWndPos(vector2():set(p.x - 100, p.y - 11))
-                    tag:Show(true)
-                    idx = idx + 1
+                    local half_w = math.max(28, math.min(100, #label * 4.5))
+                    local ads_alpha, lift_ui = ads_overlay_effect(p.x - half_w, p.y - 11, p.x + half_w, p.y + 11)
+                    local alpha = math.floor(255 * ads_alpha)
+                    if alpha > 0 then
+                        local base_color = pg.hostile and GetARGB(255, 255, 85, 85) or (pg.color or GetARGB(255, 255, 220, 90))
+                        local tag = self.ping_tags[idx]
+                        tag:SetText(label)
+                        tag:SetTextColor(with_alpha(base_color, alpha))
+                        tag:SetWndPos(vector2():set(p.x - 100, p.y - 11 - lift_ui))
+                        tag:Show(true)
+                        idx = idx + 1
+                    end
                 end
             end
         end
@@ -598,12 +789,15 @@ local function on_actor_update()
 
     local remotes = get_remotes()
     sync_spots(remotes)
+    sync_camp_spot()
 
     if hud_wnd then
+        update_aim_fade()
         hud_wnd:UpdateParty(state, is_host, remotes)
         hud_wnd:UpdateNametags(remotes)
         hud_wnd:UpdateChat()
         hud_wnd:UpdateWounded(remotes)
+        hud_wnd:UpdateCampHint()
         hud_wnd:UpdatePings()
     end
 end

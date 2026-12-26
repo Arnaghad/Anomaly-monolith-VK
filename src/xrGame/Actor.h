@@ -353,6 +353,7 @@ public:
 
 	IC CCameraBase* cam_Active() { return cameras[cam_active]; }
 	IC CCameraBase* cam_FirstEye() { return cameras[eacFirstEye]; }
+	IC CCameraBase* xrr_cam_free_look() { return cameras[eacFreeLook]; }
 	//Swartz: actor shadow
 	IC EActorCameras active_cam() { return cam_active; } //KD: need to know which cam active outside actor methods
 	virtual void cam_Set(EActorCameras style); //Alundaio: made public
@@ -913,6 +914,7 @@ public:
     void SetVisibilityValue(float value);
     void SetVisibilityFromObject(u16 who_id, float value);
     virtual MotionID xrr_head_motion() { return MotionID(); }
+    virtual MotionID xrr_full_body_motion();
 
 public:
     DECLARE_SCRIPT_REGISTER_FUNCTION

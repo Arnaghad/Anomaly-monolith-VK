@@ -28,6 +28,8 @@ bool xrr_allow_level_change();
 bool xrr_friendly_fire_enabled();
 bool xrr_show_names_enabled();
 bool xrr_show_party_hud_enabled();
+int xrr_nameplate_distance();
+int xrr_ads_overlay_alpha();
 int xrr_lan_port();
 int xrr_max_players();
 

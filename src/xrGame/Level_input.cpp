@@ -27,6 +27,21 @@
 
 #include "build_config_defines.h"
 
+#include <bitset>
+
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/player/xrr_wounded_input.h"
+#include "xrRazom/bridge/xrr_bridge_voice.h"
+
+static bool xrr_block_key(int key)
+{
+	const auto action = get_binded_action(key);
+	if (action == kNOTBINDED && (key == DIK_T || key == DIK_Y))
+		return false;
+	return xrr_wounded_input_blocked(action);
+}
+#endif
+
 //Alundaio
 #include "pch_script.h"
 #include "../../xrServerEntities/script_engine.h"
@@ -52,6 +67,9 @@ extern float g_fTimeFactor;
 
 void CLevel::IR_OnMouseWheel(int direction)
 {
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (xrr::is_local_actor_incapacitated()) return;
+#endif
 	if (g_bDisableAllInput) return;
 
 	/* avo: script callback */
@@ -160,11 +178,22 @@ extern bool g_block_all_except_movement;
 #include "ai_space.h"
 #include "ui/UIActorMenu.h"
 #include "ui/UICustomEdit.h"
-#ifdef XRAY_ENABLE_XRRAZOM
-#include "xrRazom/bridge/xrr_bridge_voice.h"
-#endif
 
 extern string_path g_last_saved_game;
+
+// A focused edit box takes its keys ahead of every bind, script callback and engine key. Only presses
+// diverted here divert their release, so a key held before the field took focus still releases normally.
+static std::bitset<CInput::COUNT_KB_BUTTONS> s_keys_pressed_into_text_field;
+
+static bool is_kb_key(int key)
+{
+	return key >= 0 && key < CInput::COUNT_KB_BUTTONS;
+}
+
+static bool is_text_field_receiving_keys()
+{
+	return !g_bDisableAllInput && CurrentGameUI() && CurrentGameUI()->IsTextInputFocused();
+}
 
 void CLevel::IR_OnKeyboardPress(int key)
 {
@@ -175,11 +204,19 @@ void CLevel::IR_OnKeyboardPress(int key)
 
 	EGameActions _curr = get_binded_action(key);
 
-#ifdef XRAY_ENABLE_XRRAZOM
-	if (_curr == kXRR_VOICE_PTT && !CUICustomEdit::IsAnyInputFocused())
-		xrr::on_voice_ptt_key(true);
-#endif
+	const bool kb_key = is_kb_key(key);
+	const bool to_text_field = kb_key && _curr != kSCREENSHOT && bReady && is_text_field_receiving_keys();
+	if (kb_key)
+		s_keys_pressed_into_text_field[key] = to_text_field;
+	if (to_text_field)
+	{
+		CurrentGameUI()->IR_UIOnKeyboardPress(key);
+		return;
+	}
 
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (xrr_block_key(key)) return;
+#endif
     if (_curr == kEDITOR)
     {
         if (!Device.imgui_shown())
@@ -197,6 +234,22 @@ void CLevel::IR_OnKeyboardPress(int key)
         Device.imgui().Show(false);
         return;
     }
+
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (_curr == kXRR_VOICE_PTT && !CUICustomEdit::IsAnyInputFocused())
+		xrr::on_voice_ptt_key(true);
+	if (!CUICustomEdit::IsAnyInputFocused() && !g_bDisableAllInput)
+	{
+		const bool camp_bound = (get_action_dik(kXRR_SET_CAMP, 0) > 0 || get_action_dik(kXRR_SET_CAMP, 1) > 0);
+		if (_curr == kXRR_SET_CAMP || (!camp_bound && key == DIK_H))
+		{
+			if (xrr::on_set_camp_key_pressed())
+				return;
+		}
+	}
+	if (xrr::emote_takes_key(_curr))
+		return;
+#endif
 
     ::luabind::functor<bool> funct;
     if (ai().script_engine().functor("level_input.on_key_press", funct))
@@ -592,6 +645,17 @@ void CLevel::IR_OnKeyboardRelease(int key)
 #endif
 	if (!bReady) return;
 
+	if (is_kb_key(key) && s_keys_pressed_into_text_field[key])
+	{
+		s_keys_pressed_into_text_field[key] = false;
+		if (CurrentGameUI())
+			CurrentGameUI()->IR_UIOnKeyboardRelease(key);
+		return;
+	}
+
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (xrr_block_key(key)) return;
+#endif
     ::luabind::functor<bool> funct;
     if (ai().script_engine().functor("level_input.on_key_release", funct))
     {
@@ -625,6 +689,15 @@ void CLevel::IR_OnKeyboardRelease(int key)
 
 void CLevel::IR_OnKeyboardHold(int key)
 {
+	if (is_kb_key(key) && bReady && is_text_field_receiving_keys())
+	{
+		CurrentGameUI()->IR_UIOnKeyboardHold(key);
+		return;
+	}
+
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (xrr_block_key(key)) return;
+#endif
     ::luabind::functor<bool> funct;
     if (ai().script_engine().functor("level_input.on_key_hold", funct))
     {
@@ -690,6 +763,7 @@ void CLevel::IR_OnMouseStop(int /**axis/**/, int /**value/**/)
 
 void CLevel::IR_OnActivate()
 {
+	s_keys_pressed_into_text_field.reset();
 	if (!pInput) return;
 	int i;
 	for (i = 0; i < CInput::COUNT_KB_BUTTONS; i++)

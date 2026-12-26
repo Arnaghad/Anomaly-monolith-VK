@@ -77,6 +77,9 @@ bool CXrrPeerAvatar::accept_state_seq(u16 seq)
 
 void CXrrPeerAvatar::apply_player_state(const xrr::PlayerState& state)
 {
+    if (!g_Alive())
+        return;
+
     // Local clock only: sender timestamps never enter interpolation buffers.
     u32 ts = Level().timeServer();
     if (!NET.empty() && ts <= NET.back().dwTimeStamp)
@@ -121,7 +124,17 @@ void CXrrPeerAvatar::apply_player_state(const xrr::PlayerState& state)
 
     if (state.mask & xrr::ai_flags)
     {
-        mstate_wishful = mstate_real = state.mstate;
+        if ((state.mstate & xrr::xrr_mstate_wounded) != 0)
+        {
+            const u32 crouched = (state.mstate & ~(mcAnyMove | mcJump | mcSprint)) | mcCrouch | mcAccel;
+            mstate_wishful = mstate_real = crouched;
+            if (inventory().GetActiveSlot() != NO_ACTIVE_SLOT)
+                inventory().Activate(NO_ACTIVE_SLOT);
+        }
+        else
+        {
+            mstate_wishful = mstate_real = state.mstate;
+        }
         m_xrr_wire_mstate = state.mstate;
         m_bSafemode = (state.flags & xrr::flag_safe) != 0;
     }
@@ -242,6 +255,13 @@ bool CXrrPeerAvatar::reconcile_equipped_weapon()
 {
     if (!m_xrr_equipped_known)
         return true;
+    if ((m_xrr_wire_mstate & xrr::xrr_mstate_wounded) != 0)
+    {
+        CInventory& inv = inventory();
+        if (inv.GetActiveSlot() != NO_ACTIVE_SLOT || inv.GetNextActiveSlot() != NO_ACTIVE_SLOT)
+            inv.Activate(NO_ACTIVE_SLOT);
+        return true;
+    }
 
     CInventory& inv = inventory();
     if (m_xrr_want_weapon.empty() || m_xrr_want_slot == 0 || m_xrr_want_slot == NO_ACTIVE_SLOT)
@@ -354,8 +374,38 @@ void CXrrPeerAvatar::Die(CObject* who)
     m_HeavyBreathSnd.stop();
     m_BloodSnd.stop();
     m_DangerSnd.stop();
+    m_xrr_phased_gesture.reset();
+    m_xrr_emote_sound.destroy();
     mstate_wishful &= ~mcAnyMove;
     mstate_real &= ~mcAnyMove;
+}
+
+MotionID CXrrPeerAvatar::xrr_full_body_motion()
+{
+    IKinematicsAnimated* ka = smart_cast<IKinematicsAnimated*>(Visual());
+    return m_xrr_phased_gesture.resolve(ka, m_current_legs, m_xrr_wire_mstate, !g_Alive());
+}
+
+void CXrrPeerAvatar::apply_peer_anim(const xrr::PeerAnim& anim)
+{
+    xrr::GestureEdge edge = xrr::GestureEdge::enter;
+    std::string_view base;
+    if (!xrr::decode_phased_gesture_tag(anim.gesture, edge, base))
+        return;
+
+    IKinematicsAnimated* ka = smart_cast<IKinematicsAnimated*>(Visual());
+    const std::string base_str(base);
+    m_xrr_phased_gesture.on_edge(ka, ID(), base_str.c_str(), edge, m_xrr_wire_mstate);
+    if (edge == xrr::GestureEdge::enter && !anim.item_section.empty())
+    {
+        string_path fn;
+        if (FS.exist(fn, "$game_sounds$", anim.item_section.c_str(), ".ogg"))
+        {
+            m_xrr_emote_sound.destroy();
+            m_xrr_emote_sound.create(anim.item_section.c_str(), st_Effect, sg_SourceType);
+            m_xrr_emote_sound.play_at_pos(this, Position());
+        }
+    }
 }
 
 void CXrrPeerAvatar::TransferInfo(shared_str info_id, bool add_info) const

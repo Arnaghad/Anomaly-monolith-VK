@@ -1,6 +1,7 @@
 #include "StdAfx.h"
 #include "UIDialogHolder.h"
 #include "ui/UIDialogWnd.h"
+#include "ui/UICustomEdit.h"
 #include "UIGameCustom.h"
 #include "UICursor.h"
 #include "Level.h"
@@ -191,6 +192,15 @@ CUIDialogWnd* CDialogHolder::TopInputReceiver()
 	return NULL;
 };
 
+// The flag, not only the capture chain: CaptureFocus(false) clears the flag but leaves the chain on the box.
+bool CDialogHolder::IsTextInputFocused()
+{
+	CUIDialogWnd* TIR = TopInputReceiver();
+	if (!TIR || !TIR->IR_process()) return false;
+	CUICustomEdit* edit = smart_cast<CUICustomEdit*>(TIR->GetKeyboardFocus());
+	return edit && edit->HasInputFocus();
+}
+
 void CDialogHolder::SetMainInputReceiver(CUIDialogWnd* ir, bool _find_remove)
 {
 	if (TopInputReceiver() == ir) return;
@@ -248,12 +258,13 @@ void CDialogHolder::OnFrame()
 	{
 		wnd->Update();
 	}
-	//else
+	// A Lua Update can close the menu and clear both lists via CleanInternals.
+	// Recheck the size after each callback instead of keeping an invalid iterator.
+	for (size_t i = 0; i < m_dialogsToRender.size(); ++i)
 	{
-		xr_vector<dlgItem>::iterator it = m_dialogsToRender.begin();
-		for (; it != m_dialogsToRender.end(); ++it)
-			if ((*it).enabled && (*it).wnd && (*it).wnd->IsEnabled())
-				(*it).wnd->Update();
+		const auto& item = m_dialogsToRender[i];
+		if (item.enabled && item.wnd && item.wnd->IsEnabled())
+			item.wnd->Update();
 	}
 
 	m_b_in_update = false;
@@ -274,6 +285,7 @@ void CDialogHolder::CleanInternals()
 		m_input_receivers.pop_back();
 
 	m_dialogsToRender.clear();
+	m_dialogsToRender_new.clear();
 	GetUICursor().Hide();
 }
 

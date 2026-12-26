@@ -6,6 +6,7 @@
 #include "Entity.h"
 #ifdef XRAY_ENABLE_XRRAZOM
 #include "xrRazom/bridge/xrr_bridge_creatures.h"
+#include "xrRazom/bridge/xrr_bridge_player.h"
 #endif
 #include "Actor.h"
 #include "xrServer_Objects_ALife_Monsters.h"
@@ -269,6 +270,8 @@ void CEntity::KillEntity(u16 whoID, BOOL bypass_actor_check /*AVO: added for act
 {
 #ifdef XRAY_ENABLE_XRRAZOM
 	if (xrr::is_creature_mirror(ID()))
+		return;
+	if (this == g_actor && xrr::intercept_local_actor_kill(whoID))
 		return;
 #endif
 	//AVO: allow scripts to process actor condition and prevent actor's death or kill him if desired.

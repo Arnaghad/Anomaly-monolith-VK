@@ -422,4 +422,46 @@ assert(created_mines[1].sec == "mine_new_blow" and txr_mines._mines[3000] ~= nil
 txr_mines.trigger_mine(3000)
 assert(trigger_calls == 1)
 
+-- Squad respawn & camp callbacks
+local pp_added, pp_removed = {}, {}
+level.add_pp_effector = function(name, id, loop) pp_added[#pp_added + 1] = { name, id, loop } end
+level.remove_pp_effector = function(id) pp_removed[#pp_removed + 1] = id end
+game = game or {}
+game.translate_string = function(id) return "tr:" .. tostring(id) end
+on_local_respawn_wait(30000, "camp")
+assert(#pp_added == 1 and pp_added[1][1] == "black.ppe" and pp_added[1][2] == 106 and pp_added[1][3] == true)
+on_local_respawn("camp")
+assert(#pp_removed == 1 and pp_removed[1] == 106)
+on_squad_wipe()
+assert(#pp_removed == 2 and pp_removed[2] == 106)
+on_squad_camp_updated("Wolf", "l01_escape")
+
+local storage = { se_object = { [501] = { name = "host_item", uses = 2 } } }
+local item_name = "host_item"
+alife_storage_manager = { get_state = function() return storage end }
+alife = function() return { object = function(_, id)
+    if id == 501 then return { name = function() return item_name end } end
+end } end
+marshal = {
+    encode = function(t) return "item\0" .. t.uses end,
+    decode = function(blob)
+        assert(blob == "item\0" .. "2")
+        return { name = "host_item", uses = 2 }
+    end,
+}
+local blob = capture_item_data(501)
+assert(blob == "item\0" .. "2")
+item_name = "guest_item"
+assert(capture_item_data(501) == nil)
+local applied = 0
+SendScriptCallback = function(name, id)
+    if name == "xrr_on_item_data_applied" and id == 501 and
+       storage.se_object[id].name == "guest_item" and storage.se_object[id].uses == 2 then
+        applied = applied + 1
+    end
+end
+assert(not apply_item_data(501, "invalid") and not apply_item_data(502, blob))
+assert(applied == 0 and storage.se_object[501].name == "host_item")
+assert(apply_item_data(501, blob) and applied == 1)
+
 print("xrr_world_sync_contract PASS")

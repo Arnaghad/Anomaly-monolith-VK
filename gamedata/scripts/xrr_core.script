@@ -83,7 +83,13 @@ local function spawn_peer_loadout(loadout)
         end
     end
     for sec, cnt in pairs(ammo_to_spawn) do
-        alife_create_item(sec, db.actor, { ammo = cnt })
+        local size = math.max(1, math.floor(ini_sys:r_float_ex(sec, "box_size") or 50))
+        cnt = math.floor(cnt)
+        while cnt > 0 do
+            local rounds = math.min(cnt, size)
+            alife_create_item(sec, db.actor, { ammo = rounds })
+            cnt = cnt - rounds
+        end
     end
     if saved_bolt and alife_storage_manager and alife_storage_manager.get_state then
         local st = alife_storage_manager.get_state()
@@ -116,7 +122,18 @@ local function apply_peer_character_on_load()
         se_actor:set_character_name(to_ui(nick))
     end
     local is_returning = xrrazom_lan.is_returning_peer and xrrazom_lan.is_returning_peer() or false
-    if is_returning or not (xrrazom_lan.take_pending_character_choice) then
+    if is_returning then
+        -- A fresh Lua state has no default_faction after a host load or level change.
+        if xrrazom_lan.character_status and alife_storage_manager and alife_storage_manager.get_state then
+            local _, faction = xrrazom_lan.character_status()
+            local st = alife_storage_manager.get_state()
+            if st and type(faction) == "string" and faction ~= "" then
+                st.default_faction = faction:gsub("^actor_", "")
+            end
+        end
+        return
+    end
+    if not xrrazom_lan.take_pending_character_choice then
         return
     end
     local choice = xrrazom_lan.take_pending_character_choice()
@@ -165,7 +182,22 @@ if ui_mm_faction_select and type(ui_mm_faction_select.on_game_load) == "function
     end
 end
 
+function refresh_compat_globals()
+    local hosting = (xrrazom_lan and xrrazom_lan.is_host and xrrazom_lan.is_host()) and true or false
+    local peering = (xrrazom_lan and xrrazom_lan.is_peering and xrrazom_lan.is_peering()) and true or false
+    _G.XrrHosting = hosting
+    _G.XrrPeering = peering
+    _G.XrrOwnsWorld = not peering
+end
+
+refresh_compat_globals()
+
 function on_game_start()
+    refresh_compat_globals()
+    if RegisterScriptCallback then
+        RegisterScriptCallback("actor_on_update", refresh_compat_globals)
+        RegisterScriptCallback("main_menu_on_init", refresh_compat_globals)
+    end
     if not (xrrazom_lan and xrrazom_lan.is_peering()) then
         return
     end

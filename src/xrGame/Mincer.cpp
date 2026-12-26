@@ -9,6 +9,9 @@
 #include "entity_alive.h"
 #include "PHDestroyableNotificate.h"
 #include "Actor.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_player.h"
+#endif
 
 CMincer::CMincer(void)
 {
@@ -135,6 +138,10 @@ void CMincer::NotificateDestroy(CPHDestroyableNotificate* dn)
 
 void CMincer::AffectPullAlife(CEntityAlive* EA, const Fvector& throw_in_dir, float dist)
 {
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (EA && EA == g_actor && xrr::is_local_actor_incapacitated())
+		return;
+#endif
 	float power = Power(dist, Radius());
 	if (!smart_cast<CActor*>(EA))
 	{

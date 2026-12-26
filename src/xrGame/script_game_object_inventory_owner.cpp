@@ -2352,6 +2352,7 @@ void CScriptGameObject::Weapon_SetCurrentScope(u8 type)
 	}
 
 	weapon->m_cur_scope = type;
+	weapon->sync_cur_scope_to_server();
 }
 
 u8 CScriptGameObject::Weapon_GetCurrentScope()

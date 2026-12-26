@@ -54,4 +54,15 @@
     <xrr_squad_mini_spot x="0" y="0" width="8" height="8" stretch="1" alignment="c" location_level="6">
         <texture r="220" g="235" b="255" a="220">ui_inGame2_PDA_icon_Secondary_mission</texture>
     </xrr_squad_mini_spot>
+
+    <xrr_camp_location>
+        <level_map spot="xrr_camp_spot" pointer="quest_pointer"/>
+        <mini_map spot="xrr_camp_mini_spot" pointer="quest_pointer"/>
+    </xrr_camp_location>
+    <xrr_camp_spot x="0" y="0" width="22" height="22" stretch="1" alignment="c" location_level="11">
+        <texture r="255" g="170" b="60" a="255">ui_inGame2_PDA_icon_Primary_mission</texture>
+    </xrr_camp_spot>
+    <xrr_camp_mini_spot x="0" y="0" width="14" height="14" stretch="1" alignment="c" location_level="11">
+        <texture r="255" g="170" b="60" a="255">ui_inGame2_PDA_icon_Primary_mission</texture>
+    </xrr_camp_mini_spot>
 </w>

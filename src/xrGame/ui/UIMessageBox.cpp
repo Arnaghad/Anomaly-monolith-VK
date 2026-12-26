@@ -162,6 +162,7 @@ void CUIMessageBox::InitMessageBox(LPCSTR box_template)
 		m_UIEditPass = xr_new<CUIEditBox>();
 		AttachChild(m_UIEditPass);
 		xml_init.InitEditBox(uiXml, str, 0, m_UIEditPass);
+		m_UIEditHost->CaptureFocus(true);
 
 		strconcat(sizeof(str), str, box_template, ":button_yes");
 		m_UIButtonYesOk = xr_new<CUI3tButton>();
@@ -424,6 +425,12 @@ LPCSTR CUIMessageBox::GetHost()
 	}
 	else
 		return NULL;
+}
+
+void CUIMessageBox::SetHost(LPCSTR str)
+{
+	if (m_UIEditHost)
+		m_UIEditHost->SetText(str ? str : "");
 }
 
 LPCSTR CUIMessageBox::GetPassword()

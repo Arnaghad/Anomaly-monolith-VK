@@ -566,6 +566,10 @@ struct playing_pred
 
 void CActor::Hit(SHit* pHDS)
 {
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (this == g_actor && xrr::is_local_actor_respawning())
+		return;
+#endif
 	bool b_initiated = pHDS->aim_bullet; // physics strike by poltergeist
 
 	pHDS->aim_bullet = false;
@@ -714,10 +718,6 @@ void CActor::Hit(SHit* pHDS)
 					smart_cast<const CGameObject*>(HDS.who)->lua_game_object(),
 					HDS.boneID
 				);
-#ifdef XRAY_ENABLE_XRRAZOM
-				if (this == g_actor)
-					xrr::on_local_actor_hit_clamp(GetfHealth(), HDS.power);
-#endif
 			}
 			inherited::Hit(&HDS);
 		}
@@ -2377,7 +2377,11 @@ void CActor::renderable_Render()
 	}
 
 	// Third Person Body and Weapon/Item
+#ifdef XRAY_ENABLE_XRRAZOM
+	else if (::Render->active_phase() != 0 || !xrr::emote_camera_in_head(this))
+#else
 	else
+#endif
 	{
 		inherited::renderable_Render();
 		CInventoryOwner::renderable_Render();

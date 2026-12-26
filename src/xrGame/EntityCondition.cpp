@@ -12,6 +12,10 @@
 #include "object_broker.h"
 #include "ActorHelmet.h"
 #include "ActorBackpack.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "Actor.h"
+#include "xrRazom/bridge/xrr_bridge_player.h"
+#endif
 
 // demonized: add lua callback before hit but after calculations
 #include "script_hit.h"
@@ -310,6 +314,15 @@ void CEntityCondition::UpdateCondition()
 	UpdatePsyHealth();
 
 	UpdateEntityMorale();
+
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (m_object && m_object == g_actor)
+	{
+		xrr::on_local_actor_condition_clamp(
+			GetHealth(), m_fDeltaHealth, m_fDeltaRadiation, m_fDeltaPsyHealth,
+			fis_zero(m_fDeltaTime), Device.fTimeGlobal <= m_fInvulnerableTime);
+	}
+#endif
 
 	if (Device.fTimeGlobal > m_fInvulnerableTime)
 	{

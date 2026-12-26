@@ -9,6 +9,10 @@
 #include "PhysicsShellHolder.h"
 #include "Level.h"
 #include "CharacterPhysicsSupport.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "Actor.h"
+#include "xrRazom/bridge/xrr_bridge_player.h"
+#endif
 
 CBaseGraviZone::CBaseGraviZone(void)
 {
@@ -186,6 +190,10 @@ void CBaseGraviZone::AffectPull(CPhysicsShellHolder* GO, const Fvector& throw_in
 
 void CBaseGraviZone::AffectPullAlife(CEntityAlive* EA, const Fvector& throw_in_dir, float dist)
 {
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (EA && EA == g_actor && xrr::is_local_actor_incapacitated())
+		return;
+#endif
 	float rel_power = RelativePower(dist, Radius());
 	float throw_power = m_fThrowInImpulseAlive * rel_power * rel_power * rel_power * rel_power * rel_power;
 

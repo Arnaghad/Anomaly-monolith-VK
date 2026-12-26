@@ -243,7 +243,7 @@ endif()
 add_subdirectory("src/3rd party/luajit-2")
 
 if(XRAY_ENABLE_TESTS OR XRAY_BUILD_XRRAZOM_TRANSPORT_TESTS OR XRAY_ENABLE_XRRAZOM)
-    set(XRAY_XRRAZOM_BUILD_TAG "-mvk.29" CACHE STRING "Build tag advertised in the xrRazom handshake")
+    set(XRAY_XRRAZOM_BUILD_TAG "-mvk.33" CACHE STRING "Build tag advertised in the xrRazom handshake")
     if(NOT XRAY_XRRAZOM_BUILD_TAG MATCHES "^[-.A-Za-z0-9_]+$")
         message(FATAL_ERROR "XRAY_XRRAZOM_BUILD_TAG must be a non-empty version suffix using letters, digits, dot, hyphen or underscore")
     endif()

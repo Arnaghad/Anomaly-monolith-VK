@@ -772,7 +772,8 @@ void CActor::net_Destroy()
 		destroy_physics_shell(actor_camera_shell);
 
 	// demonized: disable crash saving when actor is destroyed
-	crash_saving::save_impl = nullptr;
+	if (this == g_actor)
+		crash_saving::save_impl = nullptr;
 }
 
 void CActor::net_Relcase(CObject* O)

@@ -2,6 +2,7 @@
 
 #include "UIMessageBox.h"
 #include "UIMessageBoxEx.h"
+#include "UICustomEdit.h"
 #include "../UIDialogHolder.h"
 #include <xr_input_keys.h>
 
@@ -90,6 +91,11 @@ LPCSTR CUIMessageBoxEx::GetHost()
 	return m_pMessageBox->GetHost();
 }
 
+void CUIMessageBoxEx::SetHost(LPCSTR str)
+{
+	m_pMessageBox->SetHost(str);
+}
+
 LPCSTR CUIMessageBoxEx::GetPassword()
 {
 	return m_pMessageBox->GetPassword();
@@ -99,22 +105,20 @@ bool CUIMessageBoxEx::OnKeyboardAction(int dik, EUIMessages keyboard_action)
 {
 	if (keyboard_action == WINDOW_KEY_PRESSED)
 	{
-		if (dik == DIK_NUMPADENTER || dik == DIK_RETURN || dik == DIK_SPACE)
+		// Ahead of the focused host field, whose Esc would clear the prefilled text instead.
+		if (dik == DIK_ESCAPE && m_pMessageBox->GetBoxStyle() == CUIMessageBox::MESSAGEBOX_DIRECT_IP)
+		{
+			SendMessage(m_pMessageBox, MESSAGE_BOX_NO_CLICKED);
+			return true;
+		}
+
+		CUICustomEdit* edit = smart_cast<CUICustomEdit*>(GetKeyboardFocus());
+		const bool typing = edit && edit->HasInputFocus();
+		if (dik == DIK_NUMPADENTER || dik == DIK_RETURN || (dik == DIK_SPACE && !typing))
 		{
 			m_pMessageBox->OnYesOk();
 			return true;
-			/*
-					}else
-						if ( dik == DIK_ESCAPE )
-					{
-						CUIMessageBox::E_MESSAGEBOX_STYLE style = m_pMessageBox->GetBoxStyle();
-						if(style != CUIMessageBox::MESSAGEBOX_INFO)
-							HideDialog();
-						return true;
-			*/
 		}
-		else
-			return CUIDialogWnd::OnKeyboardAction(dik, keyboard_action);
 	}
 	return CUIDialogWnd::OnKeyboardAction(dik, keyboard_action);
 }

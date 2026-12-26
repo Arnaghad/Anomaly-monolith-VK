@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<w>
+    <wheel x="271" y="94" width="482" height="572" stretch="1">
+        <background x="0" y="0" width="482" height="572" stretch="1">
+            <texture>ui_inGame2_message_box</texture>
+        </background>
+
+        <btn_dance x="191" y="54" width="100" height="32">
+            <texture>ui_button_ordinary</texture>
+            <text font="letterica16" align="c" vert_align="c">ui_xrr_emote_dance</text>
+        </btn_dance>
+        <btn_wave x="304" y="102" width="100" height="32">
+            <texture>ui_button_ordinary</texture>
+            <text font="letterica16" align="c" vert_align="c">ui_xrr_emote_wave</text>
+        </btn_wave>
+        <btn_yes x="352" y="198" width="100" height="32">
+            <texture>ui_button_ordinary</texture>
+            <text font="letterica16" align="c" vert_align="c">ui_xrr_emote_yes</text>
+        </btn_yes>
+        <btn_no x="352" y="312" width="100" height="32">
+            <texture>ui_button_ordinary</texture>
+            <text font="letterica16" align="c" vert_align="c">ui_xrr_emote_no</text>
+        </btn_no>
+        <btn_backflip x="304" y="408" width="100" height="32">
+            <texture>ui_button_ordinary</texture>
+            <text font="letterica16" align="c" vert_align="c">ui_xrr_emote_backflip</text>
+        </btn_backflip>
+        <btn_good_job x="191" y="456" width="100" height="32">
+            <texture>ui_button_ordinary</texture>
+            <text font="letterica16" align="c" vert_align="c">ui_xrr_emote_good_job</text>
+        </btn_good_job>
+        <btn_clapping x="78" y="408" width="100" height="32">
+            <texture>ui_button_ordinary</texture>
+            <text font="letterica16" align="c" vert_align="c">ui_xrr_emote_clapping</text>
+        </btn_clapping>
+        <btn_facepalm x="30" y="312" width="100" height="32">
+            <texture>ui_button_ordinary</texture>
+            <text font="letterica16" align="c" vert_align="c">ui_xrr_emote_facepalm</text>
+        </btn_facepalm>
+        <btn_sit x="30" y="198" width="100" height="32">
+            <texture>ui_button_ordinary</texture>
+            <text font="letterica16" align="c" vert_align="c">ui_xrr_emote_sit</text>
+        </btn_sit>
+        <btn_fright x="78" y="102" width="100" height="32">
+            <texture>ui_button_ordinary</texture>
+            <text font="letterica16" align="c" vert_align="c">ui_xrr_emote_fright</text>
+        </btn_fright>
+
+        <hint x="166" y="258" width="150" height="50">
+            <text complex_mode="1" r="220" g="220" b="220" align="c" vert_align="c" font="letterica18"/>
+        </hint>
+    </wheel>
+</w>

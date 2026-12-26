@@ -1439,6 +1439,7 @@ bool CWeaponMagazined::Attach(PIItem pIItem, bool b_send_event)
 			}
 		}
 		m_flagsAddOnState |= CSE_ALifeItemWeapon::eWeaponAddonScope;
+		sync_cur_scope_to_server();
 		if (m_modular_attachments) {
 			LoadScopeKoeffs();
 			m_scopeItem = xr_new<CAnonHudItem>();
@@ -1520,6 +1521,7 @@ bool CWeaponMagazined::Detach(const char* item_section_name, bool b_spawn_item)
 			return true;
 		}
 		m_flagsAddOnState &= ~CSE_ALifeItemWeapon::eWeaponAddonScope;
+		sync_cur_scope_to_server();
 
 		if (m_scopeItem) {
 			g_player_hud->detach_item(m_scopeItem);
@@ -1588,7 +1590,10 @@ void CWeaponMagazined::InitAddons()
 			if (m_UIScope)
 			{
 				xr_delete(m_UIScope);
-				scope_2dtexactive = 0;//crookr
+#ifdef XRAY_ENABLE_XRRAZOM
+				if (!xrr::is_remote_authored(H_Parent()))
+#endif
+					scope_2dtexactive = 0;//crookr
 			}
 
 			if (!g_dedicated_server && scope_tex_name != NULL)
@@ -1605,7 +1610,10 @@ void CWeaponMagazined::InitAddons()
 		if (m_eScopeStatus != ALife::eAddonPermanent && m_UIScope)
 		{
 			xr_delete(m_UIScope);
-			scope_2dtexactive = 0;//crookr
+#ifdef XRAY_ENABLE_XRRAZOM
+			if (!xrr::is_remote_authored(H_Parent()))
+#endif
+				scope_2dtexactive = 0;//crookr
 		}
 		ResetScopeKoeffs();
 	}

@@ -74,6 +74,8 @@ struct SteamFriendInfo
     bool in_same_game = false;
 };
 
+enum class SendResult { sent, failed, limit_exceeded };
+
 class ITransport
 {
 public:
@@ -101,7 +103,7 @@ public:
     virtual bool accept_connection(ConnHandle conn) = 0;
     virtual void close_connection(ConnHandle conn, int reason, bool linger) = 0;
     virtual void close_listen_socket(ListenHandle sock) = 0;
-    virtual bool send_message(ConnHandle conn, std::span<const std::uint8_t> bytes, bool reliable) = 0;
+    virtual SendResult send_message(ConnHandle conn, std::span<const std::uint8_t> bytes, bool reliable) = 0;
     virtual bool receive_message(ConnHandle conn, TransportPacket& out, std::size_t max_bytes) = 0;
     virtual bool query_pending_reliable(ConnHandle conn, std::size_t& out_pending_bytes) = 0;
     virtual void apply_net_sim(const TransportNetSim& cfg) = 0;

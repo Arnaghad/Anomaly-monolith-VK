@@ -1,0 +1,212 @@
+if not xrrazom_lan then
+    return
+end
+
+local MAX_SEND_TO_SLOTS = 8
+local SEND_TO_RADIUS_M = 5.0
+
+local _slot_cache = {}
+
+local function tr(id)
+    if game and game.translate_string then
+        return game.translate_string(id)
+    end
+    return id
+end
+
+local function to_ui(s)
+    if not s or s == "" then
+        return ""
+    end
+    if xrrazom_lan.utf8_to_ui then
+        return xrrazom_lan.utf8_to_ui(s)
+    end
+    return s
+end
+
+local function tip(text)
+    if db and db.actor and news_manager and news_manager.send_tip then
+        news_manager.send_tip(db.actor, text, nil, "nano", 8000)
+    end
+end
+
+local function peer_id_string(av)
+    if av.player_id_str and av.player_id_str ~= "" then
+        return tostring(av.player_id_str)
+    end
+    if av.player_id then
+        return string.format("%.0f", av.player_id)
+    end
+    return nil
+end
+
+local function refresh_slot_cache()
+    _slot_cache = {}
+    if not (xrrazom_lan.status and xrrazom_lan.remote_players and db and db.actor) then
+        return
+    end
+    local state = xrrazom_lan.status()
+    if state ~= "connected" then
+        return
+    end
+
+    local actor_pos = db.actor:position()
+    local r_sq = SEND_TO_RADIUS_M * SEND_TO_RADIUS_M
+    local slot = 1
+    for _, av in ipairs(xrrazom_lan.remote_players() or {}) do
+        if slot > MAX_SEND_TO_SLOTS then
+            break
+        end
+        if av and av.online and av.alive then
+            local pid_str = peer_id_string(av)
+            if pid_str and pid_str ~= "" and pid_str ~= "0" then
+                local proxy = (av.id and av.id > 0 and level and level.object_by_id) and level.object_by_id(av.id) or nil
+                local pos = proxy and proxy:position() or vector():set(av.x or 0, av.y or 0, av.z or 0)
+                if actor_pos:distance_to_sqr(pos) <= r_sq then
+                    local nick = (av.nickname and av.nickname ~= "") and to_ui(av.nickname) or "?"
+                    _slot_cache[slot] = { player_id = pid_str, nick = nick }
+                    slot = slot + 1
+                end
+            end
+        end
+    end
+end
+
+-- Every item in the grid cell holding `id`, best condition first.
+local function cell_items_by_condition(inv, id, bag)
+    local container = inv.CC and inv.CC[bag]
+    local cell = container and container:GetCell_ID(id)
+    if not cell then
+        return {}
+    end
+
+    local items = {}
+    local function add(item_id)
+        local obj = level and level.object_by_id and level.object_by_id(item_id)
+        if obj then
+            items[#items + 1] = obj
+        end
+    end
+    add(cell.ID)
+    -- childs stays nil until the cell first stacks.
+    for child_id in pairs(cell.childs or {}) do
+        add(child_id)
+    end
+    table.sort(items, function(a, b) return a:condition() > b:condition() end)
+    return items
+end
+
+local function item_display_name(section)
+    if ui_item and ui_item.get_sec_name then
+        return ui_item.get_sec_name(section)
+    end
+    return section
+end
+
+function on_game_start()
+    if not (ui_inventory and ui_inventory.UIInventory) then
+        return
+    end
+
+    local UIInv = ui_inventory.UIInventory
+    local send_to_prefix = tr("st_send_to") .. " "
+
+    function UIInv:xrr_Cond_SendTo(obj, bag, fn_name, i)
+        return _slot_cache[i] ~= nil
+    end
+
+    function UIInv:xrr_Name_SendTo(id, bag, fn_name, i)
+        local slot = _slot_cache[i]
+        if not slot then
+            return false
+        end
+        return send_to_prefix .. slot.nick
+    end
+
+    function UIInv:xrr_EnsureItemsBox()
+        if self.xrr_items_box then
+            return
+        end
+        self.xrr_items_box = CUIMessageBoxEx()
+        self:Register(self.xrr_items_box, "xrr_items_box")
+        self:AddCallback("xrr_items_box", ui_events.MESSAGE_BOX_YES_CLICKED, self.xrr_ItemsConfirm, self)
+    end
+
+    function UIInv:xrr_Action_SendTo(id, bag, fn_name, i)
+        local slot = _slot_cache[i]
+        if not slot or not id or id == 0 or id == 65535 then
+            return
+        end
+        if not xrrazom_lan.give_item_to_peer then
+            return
+        end
+
+        local items = cell_items_by_condition(self, id, bag)
+        if #items <= 1 then
+            xrrazom_lan.give_item_to_peer(slot.player_id, id)
+            return
+        end
+
+        self:xrr_EnsureItemsBox()
+        self._xrr_items_target = { slot = slot, id = id, bag = bag }
+        local box = self.xrr_items_box
+        box:InitMessageBox("msg_box_xrr_amount")
+        box:SetText(string.format(tr("st_xrr_send_items_title"),
+            item_display_name(items[1]:section()), slot.nick, tostring(#items)))
+        box:SetHost("1")
+        box:ShowDialog(true)
+    end
+
+    function UIInv:xrr_ItemsConfirm()
+        local target = self._xrr_items_target
+        self._xrr_items_target = nil
+        if not (target and db and db.actor and xrrazom_lan.give_item_to_peer) then
+            return
+        end
+
+        local amount = math.floor(tonumber(self.xrr_items_box:GetHost() or "") or 0)
+        if amount < 1 then
+            return
+        end
+
+        refresh_slot_cache()
+        local present = false
+        for _, listed in pairs(_slot_cache) do
+            if listed.player_id == target.slot.player_id then
+                present = true
+                break
+            end
+        end
+        if not present then
+            tip(string.format(tr("st_xrr_send_no_target"), target.slot.nick))
+            return
+        end
+
+        -- Re-read: the stack can change while the box is open.
+        local items = cell_items_by_condition(self, target.id, target.bag)
+        for k = 1, math.min(amount, #items) do
+            xrrazom_lan.give_item_to_peer(target.slot.player_id, items[k]:id())
+        end
+    end
+
+    local orig_InitProperties = UIInv.InitProperties
+    function UIInv:InitProperties(obj, bag)
+        refresh_slot_cache()
+
+        if not self._xrr_send_to_installed then
+            for i = 1, MAX_SEND_TO_SLOTS do
+                self.properties["xrr_send_to_" .. i] = {
+                    index         = 26 + i,
+                    name_func     = { "xrr_Name_SendTo", i },
+                    mode          = { inventory = true },
+                    cont          = { actor_bag = true, actor_equ = true, actor_belt = true },
+                    precondition1 = { "xrr_Cond_SendTo", i },
+                    action        = { "xrr_Action_SendTo", i },
+                }
+            end
+            self._xrr_send_to_installed = true
+        end
+
+        return orig_InitProperties(self, obj, bag)
+    end
+end

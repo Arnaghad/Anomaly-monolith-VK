@@ -36,6 +36,9 @@
 #include "level_graph.h"
 #include "stalker_animation_manager.h"
 #include "Weapon.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_player.h"
+#endif
 
 using namespace StalkerDecisionSpace;
 
@@ -409,11 +412,28 @@ CStalkerPropertyEvaluatorPlayerOnThePath::CStalkerPropertyEvaluatorPlayerOnThePa
 {
 }
 
+static bool player_on_the_path(const CEntityAlive* player, void* stalker)
+{
+	CAI_Stalker& obj = *static_cast<CAI_Stalker*>(stalker);
+	if (!obj.is_relation_enemy(player))
+		return (false);
+
+	if (!obj.memory().visual().visible_now(player))
+		return (false);
+
+	return (obj.movement().is_object_on_the_way(player, 2.f));
+}
+
 _value_type CStalkerPropertyEvaluatorPlayerOnThePath::evaluate()
 {
 	const CEntityAlive* enemy = object().memory().enemy().selected();
 	if (!enemy)
 		return (false);
+
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (xrr::is_host_session())
+		return (xrr::any_live_player_matches(player_on_the_path, &object()));
+#endif
 
 	if (!object().is_relation_enemy(Actor()))
 		return (false);

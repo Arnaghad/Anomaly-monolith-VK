@@ -1,5 +1,8 @@
 #include "StdAfx.h"
 #include "MainMenu.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/xrr_engine_session.h"
+#endif
 #include "ui/UIDialogWnd.h"
 #include "ui/UIMessageBoxEx.h"
 #include "UI3dStatic.h"
@@ -260,12 +263,11 @@ void CMainMenu::Activate(bool bActivate)
 		CleanInternals();
 		if (g_pGameLevel)
 		{
-			if (b_is_single)
-			{
+			if (b_is_single && !m_Flags.test(flCoopLevelFrame))
 				Device.seqFrame.Add(g_pGameLevel);
-			}
 			Device.seqRender.Add(g_pGameLevel);
 		};
+		m_Flags.set(flCoopLevelFrame, FALSE);
 		if (m_Flags.test(flRestoreConsole))
 			Console->Show();
 
@@ -365,6 +367,8 @@ void CMainMenu::IR_OnKeyboardPress(int dik)
 	switch (get_binded_action(dik))
 	{
 	case kCONSOLE:
+		if (IsTextInputFocused())
+			break;
 		Console->Show();
 		return;
 
@@ -506,6 +510,22 @@ void CMainMenu::StartStopMenu(CUIDialogWnd* pDialog, bool bDoHideIndicators)
 //pureFrame
 void CMainMenu::OnFrame()
 {
+#ifdef XRAY_ENABLE_XRRAZOM
+	// A listening solo host stays paused. Once a peer is accepted, run the usual
+	// level frame (including ProcessGameEvents) without rendering behind the menu.
+	const bool runLevel = xrr::tick_menu(IsActive());
+	if (IsActive() && g_pGameLevel && IsGameTypeSingle() && !m_Flags.test(flGameSaveScreenshot) &&
+		runLevel != !!m_Flags.test(flCoopLevelFrame))
+	{
+		m_Flags.set(flCoopLevelFrame, runLevel);
+		if (runLevel)
+			Device.seqFrame.Add(g_pGameLevel);
+		else
+			Device.seqFrame.Remove(g_pGameLevel);
+		if (!m_Flags.test(flRestorePause))
+			Device.Pause(!runLevel, TRUE, FALSE, "mm_coop");
+	}
+#endif
 	if (m_Flags.test(flNeedChangeCapture))
 	{
 		m_Flags.set(flNeedChangeCapture,FALSE);
@@ -523,7 +543,8 @@ void CMainMenu::OnFrame()
 
 		if (g_pGameLevel && m_Flags.test(flActive))
 		{
-			Device.seqFrame.Remove(g_pGameLevel);
+			if (!m_Flags.test(flCoopLevelFrame))
+				Device.seqFrame.Remove(g_pGameLevel);
 			Device.seqRender.Remove(g_pGameLevel);
 		};
 
@@ -577,7 +598,8 @@ void CMainMenu::Screenshot(IRender_interface::ScreenshotMode mode, LPCSTR name)
 		xr_strcpy(m_screenshot_name, name);
 		if (g_pGameLevel && m_Flags.test(flActive))
 		{
-			Device.seqFrame.Add(g_pGameLevel);
+			if (!m_Flags.test(flCoopLevelFrame))
+				Device.seqFrame.Add(g_pGameLevel);
 			Device.seqRender.Add(g_pGameLevel);
 		};
 		m_screenshotFrame = Device.dwFrame + 1;

@@ -13,6 +13,10 @@
 #include "../xrPhysics/MathUtils.h"
 #include "player_hud.h"
 #include "../build_config_defines.h"
+#include "ai_space.h"
+#include "alife_simulator.h"
+#include "alife_object_registry.h"
+#include <algorithm>
 
 #ifdef DEBUG
 #	include "PHDebug.h"
@@ -81,13 +85,39 @@ BOOL CWeaponMagazinedWGrenade::net_Spawn(CSE_Abstract* DC)
 
 	BOOL l_res = inherited::net_Spawn(DC);
 
+	// With no blob the weapon spawns in normal mode, but an update sent in grenade mode carried the
+	// launcher in a_elapsed / ammo_type. The primary's rounds have no record, so its magazine starts empty.
+	const CSE_ALifeItemWeaponMagazinedWGL* gl_se = smart_cast<CSE_ALifeItemWeaponMagazinedWGL*>(DC);
+	const bool launcher_in_record_primary = IsGameTypeSingle() && gl_se && gl_se->m_bGrenadeMode &&
+		DC->client_data.empty() && IsGrenadeLauncherAttached();
+	if (launcher_in_record_primary)
+	{
+		m_magazine.clear();
+		iAmmoElapsed = 0;
+		m_ammoType = 0;
+		if (!m_ammoTypes.empty())
+			m_DefaultCartridge.Load(m_ammoTypes[m_ammoType].c_str(), m_ammoType, m_APk);
+	}
+
 	UpdateGrenadeVisibility(!!iAmmoElapsed);
 	SetPending(FALSE);
 
-	iAmmoElapsed2 = weapon->a_elapsed_grenades.grenades_count;
-	m_ammoType2 = weapon->a_elapsed_grenades.grenades_type;
+	// After load() switched to grenade mode the "2" slots hold the primary, not the launcher.
+	if (launcher_in_record_primary)
+	{
+		iAmmoElapsed2 = u8(std::min<u16>(weapon->a_elapsed, 255));
+		m_ammoType2 = weapon->ammo_type;
+	}
+	else if (!m_bGrenadeMode)
+	{
+		iAmmoElapsed2 = weapon->a_elapsed_grenades.grenades_count;
+		m_ammoType2 = weapon->a_elapsed_grenades.grenades_type;
+	}
+	if (m_ammoType2 >= m_ammoTypes2.size())
+		m_ammoType2 = 0;
 
-	m_DefaultCartridge2.Load(m_ammoTypes2[m_ammoType2].c_str(), m_ammoType2);
+	if (!m_ammoTypes2.empty())
+		m_DefaultCartridge2.Load(m_ammoTypes2[m_ammoType2].c_str(), m_ammoType2);
 
 	if (!IsGameTypeSingle())
 	{
@@ -103,6 +133,13 @@ BOOL CWeaponMagazinedWGrenade::net_Spawn(CSE_Abstract* DC)
 	}
 	else
 	{
+		// An offline switch drops the save blob, and load() builds its cartridges before the type is
+		// known; the record holds both. A record of 0 is a save from before it was written: keep the blob's.
+		if (!m_bGrenadeMode && IsGrenadeLauncherAttached() && iAmmoElapsed2 && !m_ammoTypes2.empty() &&
+			(m_magazine2.size() < iAmmoElapsed2 || m_magazine2.back().m_LocalAmmoType != m_ammoType2))
+			m_magazine2.assign(std::max<size_t>(m_magazine2.size(), iAmmoElapsed2), m_DefaultCartridge2);
+		iAmmoElapsed2 = u8(m_magazine2.size());
+
 		xr_vector<CCartridge>* pM = NULL;
 		bool b_if_grenade_mode = (m_bGrenadeMode && iAmmoElapsed && !getRocketCount());
 		if (b_if_grenade_mode)
@@ -1047,15 +1084,21 @@ void CWeaponMagazinedWGrenade::load(IReader& input_packet)
 		return;
 	}
 
+	// The switch left the launcher's type, an index into the other ammo list, as the primary's; the
+	// primary's own is not saved in grenade mode.
+	if (m_bGrenadeMode)
+		m_ammoType2 = 0;
+
 	u32 sz;
 	load_data(sz, input_packet);
 
 	CCartridge l_cartridge;
-	l_cartridge.Load(m_ammoTypes2[m_ammoType2].c_str(), m_ammoType2);
+	if (!m_ammoTypes2.empty())
+		l_cartridge.Load(m_ammoTypes2[m_ammoType2].c_str(), m_ammoType2);
 
     if (sz > 0xffff)
     {
-        Msg("![%s] ERROR: CWeaponMagazinedWGrenade::load: current magazine size %zu for underbarrel is too big, truncate to 1", Name(), sz);
+        Msg("![%s] ERROR: CWeaponMagazinedWGrenade::load: current magazine size %u for underbarrel is too big, truncate to 1", Name(), sz);
         sz = 1;
     }
 
@@ -1068,6 +1111,19 @@ void CWeaponMagazinedWGrenade::net_Export(NET_Packet& P)
 	P.w_u8(m_bGrenadeMode ? 1 : 0);
 
 	inherited::net_Export(P);
+
+	// The save blob is the launcher's only other home and an offline switch clears it.
+	const CALifeSimulator* alife = ai().get_alife();
+	CSE_Abstract* se = alife ? alife->objects().object(ID(), true) : nullptr;
+	CSE_ALifeItemWeapon* weapon_se = se ? se->cast_item_weapon() : nullptr;
+	if (!weapon_se)
+		return;
+
+	// In grenade mode the launcher already travels in a_elapsed / ammo_type; recording it here too would
+	// count it twice. A type past the record's 2 bits is left unrecorded rather than recorded as another.
+	const bool recorded = !m_bGrenadeMode && m_ammoType2 < 4;
+	weapon_se->a_elapsed_grenades.grenades_count = recorded ? u8(std::min<size_t>(m_magazine2.size(), 63)) : 0;
+	weapon_se->a_elapsed_grenades.grenades_type = recorded ? m_ammoType2 : 0;
 }
 
 void CWeaponMagazinedWGrenade::net_Import(NET_Packet& P)

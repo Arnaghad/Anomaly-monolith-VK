@@ -54,9 +54,12 @@ bool can_capture(CPHCharacter* a_character, IPhysicsShellHolder* a_taget_object,
 	//IKinematics* K=	smart_cast<IKinematics*>( a_taget_object->ObjectVisual( ) );
 	IKinematics* K = a_taget_object->ObjectKinematics();
 
-	if (!K || !K->LL_GetBoneInstance(a_taget_element).callback_param())
+	if (!K)
 		return false;
-	return true;
+
+	// Only a physics callback's param is the CPhysicsElement the capture casts it to.
+	CBoneInstance& bone = K->LL_GetBoneInstance(a_taget_element);
+	return bone.callback_type() == bctPhysics && bone.callback_param();
 }
 
 static CBoneInstance* get_capture_bone(CPHCharacter* a_character)

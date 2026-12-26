@@ -130,6 +130,7 @@ class LanSession
 {
 public:
     enum class State { idle, listening, connecting, checking, connected };
+    enum class JoinMode { from_menu, join_trial };
     enum class CharacterState { unavailable, choosing, submitting, selected };
     enum class WorldRowsState { waiting, sending, sent, receiving, received };
 
@@ -150,9 +151,14 @@ public:
 
     void attach_external_transport(ITransport* transport);
     bool host(std::string_view address, const Hello& hello);
-    bool join(std::string_view address, const Hello& hello);
+    bool join(std::string_view address, const Hello& hello, JoinMode mode = JoinMode::from_menu);
     bool host_steam(const Hello& hello, int virtual_port = 0);
-    bool join_steam(std::uint64_t host_steam64, const Hello& hello, int virtual_port = 0);
+    bool join_steam(std::uint64_t host_steam64, const Hello& hello, int virtual_port = 0,
+                    JoinMode mode = JoinMode::from_menu);
+    bool is_connecting() const;
+    bool cancel_connect();
+    bool take_accepted_trial();
+    bool needs_menu_level_frame() const;
     void set_max_peers(std::size_t max_peers);
     void set_local_rules(HostRules rules);
     HostRules rules() const { return remote_rules_.value_or(local_rules_); }
@@ -410,6 +416,7 @@ public:
     bool send_peer_npc_hit_echo(const CreatureHitEcho& echo, std::uint64_t exclude_peer_id = 0);
     bool send_npc_hit_peer(const CreatureHit& hit);
     bool send_item_intent(const ItemIntent& intent);
+    bool send_item_intent_to(std::uint64_t peer_id, const ItemIntent& intent);
     bool send_item_spawn(const ItemSpawn& spawn, std::uint64_t exclude_peer_id = 0);
     bool send_item_move(const ItemMove& move, std::uint64_t exclude_peer_id = 0);
     bool send_item_remove(const ItemRemove& remove, std::uint64_t exclude_peer_id = 0);
@@ -476,6 +483,7 @@ public:
     std::vector<CreatureHit> take_npc_hit_peers();
     const ItemIntent* next_item_intent() const;
     void pop_item_intent();
+    std::vector<ItemIntent> take_peer_gifts();
     const HostItemEvent* next_item_event() const;
     void pop_item_event();
     std::optional<TimeSync> take_time_sync();
@@ -512,7 +520,7 @@ public:
     bool set_net_sim(const NetSimConfig& cfg);
     const NetSimConfig& net_sim() const { return net_sim_; }
     void stop();
-    void poll();
+    void poll(bool hold_hello = false);
 
     State state() const { return state_; }
     CharacterState character_state() const;
@@ -600,6 +608,7 @@ private:
     HostRules local_rules_;
     std::optional<HostRules> remote_rules_;
     bool p2p_session_ = false;
+    bool join_trial_ = false;
     ListenHandle listener_ = invalid_listen_handle;
     ConnHandle connection_ = invalid_conn_handle; // Guest connection.
     std::vector<HostPeerSlot> host_peers_;                             // Host connections.
@@ -640,6 +649,7 @@ private:
     std::vector<CreatureHit> npc_hit_peers_in_;
     std::deque<FromPeer<ItemIntent>> item_intents_in_;
     std::size_t item_intent_bytes_in_ = 0;
+    std::deque<ItemIntent> peer_gifts_in_;
     std::deque<HostItemEvent> item_events_in_;
     std::size_t item_event_bytes_in_ = 0;
     std::optional<TimeSync> time_sync_in_;
@@ -763,6 +773,7 @@ private:
     std::vector<std::uint64_t> disconnected_peers_in_;
     bool load_level_seen_ = false;
     bool world_create_seen_ = false;
+    bool guest_live_ = false;
     NetSimConfig net_sim_{};
 };
 }

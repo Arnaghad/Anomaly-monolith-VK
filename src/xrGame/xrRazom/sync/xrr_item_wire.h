@@ -4,13 +4,37 @@
 
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <span>
 #include <string>
 #include <variant>
 
 namespace xrr
 {
-enum class ItemIntentOp : std::uint8_t { take = 1, drop = 2, buy = 3, sell = 4, gift = 5 };
+enum class ItemIntentOp : std::uint8_t { take = 1, drop = 2, buy = 3, sell = 4, gift = 5, peer_give = 6 };
+
+inline constexpr std::uint8_t peer_gift_ammo_box = 0x40;
+inline constexpr std::size_t max_peer_gift_section_len = 127;
+inline constexpr std::size_t max_peer_gift_nick_len = 64;
+
+struct PeerGiftData
+{
+    std::uint64_t target_player_id = 0;
+    std::string sender_nick;
+    std::string section;
+    float condition = 1.f;
+    std::uint8_t field_mask = 0;
+    std::uint16_t ammo_elapsed = 0;
+    std::uint8_t ammo_type = 0;
+    std::uint16_t ammo_in_box = 0;
+    std::uint8_t addons_state = 0;
+    std::uint8_t remaining_uses = 0;
+    std::vector<std::string> upgrades;
+    WireBytes se_data;
+    std::string scope_section;
+
+    bool operator==(const PeerGiftData&) const = default;
+};
 
 struct ItemIntent
 {
@@ -20,6 +44,7 @@ struct ItemIntent
     WireBytes row;
     std::uint32_t request_id = 0;
     std::uint32_t price = 0;
+    std::optional<PeerGiftData> gift;
 
     bool operator==(const ItemIntent&) const = default;
 };
@@ -104,8 +129,11 @@ inline constexpr std::uint8_t item_state_addons = 0x02;
 inline constexpr std::uint8_t item_state_uses = 0x04;
 inline constexpr std::uint8_t item_state_upgrades = 0x08;
 inline constexpr std::uint8_t item_state_se_data = 0x10;
+inline constexpr std::uint8_t item_state_scope = 0x20;
+inline constexpr std::size_t max_item_scope_len = 127;
 inline constexpr std::uint8_t item_state_known_mask =
-    item_state_ammo | item_state_addons | item_state_uses | item_state_upgrades | item_state_se_data;
+    item_state_ammo | item_state_addons | item_state_uses | item_state_upgrades | item_state_se_data | item_state_scope;
+inline constexpr std::uint8_t peer_gift_known_mask = item_state_known_mask | peer_gift_ammo_box;
 inline constexpr std::size_t max_item_state_upgrades = 64;
 inline constexpr std::size_t max_item_upgrade_len = 64;
 inline constexpr std::size_t max_item_se_data_bytes = 16 * 1024;
@@ -121,6 +149,7 @@ struct ItemState
     std::uint8_t remaining_uses = 0;
     std::vector<std::string> upgrades;
     WireBytes se_data;
+    std::string scope_section;
 
     bool operator==(const ItemState&) const = default;
 };

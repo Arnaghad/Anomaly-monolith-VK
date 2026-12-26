@@ -64,7 +64,9 @@ local function make_xrr_group()
                     { id = "xrr_lan_port", type = "track", val = 2, min = 1024, max = 65535, step = 1, def = 27015, cmd = "xrr_lan_port" },
                     { id = "divider_xrr_hud", type = "line" },
                     { id = "xrr_show_names", type = "check", val = 1, def = true, cmd = "xrr_show_names" },
+                    { id = "xrr_nameplate_distance", type = "track", val = 2, min = 0, max = 300, step = 10, def = 0, cmd = "xrr_nameplate_distance" },
                     { id = "xrr_show_party_hud", type = "check", val = 1, def = true, cmd = "xrr_show_party_hud" },
+                    { id = "xrr_ads_overlay_alpha", type = "track", val = 2, min = 0, max = 100, step = 5, def = 15, cmd = "xrr_ads_overlay_alpha" },
                 },
             },
             {
@@ -100,6 +102,10 @@ function on_xml_read()
                     local group_node = group_nodes[1]
                     local new_command = [[<command id="kb_xrr_voice_ptt" exe="xrr_voice_ptt"/>]]
                     xml_obj:insertFromXMLString(new_command, group_node, #group_node.kids)
+                    local camp_command = [[<command id="kb_xrr_set_camp" exe="xrr_set_camp"/>]]
+                    xml_obj:insertFromXMLString(camp_command, group_node, #group_node.kids)
+                    local emote_command = [[<command id="kb_xrr_emote" exe="xrr_emote"/>]]
+                    xml_obj:insertFromXMLString(emote_command, group_node, #group_node.kids)
                 end
             end
         end)
@@ -118,5 +124,35 @@ function on_xml_read()
         end
         table.insert(ui_options.options, make_xrr_group())
         return orig_init_opt_coder()
+    end
+
+    if type(ui_options.UIOptions) == "table" then
+        local GENERAL_PATH = "xrrazom/xrr_general"
+        local function sync_nameplate_distance_row(dlg)
+            local show = dlg._Check and dlg._Check[GENERAL_PATH .. "/xrr_show_names"]
+            local track = dlg._Track and dlg._Track[GENERAL_PATH .. "/xrr_nameplate_distance"]
+            if show and track and track.ctrl then
+                track.ctrl:Enable(show:GetCheck())
+            end
+        end
+        local cls = ui_options.UIOptions
+        if type(cls.Reset_opt) == "function" then
+            local orig_reset = cls.Reset_opt
+            cls.Reset_opt = function(self, curr_tree, path, flags)
+                orig_reset(self, curr_tree, path, flags)
+                if path == GENERAL_PATH then
+                    sync_nameplate_distance_row(self)
+                end
+            end
+        end
+        if type(cls.Callback_Check) == "function" then
+            local orig_clicked = cls.Callback_Check
+            cls.Callback_Check = function(self, ctrl, path, opt, value)
+                orig_clicked(self, ctrl, path, opt, value)
+                if path == GENERAL_PATH and opt == "xrr_show_names" then
+                    sync_nameplate_distance_row(self)
+                end
+            end
+        end
     end
 end

@@ -189,6 +189,13 @@ public:
 	CUIWindow* GetMessageTarget();
 
 	void SetKeyboardCapture(CUIWindow* pChildWindow, bool capture_status);
+	CUIWindow* GetKeyboardFocus() const
+	{
+		CUIWindow* w = m_pKeyboardCapturer;
+		while (w && w->m_pKeyboardCapturer)
+			w = w->m_pKeyboardCapturer;
+		return w;
+	}
 
 	//обработка сообщений не предусмотреных стандартными обработчиками
 	//ф-ция должна переопределяться

@@ -14,6 +14,11 @@ local BTN = {
     attr = { name = "btn_xrr_lan", caption = "ui_xrr_lan_menu_btn" },
 }
 
+local JOIN_BTN = {
+    name = "btn",
+    attr = { name = "btn_xrr_join", caption = "ui_xrr_lan_btn_join" },
+}
+
 local DEFAULT_PORT = "27015"
 local CFG_SECTION = "xrrazom"
 
@@ -74,7 +79,7 @@ local function normalize_address(raw)
     return addr
 end
 
-local function inject_list(xml_obj, list_name)
+local function inject_list(xml_obj, list_name, button)
     local list = xml_obj:query(list_name)[1]
     if not list then
         return false
@@ -83,7 +88,7 @@ local function inject_list(xml_obj, list_name)
     xml_obj:iterateChildren(list, function(child, i)
         local el = xml_obj:getElement(child)
         local name = el and el.attr and el.attr.name
-        if name == "btn_xrr_lan" then
+        if name == button.attr.name then
             exists = true
             return true
         end
@@ -94,7 +99,7 @@ local function inject_list(xml_obj, list_name)
     if exists then
         return false
     end
-    xml_obj:insertElement(BTN, list, pos)
+    xml_obj:insertElement(button, list, pos)
     return true
 end
 
@@ -104,10 +109,11 @@ function inject_lan_button(xml_file_name, xml_obj)
     end
     local count = 0
     for _, list_name in ipairs(LISTS) do
-        if inject_list(xml_obj, list_name) then
+        if inject_list(xml_obj, list_name, BTN) then
             count = count + 1
         end
     end
+    inject_list(xml_obj, "menu_main_single", JOIN_BTN)
     if count > 0 then
         log("[xrRazom] menu: injected btn_xrr_lan into " .. xml_file_name)
     end
@@ -404,12 +410,16 @@ function XrrLanMenuDialog:OnLeave()
     if self.invite_dlg then
         self.invite_dlg:Close()
     end
-    xrrazom_lan.leave()
+    if not xrrazom_lan.cancel_connect() then
+        xrrazom_lan.leave()
+    end
     self:SetError("", false)
     self:RefreshStatus()
 end
 
 function XrrLanMenuDialog:Close()
+    -- Esc and Back cancel only an outgoing handshake, never an accepted peer.
+    xrrazom_lan.cancel_connect()
     if self.invite_dlg then
         self.invite_dlg:Close()
     end
@@ -480,6 +490,8 @@ function XrrLanMenuDialog:RefreshStatus()
     self.btn_host:Enable(idle and online)
     self.btn_join:Enable(idle and online)
     self.btn_leave:Enable(not idle)
+    set_button_text(self.btn_leave, tr(xrrazom_lan.is_connecting() and
+        "ui_xrr_lan_btn_cancel_connect" or "ui_xrr_lan_btn_leave"))
     if self.btn_steam_invite then
         self.btn_steam_invite:Enable(tinfo.steam_can_invite == true)
     end
@@ -531,6 +543,12 @@ local function install_methods()
         end
     end
 
+    cls.OnButton_xrr_join_clicked = function(self)
+        if xrrazom_lan.status() ~= "idle" then return end
+        cls.OnButton_xrr_lan_clicked(self)
+        self.xrr_lan_menu.edit_addr:CaptureFocus(true)
+    end
+
     cls.OnButton_save_clicked = function(self, ...)
         if xrrazom_lan.is_peering() then
             return
@@ -567,6 +585,11 @@ local function install_methods()
     cls.Update = function(self, ...)
         orig_update(self, ...)
 
+        if level.present() and self.shniaga then
+            local join = self.shniaga:FindChild("btn_xrr_join")
+            if join then join:Enable(xrrazom_lan.status() == "idle") end
+        end
+
         if xrrazom_lan.take_pending_steam_join then
             local pending_sid = xrrazom_lan.take_pending_steam_join()
             if pending_sid and pending_sid ~= "" and xrrazom_lan.status() == "idle" then
@@ -584,7 +607,8 @@ local function install_methods()
 
         local char_state, _, hosting = xrrazom_lan.character_status()
         local join_state = xrrazom_lan.world_join_status and xrrazom_lan.world_join_status() or "idle"
-        if self.xrr_lan_menu and not hosting and (char_state == "choosing" or join_state == "loading") then
+        if self.xrr_lan_menu and not hosting and not xrrazom_lan.is_connecting() and
+            (char_state == "choosing" or join_state == "loading" or join_state == "booting") then
             self.xrr_lan_menu:Close()
         end
 
@@ -613,6 +637,7 @@ local function on_main_menu_init(menu)
     end
 
     for _, cb in ipairs({
+        { "btn_xrr_join", ui_events.BUTTON_CLICKED, "OnButton_xrr_join_clicked" },
         { "btn_xrr_lan", ui_events.BUTTON_CLICKED, "OnButton_xrr_lan_clicked" },
         { "btn_save", ui_events.BUTTON_CLICKED, "OnButton_save_clicked" },
         { "btn_load", ui_events.BUTTON_CLICKED, "OnButton_load_clicked" },

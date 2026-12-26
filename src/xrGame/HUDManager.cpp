@@ -256,6 +256,7 @@ void CHUDManager::RenderUI()
 	{
 		CUI3dStatic::PrepareAtlas();
 		HitMarker.Render();
+		m_hold_progress.Render();
 		if (pUIGame)
 			pUIGame->Render();
 

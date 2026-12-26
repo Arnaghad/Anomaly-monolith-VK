@@ -8,6 +8,8 @@
 #include "../../Level.h"
 #include "../../Weapon.h"
 #include "../../WeaponAmmo.h"
+#include "../../WeaponPistol.h"
+#include "../../PDA.h"
 #include "../../ai_object_location.h"
 #include "../../ai_space.h"
 #include "../../alife_object_registry.h"
@@ -18,6 +20,7 @@
 #include "../../level_graph.h"
 #include "../../xrServer.h"
 #include "../net/xrr_content.h"
+#include "../sync/xrr_item_sync.h"
 #include "../sync/xrr_server_ids.h"
 #include "xrServerEntities/character_info.h"
 #include "xrServerEntities/script_engine.h"
@@ -145,7 +148,10 @@ void apply_client_item_state(CActor& actor, CInventoryItem& item, const PeerSave
     if (auto* wpn = smart_cast<CWeapon*>(&item))
     {
         if (!wpn->m_scopes.empty() && data.cur_scope < wpn->m_scopes.size())
+        {
             wpn->m_cur_scope = data.cur_scope;
+            wpn->sync_cur_scope_to_server();
+        }
         wpn->SetAddonsState(data.addons);
         wpn->InitAddons();
         wpn->UpdateAddonsVisibility();
@@ -665,7 +671,7 @@ bool begin_local_peer_inventory_restore(const PeerInventorySnapshot& snapshot, P
         else
         {
             const auto drawn = leases.draw(Device.dwFrame);
-            if (drawn.id && allocator.reserve(*drawn.id))
+            if (drawn.id)
                 spawn_id = *drawn.id;
         }
         if (spawn_id == no_entity_id)
@@ -792,5 +798,245 @@ std::optional<LoadLevelTarget> make_returning_peer_spawn_target(const PeerRecord
         .yaw = record.yaw,
         .kind = load_level_transition,
     };
+}
+
+namespace
+{
+constexpr bool keep_pda_on_respawn = true;
+constexpr bool keep_quest_items_on_respawn = true;
+constexpr bool grant_fallback_pm_if_no_pistol = true;
+constexpr const char* fallback_pistol_section = "wpn_pm";
+
+bool is_pda_section(const char* section)
+{
+    if (!pSettings || !section || !section[0] || !pSettings->section_exist(section))
+        return false;
+    if (pSettings->line_exist(section, "slot") && pSettings->r_s32(section, "slot") == PDA_SLOT - 1)
+        return true;
+    if (pSettings->line_exist(section, "class"))
+    {
+        const char* cls = pSettings->r_string(section, "class");
+        if (cls && xr_strcmp(cls, "S_PDA") == 0)
+            return true;
+    }
+    return false;
+}
+
+bool is_quest_section(const char* section)
+{
+    return pSettings && section && section[0] && pSettings->section_exist(section) &&
+        pSettings->line_exist(section, "quest_item") && pSettings->r_bool(section, "quest_item");
+}
+} // namespace
+
+bool is_pistol_section(const char* section)
+{
+    if (!pSettings || !section || !section[0] || !pSettings->section_exist(section))
+        return false;
+    if (pSettings->line_exist(section, "kind"))
+        return xr_strcmp(pSettings->r_string(section, "kind"), "w_pistol") == 0;
+    const int slot = READ_IF_EXISTS(pSettings, r_s32, section, "slot", -1);
+    const int anim_slot = READ_IF_EXISTS(pSettings, r_s32, section, "animation_slot", -1);
+    return slot == 1 && anim_slot == 1;
+}
+
+bool equip_local_pistol_if_holstered()
+{
+    if (!g_pGameLevel || !Actor() || Actor()->getDestroy() || !Actor()->g_Alive())
+        return false;
+    CInventory& inv = Actor()->inventory();
+    if (inv.GetActiveSlot() != NO_ACTIVE_SLOT)
+        return false;
+
+    auto is_pistol_item = [](const CInventoryItem* item) -> bool
+    {
+        if (!item || item->object().getDestroy())
+            return false;
+        if (smart_cast<const CWeaponPistol*>(item) != nullptr)
+            return true;
+        return is_pistol_section(item->object().cNameSect().c_str());
+    };
+
+    CInventoryItem* found = nullptr;
+    if (PIItem slot2 = inv.ItemFromSlot(INV_SLOT_2); is_pistol_item(slot2))
+        found = slot2;
+    else if (PIItem slot3 = inv.ItemFromSlot(INV_SLOT_3); is_pistol_item(slot3))
+        found = slot3;
+    else
+    {
+        for (CInventoryItem* item : inv.m_all)
+        {
+            if (is_pistol_item(item))
+            {
+                found = item;
+                break;
+            }
+        }
+    }
+    if (!found)
+        return false;
+    if (inv.ItemFromSlot(INV_SLOT_2) != found)
+        inv.Slot(INV_SLOT_2, found, true, true);
+    inv.Activate(INV_SLOT_2);
+    inv.Update();
+    return true;
+}
+
+void strip_local_inventory_to_pistol(PeerIdLeasePool* guest_leases)
+{
+    if (!g_pGameLevel || !Actor() || Actor()->getDestroy())
+        return;
+
+    CActor* actor = Actor();
+    CInventory& inv = actor->inventory();
+
+    auto is_pistol_item = [](const CInventoryItem* item) -> bool
+    {
+        if (!item || item->object().getDestroy())
+            return false;
+        if (smart_cast<const CWeaponPistol*>(item) != nullptr)
+            return true;
+        return is_pistol_section(item->object().cNameSect().c_str());
+    };
+
+    CInventoryItem* keep_pistol = nullptr;
+    if (PIItem slot2 = inv.ItemFromSlot(INV_SLOT_2); is_pistol_item(slot2))
+        keep_pistol = slot2;
+    else if (PIItem slot3 = inv.ItemFromSlot(INV_SLOT_3); is_pistol_item(slot3))
+        keep_pistol = slot3;
+    else
+    {
+        for (CInventoryItem* item : inv.m_all)
+        {
+            if (is_pistol_item(item))
+            {
+                keep_pistol = item;
+                break;
+            }
+        }
+    }
+
+    std::vector<CInventoryItem*> to_remove;
+    to_remove.reserve(inv.m_all.size());
+    for (CInventoryItem* item : inv.m_all)
+    {
+        if (!item || item->object().getDestroy())
+            continue;
+        if (item == keep_pistol)
+            continue;
+        const char* sect = item->object().cNameSect().c_str();
+        if (is_bolt_section(sect) || item->CurrSlot() == BOLT_SLOT)
+            continue;
+        if (keep_pda_on_respawn && (smart_cast<CPda*>(item) != nullptr || item->CurrSlot() == PDA_SLOT))
+            continue;
+        if (keep_quest_items_on_respawn && (item->IsQuestItem() || is_quest_section(sect)))
+            continue;
+        to_remove.push_back(item);
+    }
+
+    for (CInventoryItem* item : to_remove)
+    {
+        if (inv.InSlot(item) || inv.InBelt(item))
+            inv.Ruck(item);
+        const u16 id = static_cast<u16>(item->object().ID());
+        if (guest_leases != nullptr)
+            suppress_guest_drop_for_destroy(id);
+        destroy_server_and_client_entity(id);
+    }
+
+    for (std::size_t i = 0; i < 4; ++i)
+        xr_strcpy(ACTOR_DEFS::g_quick_use_slots[i], "");
+
+    if (keep_pistol)
+    {
+        if (inv.ItemFromSlot(INV_SLOT_2) != keep_pistol)
+            inv.Slot(INV_SLOT_2, keep_pistol, true, true);
+        inv.Activate(INV_SLOT_2);
+    }
+    else if (grant_fallback_pm_if_no_pistol && pSettings && pSettings->section_exist(fallback_pistol_section) &&
+             ai().get_alife())
+    {
+        auto* alife = const_cast<CALifeSimulator*>(ai().get_alife());
+        auto* se_actor = std::as_const(*alife).objects().object(0, true);
+        const Fvector spawn_pos = se_actor ? se_actor->o_Position : actor->Position();
+        const u32 spawn_lvid = se_actor ? se_actor->m_tNodeID : actor->ai_location().level_vertex_id();
+        const GameGraph::_GRAPH_ID spawn_gvid = se_actor ? se_actor->m_tGraphID : actor->ai_location().game_vertex_id();
+
+        if (!se_actor || !se_actor->m_bOnline)
+        {
+            alife->spawn_item(fallback_pistol_section, spawn_pos, spawn_lvid, spawn_gvid, 0, true);
+        }
+        else if (CSE_Abstract* item = alife->spawn_item(
+                     fallback_pistol_section, spawn_pos, spawn_lvid, spawn_gvid, 0, false))
+        {
+            NET_Packet packet;
+            packet.w_begin(M_SPAWN);
+            packet.w_stringZ(fallback_pistol_section);
+            item->Spawn_Write(packet, FALSE);
+            alife->server().FreeID(item->ID, 0);
+            F_entity_Destroy(item);
+
+            ClientID clientID;
+            clientID.set(0xffff);
+            u16 dummy = 0;
+            packet.r_begin(dummy);
+            alife->server().Process_spawn(packet, clientID);
+        }
+    }
+
+    inv.Update();
+}
+
+void strip_peer_record_to_pistol(PeerRecord& record)
+{
+    std::optional<std::size_t> keep_pistol_idx;
+    for (std::size_t i = 0; i < record.items.size(); ++i)
+    {
+        if (is_pistol_section(record.items[i].section.c_str()))
+        {
+            if (record.items[i].slot == INV_SLOT_2)
+            {
+                keep_pistol_idx = i;
+                break;
+            }
+            if (!keep_pistol_idx)
+                keep_pistol_idx = i;
+        }
+    }
+
+    std::vector<PeerSavedItem> kept;
+    kept.reserve(4);
+    for (std::size_t i = 0; i < record.items.size(); ++i)
+    {
+        const auto& item = record.items[i];
+        const char* sect = item.section.c_str();
+        const bool keep =
+            (keep_pistol_idx && i == *keep_pistol_idx) ||
+            (keep_pda_on_respawn && is_pda_section(sect)) ||
+            (keep_quest_items_on_respawn && is_quest_section(sect));
+        if (!keep)
+            continue;
+        PeerSavedItem copy = item;
+        if (keep_pistol_idx && i == *keep_pistol_idx)
+            copy.slot = INV_SLOT_2;
+        kept.push_back(std::move(copy));
+    }
+
+    record.items = std::move(kept);
+    record.active_slot = keep_pistol_idx ? static_cast<std::uint8_t>(INV_SLOT_2) : peer_item_slot_ruck;
+    record.visual.clear();
+    record.health = 1.f;
+    if (record.progress.personal)
+    {
+        auto& p = *record.progress.personal;
+        p.quick_slots = {};
+        p.wounds.clear();
+        p.boosters.clear();
+        p.radiation = 0.f;
+        p.psy_health = 1.f;
+        p.power = 1.f;
+        p.max_power = 1.f;
+        p.satiety = std::max(p.satiety, 0.7f);
+    }
 }
 }

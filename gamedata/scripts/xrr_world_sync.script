@@ -250,9 +250,37 @@ local function flush_pending()
     end
 end
 
+function capture_item_data(id)
+    local state = alife_storage_manager and alife_storage_manager.get_state()
+    local data = state and state.se_object and state.se_object[id]
+    if type(data) ~= "table" or not (marshal and marshal.encode) then return end
+    local se = alife():object(id)
+    if not se or (data.name and data.name ~= se:name()) then return end
+    local ok, blob = pcall(marshal.encode, data)
+    if ok and type(blob) == "string" then return blob end
+end
+
+function apply_item_data(id, blob)
+    if not (marshal and marshal.decode and alife_storage_manager) then return false end
+    local state = alife_storage_manager.get_state()
+    local se = alife():object(id)
+    if not state or not se then return false end
+    local ok, data = pcall(marshal.decode, blob)
+    if not ok or type(data) ~= "table" then return false end
+    -- se_load_var validates the local name when an ALife ID is reused.
+    data.name = se:name()
+    state.se_object = state.se_object or {}
+    state.se_object[id] = data
+    if SendScriptCallback then
+        SendScriptCallback("xrr_on_item_data_applied", id)
+    end
+    return true
+end
+
 function on_game_start()
     if AddScriptCallback then
         for _, cb_name in ipairs({
+            "xrr_on_item_data_applied",
             "xrr_on_pulse_anomaly",
             "xrr_on_level_music",
             "xrr_on_detector_beep",
@@ -269,6 +297,8 @@ function on_game_start()
             "xrr_on_achievement_earned",
             "xrr_on_encyclopedia_unlocked",
             "xrr_on_peer_mine_plant",
+            "xrr_on_actor_revived",
+            "xrr_on_player_wounded_changed",
         }) do
             pcall(AddScriptCallback, cb_name)
         end
@@ -1463,5 +1493,112 @@ function install_stage8_hooks()
                 end
             end
         end)
+    end
+end
+
+function on_local_respawn_wait(ms, dest_kind)
+    if level and type(level.add_pp_effector) == "function" then
+        pcall(level.add_pp_effector, "black.ppe", 106, true)
+    end
+end
+
+function clear_respawn_effects()
+    if level and type(level.remove_pp_effector) == "function" then
+        pcall(level.remove_pp_effector, 106)
+    end
+end
+
+function on_local_respawn(dest_kind)
+    if level and type(level.remove_pp_effector) == "function" then
+        pcall(level.remove_pp_effector, 106)
+    end
+    if actor_status_thirst and actor_status_thirst.load_state then
+        pcall(actor_status_thirst.load_state, { drink = { last_drink = 0 } })
+    end
+    if actor_status_sleep and actor_status_sleep.load_state then
+        pcall(actor_status_sleep.load_state, { sleep = { last_sleep = 0 } })
+    end
+    send_ui_tip(tr_text("st_xrr_respawn_done"), "ui_inGame2_PDA_icon_Secondary_mission")
+end
+
+function on_squad_wipe()
+    if level and type(level.remove_pp_effector) == "function" then
+        pcall(level.remove_pp_effector, 106)
+    end
+    send_ui_tip(tr_text("st_xrr_squad_wipe_hint"), "ui_inGame2_PDA_icon_Primary_mission")
+end
+
+function on_squad_camp_updated(nick, level_name)
+    local msg = string.format(tr_text("st_xrr_camp_set_news"), tostring(nick or ""), tostring(level_name or ""))
+    send_ui_tip(msg, "ui_inGame2_PDA_icon_Primary_mission")
+end
+
+-- Burst-coalesced peer-to-peer gift tips (PR #158).
+local GIFT_TIP_WINDOW_S = 0.5
+local pending_gift_tips = {}
+
+function flush_gift_tip(sender_nick)
+    local pending = pending_gift_tips[sender_nick]
+    pending_gift_tips[sender_nick] = nil
+    if pending and db and db.actor then
+        local names = {}
+        for _, section in ipairs(pending.order) do
+            local count = pending.counts[section]
+            local name = (ui_item and ui_item.get_sec_name and ui_item.get_sec_name(section)) or section
+            names[#names + 1] = count > 1 and string.format("%s x%d", name, count) or name
+        end
+        local display_nick = (xrrazom_lan and xrrazom_lan.utf8_to_ui and xrrazom_lan.utf8_to_ui(sender_nick)) or sender_nick
+        local text = string.format(tr_text("st_xrr_gift_received"), display_nick, table.concat(names, ", "))
+        if news_manager and news_manager.send_tip then
+            news_manager.send_tip(db.actor, text, nil, "nano", 8000)
+        end
+    end
+    return true
+end
+
+function on_peer_gift_received(sender_nick, section)
+    if not (db and db.actor) then
+        return
+    end
+    -- Empty nick = bounced gift return: no tip.
+    if not sender_nick or sender_nick == "" or not section or section == "" then
+        return
+    end
+    local pending = pending_gift_tips[sender_nick]
+    if not pending then
+        pending = { order = {}, counts = {} }
+        pending_gift_tips[sender_nick] = pending
+    end
+    if not pending.counts[section] then
+        pending.order[#pending.order + 1] = section
+    end
+    pending.counts[section] = (pending.counts[section] or 0) + 1
+    if CreateTimeEvent then
+        CreateTimeEvent("xrr_gift_tip", sender_nick, GIFT_TIP_WINDOW_S, flush_gift_tip, sender_nick)
+        if ResetTimeEvent then
+            ResetTimeEvent("xrr_gift_tip", sender_nick, GIFT_TIP_WINDOW_S)
+        end
+    else
+        flush_gift_tip(sender_nick)
+    end
+end
+
+function on_player_wounded_changed(netid, wounded, reason)
+    if wounded then
+        reason = nil
+    end
+    if SendScriptCallback then
+        SendScriptCallback("xrr_on_player_wounded_changed", netid, wounded, reason)
+    end
+end
+
+function on_actor_revived(reason, medkit_section, rescuer_name)
+    if not SendScriptCallback then
+        return
+    end
+    if rescuer_name and rescuer_name ~= "" then
+        SendScriptCallback("xrr_on_actor_revived", reason, medkit_section or "", rescuer_name)
+    else
+        SendScriptCallback("xrr_on_actor_revived", reason, medkit_section or "")
     end
 end

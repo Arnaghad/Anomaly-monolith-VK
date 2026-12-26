@@ -176,6 +176,7 @@ SERVER_ENTITY_DECLARE_BEGIN(CSE_ALifeItemWeapon, CSE_ALifeItem)
 		}
 	}; //struct grenade_count_t
 	grenade_count_t a_elapsed_grenades;
+	u8 m_cur_scope;
 
 	float m_fHitPower;
 	ALife::EHitType m_tHitType;

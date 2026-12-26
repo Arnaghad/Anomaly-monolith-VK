@@ -5,6 +5,7 @@
 #include "xrr_trade_ledger.h"
 
 #include <cmath>
+#include <optional>
 
 namespace xrr
 {
@@ -33,8 +34,59 @@ bool valid_parent_or_none(std::uint16_t id)
     return id == no_entity_id || is_leasable_id(id);
 }
 
+bool valid_peer_gift(const PeerGiftData& gift)
+{
+    if (gift.section.empty() || gift.section.size() > max_peer_gift_section_len ||
+        gift.section.find('\0') != std::string::npos)
+        return false;
+    if (gift.sender_nick.size() > max_peer_gift_nick_len ||
+        gift.sender_nick.find('\0') != std::string::npos)
+        return false;
+    if (!std::isfinite(gift.condition) || gift.condition < 0.f || gift.condition > 1.f ||
+        (gift.field_mask & ~peer_gift_known_mask) != 0)
+        return false;
+    if (!(gift.field_mask & item_state_ammo) && (gift.ammo_elapsed != 0 || gift.ammo_type != 0))
+        return false;
+    if (!(gift.field_mask & peer_gift_ammo_box) && gift.ammo_in_box != 0)
+        return false;
+    if (!(gift.field_mask & item_state_addons) && gift.addons_state != 0)
+        return false;
+    if (!(gift.field_mask & item_state_uses) && gift.remaining_uses != 0)
+        return false;
+    if (bool(gift.field_mask & item_state_scope) != !gift.scope_section.empty() ||
+        gift.scope_section.size() > max_item_scope_len || gift.scope_section.find('\0') != std::string::npos ||
+        ((gift.field_mask & item_state_scope) && !(gift.field_mask & item_state_addons)))
+        return false;
+    if (gift.field_mask & item_state_upgrades)
+    {
+        if (gift.upgrades.size() > max_item_state_upgrades)
+            return false;
+        for (const auto& upg : gift.upgrades)
+            if (upg.empty() || upg.size() > max_item_upgrade_len)
+                return false;
+    }
+    else if (!gift.upgrades.empty())
+        return false;
+    if (gift.field_mask & item_state_se_data)
+    {
+        if (gift.se_data.size() > max_item_se_data_bytes)
+            return false;
+    }
+    else if (!gift.se_data.empty())
+        return false;
+    return true;
+}
+
 bool valid_item_intent(const ItemIntent& intent)
 {
+    if (intent.op == ItemIntentOp::peer_give)
+    {
+        return valid_parent_or_none(intent.item_id) && intent.container_id == no_entity_id &&
+            intent.row.empty() && intent.request_id == 0 && intent.price == 0 &&
+            intent.gift.has_value() && valid_peer_gift(*intent.gift);
+    }
+    if (intent.gift.has_value())
+        return false;
     if (!is_leasable_id(intent.item_id) || !valid_parent_or_none(intent.container_id))
         return false;
     if (intent.op == ItemIntentOp::take)
@@ -122,6 +174,10 @@ bool valid_item_state(const ItemState& state)
         return false;
     if (!(state.field_mask & item_state_uses) && state.remaining_uses != 0)
         return false;
+    if (bool(state.field_mask & item_state_scope) != !state.scope_section.empty() ||
+        state.scope_section.size() > max_item_scope_len || state.scope_section.find('\0') != std::string::npos ||
+        ((state.field_mask & item_state_scope) && !(state.field_mask & item_state_addons)))
+        return false;
     if (state.field_mask & item_state_upgrades)
     {
         if (state.upgrades.size() > max_item_state_upgrades)
@@ -152,6 +208,42 @@ std::expected<WireBytes, const char*> encode_item_intent(const ItemIntent& inten
     writer.u8(static_cast<std::uint8_t>(intent.op));
     writer.u16(intent.item_id);
     writer.u16(intent.container_id);
+    if (intent.op == ItemIntentOp::peer_give)
+    {
+        const auto& g = *intent.gift;
+        writer.u64(g.target_player_id);
+        writer.string(g.sender_nick);
+        writer.string(g.section);
+        writer.f32(g.condition);
+        writer.u8(g.field_mask);
+        if (g.field_mask & item_state_ammo)
+        {
+            writer.u16(g.ammo_elapsed);
+            writer.u8(g.ammo_type);
+        }
+        if (g.field_mask & peer_gift_ammo_box)
+            writer.u16(g.ammo_in_box);
+        if (g.field_mask & item_state_addons)
+            writer.u8(g.addons_state);
+        if (g.field_mask & item_state_uses)
+            writer.u8(g.remaining_uses);
+        if (g.field_mask & item_state_upgrades)
+        {
+            writer.u8(static_cast<std::uint8_t>(g.upgrades.size()));
+            for (const auto& upg : g.upgrades)
+                writer.string(upg);
+        }
+        if (g.field_mask & item_state_se_data)
+        {
+            writer.u16(static_cast<std::uint16_t>(g.se_data.size()));
+            writer.bytes(g.se_data);
+        }
+        if (g.field_mask & item_state_scope)
+            writer.string(g.scope_section);
+        if (!writer.good())
+            return std::unexpected("xrRazom ITEM_INTENT exceeds wire limit");
+        return std::move(writer).take();
+    }
     if (is_trade_intent(intent.op))
     {
         writer.u32(intent.request_id);
@@ -172,6 +264,56 @@ std::expected<ItemIntent, const char*> decode_item_intent(std::span<const std::u
     intent.op = static_cast<ItemIntentOp>(reader.u8());
     intent.item_id = reader.u16();
     intent.container_id = reader.u16();
+    if (intent.op == ItemIntentOp::peer_give)
+    {
+        PeerGiftData g;
+        g.target_player_id = reader.u64();
+        g.sender_nick = reader.string();
+        g.section = reader.string();
+        g.condition = reader.f32();
+        g.field_mask = reader.u8();
+        if (!reader.good() || (g.field_mask & ~peer_gift_known_mask) != 0)
+            return std::unexpected("Invalid xrRazom ITEM_INTENT peer_give field mask");
+        if (g.field_mask & item_state_ammo)
+        {
+            g.ammo_elapsed = reader.u16();
+            g.ammo_type = reader.u8();
+        }
+        if (g.field_mask & peer_gift_ammo_box)
+            g.ammo_in_box = reader.u16();
+        if (g.field_mask & item_state_addons)
+            g.addons_state = reader.u8();
+        if (g.field_mask & item_state_uses)
+            g.remaining_uses = reader.u8();
+        if (g.field_mask & item_state_upgrades)
+        {
+            const auto count = reader.u8();
+            if (!reader.good() || count > max_item_state_upgrades)
+                return std::unexpected("Invalid xrRazom ITEM_INTENT peer_give upgrade count");
+            g.upgrades.reserve(count);
+            for (std::uint8_t i = 0; i < count; ++i)
+            {
+                const auto upg = reader.string();
+                if (!reader.good() || upg.empty() || upg.size() > max_item_upgrade_len)
+                    return std::unexpected("Invalid xrRazom ITEM_INTENT peer_give upgrade");
+                g.upgrades.emplace_back(upg);
+            }
+        }
+        if (g.field_mask & item_state_se_data)
+        {
+            const auto size = reader.u16();
+            if (!reader.good() || size > max_item_se_data_bytes)
+                return std::unexpected("Invalid xrRazom ITEM_INTENT peer_give se_data size");
+            const auto blob = reader.bytes(size);
+            g.se_data.assign(blob.begin(), blob.end());
+        }
+        if (g.field_mask & item_state_scope)
+            g.scope_section = reader.string();
+        intent.gift = std::move(g);
+        if (!reader.finished() || !valid_item_intent(intent))
+            return std::unexpected("Invalid xrRazom ITEM_INTENT peer_give fields");
+        return intent;
+    }
     if (is_trade_intent(intent.op))
     {
         intent.request_id = reader.u32();
@@ -302,6 +444,8 @@ std::expected<WireBytes, const char*> encode_item_state(const ItemState& state)
             writer.u16(static_cast<std::uint16_t>(state.se_data.size()));
             writer.bytes(state.se_data);
         }
+        if (state.field_mask & item_state_scope)
+            writer.string(state.scope_section);
     }
     if (!writer.good())
         return std::unexpected("xrRazom ITEM_STATE exceeds wire limit");
@@ -352,6 +496,8 @@ std::expected<ItemState, const char*> decode_item_state(std::span<const std::uin
             const auto blob = reader.bytes(size);
             state.se_data.assign(blob.begin(), blob.end());
         }
+        if (state.field_mask & item_state_scope)
+            state.scope_section = reader.string();
     }
     if (!reader.finished() || !valid_item_state(state))
         return std::unexpected("Invalid xrRazom ITEM_STATE packet");
