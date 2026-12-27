@@ -47,4 +47,5 @@ VoiceMode xrr_voice_mode();
 std::string_view xrr_voice_device();
 
 void register_settings_commands(void (*on_changed)(), bool (*is_session_connected)() = nullptr);
+void set_xrr_steam_initial_flag(bool enabled);
 } // namespace xrr

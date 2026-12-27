@@ -1,4 +1,5 @@
 #include "xrr_transport.h"
+#include "xrr_wine_steam_overlay.h"
 
 #include <algorithm>
 #include <cctype>
@@ -69,12 +70,26 @@ std::string extract_json_library_path(const std::filesystem::path& json_path)
 
 void prepare_steam_overlay_env(std::uint32_t app_id)
 {
+#ifdef _WIN32
+    wine_overlay::prepare_env_for_steam_overlay(
+        app_id, /*set_app_id=*/true, /*inject_ld_preload_for_child=*/false);
+#else
     const std::string app_str = std::to_string(app_id);
-    set_env_str_impl("SteamAppId", app_str.c_str());
-    set_env_str_impl("SteamGameId", app_str.c_str());
-    set_env_str_impl("SteamOverlayGameId", app_str.c_str());
+    const auto updates = overlay_detail::resolve_steam_env_values(
+        app_str,
+        /*set_app_id=*/true,
+        get_env_str_impl("SteamAppId"),
+        get_env_str_impl("SteamGameId"),
+        get_env_str_impl("SteamOverlayGameId"));
+    if (updates.steam_app_id)
+        set_env_str_impl("SteamAppId", updates.steam_app_id->c_str());
+    if (updates.steam_game_id)
+        set_env_str_impl("SteamGameId", updates.steam_game_id->c_str());
+    if (updates.steam_overlay_game_id)
+        set_env_str_impl("SteamOverlayGameId", updates.steam_overlay_game_id->c_str());
     if (get_env_str_impl("DISABLE_VK_LAYER_VALVE_steam_overlay_1") != "1")
         set_env_str_impl("ENABLE_VK_LAYER_VALVE_steam_overlay_1", "1");
+#endif
 }
 
 std::string find_linux_steam_overlay_so()
@@ -122,6 +137,17 @@ std::string find_linux_steam_overlay_so()
 bool try_load_steam_overlay_runtime(std::string& out_detail)
 {
 #ifdef _WIN32
+    if (wine_overlay::is_running_under_wine())
+    {
+        if (wine_overlay::has_linux_overlay_preloaded())
+        {
+            out_detail = "gameoverlayrenderer.so preloaded (Wine/Proton)";
+            return true;
+        }
+        out_detail = "gameoverlayrenderer.so not preloaded in Wine/Proton (restart required)";
+        return false;
+    }
+
     if (GetModuleHandleW(L"GameOverlayRenderer64.dll") != nullptr)
     {
         out_detail = "GameOverlayRenderer64.dll already loaded";
@@ -325,6 +351,9 @@ struct SteamApiTable
     void (S_CALLTYPE *ISteamFriends_ActivateGameOverlayInviteDialogConnectString)(ISteamFriends*, const char*) = nullptr;
     bool (S_CALLTYPE *ISteamFriends_InviteUserToGame)(ISteamFriends*, uint64_steamid, const char*) = nullptr;
 
+    ISteamClient* (S_CALLTYPE *SteamClient)() = nullptr;
+    ISteamUtils* (S_CALLTYPE *ISteamClient_GetISteamUtils)(ISteamClient*, HSteamPipe, const char*) = nullptr;
+
     ISteamUtils* (S_CALLTYPE *SteamUtils_v011)() = nullptr;
     bool (S_CALLTYPE *ISteamUtils_IsOverlayEnabled)(ISteamUtils*) = nullptr;
     void (S_CALLTYPE *ISteamUtils_SetOverlayNotificationPosition)(ISteamUtils*, ENotificationPosition) = nullptr;
@@ -413,6 +442,8 @@ struct SteamApiTable
         bind(lib, "SteamAPI_ISteamFriends_ActivateGameOverlayInviteDialog", ISteamFriends_ActivateGameOverlayInviteDialog);
         bind(lib, "SteamAPI_ISteamFriends_ActivateGameOverlayInviteDialogConnectString", ISteamFriends_ActivateGameOverlayInviteDialogConnectString);
         bind(lib, "SteamAPI_ISteamFriends_InviteUserToGame", ISteamFriends_InviteUserToGame);
+        bind(lib, "SteamClient", SteamClient);
+        bind(lib, "SteamAPI_ISteamClient_GetISteamUtils", ISteamClient_GetISteamUtils);
         bind(lib, "SteamAPI_SteamUtils_v011", SteamUtils_v011);
         bind(lib, "SteamAPI_ISteamUtils_IsOverlayEnabled", ISteamUtils_IsOverlayEnabled);
         bind(lib, "SteamAPI_ISteamUtils_SetOverlayNotificationPosition", ISteamUtils_SetOverlayNotificationPosition);
@@ -485,6 +516,7 @@ public:
         initialized_ = true;
 
 #ifdef _WIN32
+        if (!wine_overlay::is_running_under_wine())
         {
             std::string overlay_detail;
             try_load_steam_overlay_runtime(overlay_detail);
@@ -498,6 +530,11 @@ public:
         sockets_ = api_.SteamNetworkingSockets_v013();
         utils_ = api_.SteamNetworkingUtils_v004();
         steam_utils_ = api_.SteamUtils_v011 ? api_.SteamUtils_v011() : nullptr;
+        if (!steam_utils_ && api_.SteamClient && api_.ISteamClient_GetISteamUtils)
+        {
+            if (ISteamClient* client = api_.SteamClient())
+                steam_utils_ = api_.ISteamClient_GetISteamUtils(client, pipe_, "SteamUtils010");
+        }
         matchmaking_ = api_.SteamMatchmaking_v009 ? api_.SteamMatchmaking_v009() : nullptr;
         apps_ = api_.SteamApps_v009 ? api_.SteamApps_v009() : nullptr;
         if (!sockets_ || !utils_)

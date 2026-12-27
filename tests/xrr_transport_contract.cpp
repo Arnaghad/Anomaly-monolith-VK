@@ -1,8 +1,49 @@
 #include "net/xrr_lan_session.h"
 #include "net/xrr_transport.h"
+#include "net/xrr_wine_steam_overlay.h"
 
+#include <cstdlib>
 #include <iostream>
+#include <optional>
 #include <string>
+
+namespace
+{
+struct ScopedEnv
+{
+    const char* key;
+    std::optional<std::string> prev;
+
+    explicit ScopedEnv(const char* k) : key(k)
+    {
+#ifdef _WIN32
+        const std::string v = xrr::wine_overlay::get_env_prefer_unix(k);
+        if (!v.empty())
+            prev = v;
+#else
+        if (const char* v = std::getenv(k))
+            prev = std::string(v);
+#endif
+    }
+
+    ~ScopedEnv()
+    {
+        set(prev ? prev->c_str() : nullptr);
+    }
+
+    void set(const char* v) const
+    {
+#ifdef _WIN32
+        xrr::wine_overlay::set_env_win_and_unix(key, v);
+#else
+        if (v)
+            setenv(key, v, 1);
+        else
+            unsetenv(key);
+#endif
+    }
+};
+} // namespace
 
 int main()
 {
@@ -80,6 +121,112 @@ int main()
     {
         std::cerr << "expected steamworks headers to be compiled in\n";
         return 1;
+    }
+
+    // Pure Wine/Proton Steam overlay helper contracts.
+    {
+        const std::string json =
+            R"({"layer":{"library_path":"\/home\/user\/.local\/share\/Steam\/steamrt64\/steamoverlayvulkanlayer.so"}})";
+        const std::string lib = xrr::overlay_detail::extract_vulkan_layer_library_path(json);
+        if (lib != "/home/user/.local/share/Steam/steamrt64/steamoverlayvulkanlayer.so")
+        {
+            std::cerr << "extract_vulkan_layer_library_path failed: " << lib << '\n';
+            return 1;
+        }
+        if (xrr::overlay_detail::posix_dirname(lib) != "/home/user/.local/share/Steam/steamrt64" ||
+            xrr::overlay_detail::posix_dirname("/a") != "/" ||
+            xrr::overlay_detail::posix_dirname("bare") != "")
+        {
+            std::cerr << "posix_dirname failed\n";
+            return 1;
+        }
+        if (xrr::overlay_detail::prepend_colon_entry_if_missing(
+                "/lib/foo.so", "/steam/gameoverlayrenderer.so", "gameoverlayrenderer.so") !=
+                "/steam/gameoverlayrenderer.so:/lib/foo.so" ||
+            xrr::overlay_detail::prepend_colon_entry_if_missing(
+                "/other/gameoverlayrenderer.so:/lib/foo.so", "/steam/gameoverlayrenderer.so", "gameoverlayrenderer.so") !=
+                "/other/gameoverlayrenderer.so:/lib/foo.so")
+        {
+            std::cerr << "prepend_colon_entry_if_missing failed\n";
+            return 1;
+        }
+        if (xrr::overlay_detail::append_colon_entry_if_missing("/a:/b", "/c") != "/a:/b:/c" ||
+            xrr::overlay_detail::append_colon_entry_if_missing("/a:/b", "/b") != "/a:/b" ||
+            xrr::overlay_detail::append_colon_entry_if_missing("/a:/b2", "/b") != "/a:/b2:/b")
+        {
+            std::cerr << "append_colon_entry_if_missing failed\n";
+            return 1;
+        }
+        if (xrr::overlay_detail::posix_path_to_wine_z_path("/home/u/lib.so") != "Z:\\home\\u\\lib.so")
+        {
+            std::cerr << "posix_path_to_wine_z_path failed\n";
+            return 1;
+        }
+        const auto shortcut = xrr::overlay_detail::resolve_steam_env_values(
+            "41700", true, "0", "12345678901234567890", "");
+        if (shortcut.steam_app_id != "41700" ||
+            shortcut.steam_game_id.has_value() ||
+            shortcut.steam_overlay_game_id != "12345678901234567890")
+        {
+            std::cerr << "resolve_steam_env_values did not preserve shortcut GameId\n";
+            return 1;
+        }
+        const auto no_app = xrr::overlay_detail::resolve_steam_env_values(
+            "41700", false, "", "", "0");
+        if (no_app.steam_app_id.has_value() ||
+            no_app.steam_game_id != "41700" ||
+            no_app.steam_overlay_game_id != "41700")
+        {
+            std::cerr << "resolve_steam_env_values set_app_id=false failed\n";
+            return 1;
+        }
+    }
+
+    // prepare_steam_overlay_env must preserve non-zero shortcut SteamGameId / SteamOverlayGameId.
+    {
+        ScopedEnv e_app("SteamAppId");
+        ScopedEnv e_game("SteamGameId");
+        ScopedEnv e_ov("SteamOverlayGameId");
+        ScopedEnv e_en("ENABLE_VK_LAYER_VALVE_steam_overlay_1");
+        ScopedEnv e_dis("DISABLE_VK_LAYER_VALVE_steam_overlay_1");
+
+        e_app.set("0");
+        e_game.set("12345678901234567890");
+        e_ov.set(nullptr);
+        e_en.set(nullptr);
+        e_dis.set(nullptr);
+        xrr::prepare_steam_overlay_env(41700u);
+        const char* app = std::getenv("SteamAppId");
+        const char* game = std::getenv("SteamGameId");
+        const char* ov = std::getenv("SteamOverlayGameId");
+        const char* en = std::getenv("ENABLE_VK_LAYER_VALVE_steam_overlay_1");
+        if (!app || std::string(app) != "41700" ||
+            !game || std::string(game) != "12345678901234567890" ||
+            !ov || std::string(ov) != "12345678901234567890" ||
+            !en || std::string(en) != "1")
+        {
+            std::cerr << "prepare_steam_overlay_env failed to preserve non-zero GameId\n";
+            return 1;
+        }
+
+        e_app.set(nullptr);
+        e_game.set(nullptr);
+        e_ov.set("0");
+        e_en.set(nullptr);
+        e_dis.set("1");
+        xrr::prepare_steam_overlay_env(41700u);
+        app = std::getenv("SteamAppId");
+        game = std::getenv("SteamGameId");
+        ov = std::getenv("SteamOverlayGameId");
+        en = std::getenv("ENABLE_VK_LAYER_VALVE_steam_overlay_1");
+        if (!app || std::string(app) != "41700" ||
+            !game || std::string(game) != "41700" ||
+            !ov || std::string(ov) != "41700" ||
+            (en && en[0] != '\0'))
+        {
+            std::cerr << "prepare_steam_overlay_env empty/disabled case failed\n";
+            return 1;
+        }
     }
 
     // Without an active Steam client or adjacent runtime library, init must fail cleanly.

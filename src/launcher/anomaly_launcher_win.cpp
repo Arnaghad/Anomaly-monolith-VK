@@ -26,6 +26,8 @@ using std::min;
 #include <string>
 #include <vector>
 
+#include "../xrGame/xrRazom/net/xrr_wine_steam_overlay.h"
+
 namespace fs = std::filesystem;
 using namespace xray::launcher;
 
@@ -457,15 +459,21 @@ bool should_enable_steam_overlay_env(const fs::path& root_dir)
 
 void prepare_steam_overlay_env_for_child(const fs::path& root_dir)
 {
-    if (!should_enable_steam_overlay_env(root_dir))
+    const bool want_xrrazom_steam = should_enable_steam_overlay_env(root_dir);
+    const bool has_steam_env =
+        !xrr::overlay_detail::is_empty_or_zero(xrr::wine_overlay::get_env_prefer_unix("SteamAppId")) ||
+        !xrr::overlay_detail::is_empty_or_zero(xrr::wine_overlay::get_env_prefer_unix("SteamGameId")) ||
+        !xrr::overlay_detail::is_empty_or_zero(xrr::wine_overlay::get_env_prefer_unix("SteamOverlayGameId"));
+    if (!want_xrrazom_steam && !has_steam_env)
         return;
-    SetEnvironmentVariableW(L"SteamAppId", L"41700");
-    SetEnvironmentVariableW(L"SteamGameId", L"41700");
-    SetEnvironmentVariableW(L"SteamOverlayGameId", L"41700");
-    wchar_t disabled_buf[8]{};
-    const DWORD n = GetEnvironmentVariableW(L"DISABLE_VK_LAYER_VALVE_steam_overlay_1", disabled_buf, 8);
-    if (n == 0 || std::wcscmp(disabled_buf, L"1") != 0)
-        SetEnvironmentVariableW(L"ENABLE_VK_LAYER_VALVE_steam_overlay_1", L"1");
+
+    const bool injected = xrr::wine_overlay::prepare_env_for_steam_overlay(
+        41700u, want_xrrazom_steam, /*inject_ld_preload_for_child=*/true);
+    if (xrr::wine_overlay::is_running_under_wine() &&
+        (injected || xrr::wine_overlay::has_linux_overlay_preloaded()))
+    {
+        xrr::wine_overlay::set_env_win_and_unix("XRAY_STEAM_OVERLAY_BOOTSTRAPPED", "1");
+    }
 }
 
 void on_play_clicked(LauncherApp& app)

@@ -8,6 +8,13 @@
 #include "stdafx.h"
 #ifdef XRAY_ENABLE_XRRAZOM
 #include "../xrGame/xrRazom/xrr_engine_session.h"
+#ifdef _WIN32
+#include "../xrGame/xrRazom/net/xrr_wine_steam_overlay.h"
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+#endif
 #endif
 #include "IGame_Level.h"
 #include "IGame_Persistent.h"
@@ -1409,10 +1416,25 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 		Startup();
 		Core._destroy();
 
+#ifndef DEDICATED_SERVER
+#if defined(NO_MULTI_INSTANCES) && defined(_WIN32)
+		// Delete application presence mutex before spawning any relaunched instance
+		if (hCheckPresenceMutex)
+		{
+			CloseHandle(hCheckPresenceMutex);
+			hCheckPresenceMutex = NULL;
+		}
+#endif
+#endif // DEDICATED_SERVER
 #ifdef _WIN32
 		// check for need to execute something external
 		if (/*xr_strlen(g_sLaunchOnExit_params) && */xr_strlen(g_sLaunchOnExit_app))
 		{
+#ifdef XRAY_ENABLE_XRRAZOM
+			xrr::wine_overlay::set_env_win_and_unix("XRAY_STEAM_OVERLAY_BOOTSTRAPPED", nullptr);
+#else
+			SetEnvironmentVariableA("XRAY_STEAM_OVERLAY_BOOTSTRAPPED", nullptr);
+#endif
 			//CreateProcess need to return results to next two structures
 			STARTUPINFO si;
 			PROCESS_INFORMATION pi;
@@ -1421,15 +1443,15 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 			ZeroMemory(&pi, sizeof(pi));
 			//We use CreateProcess to setup working folder
 			char const* temp_wf = (xr_strlen(g_sLaunchWorkingFolder) > 0) ? g_sLaunchWorkingFolder : NULL;
-			CreateProcess(g_sLaunchOnExit_app, g_sLaunchOnExit_params, NULL, NULL, FALSE, 0, NULL,
-			              temp_wf, &si, &pi);
+			if (CreateProcess(g_sLaunchOnExit_app, g_sLaunchOnExit_params, NULL, NULL, FALSE, 0, NULL,
+			                  temp_wf, &si, &pi))
+			{
+				CloseHandle(pi.hThread);
+				CloseHandle(pi.hProcess);
+			}
 		}
 #endif
 #ifndef DEDICATED_SERVER
-#if defined(NO_MULTI_INSTANCES) && defined(_WIN32)
-		// Delete application presence mutex
-		CloseHandle(hCheckPresenceMutex);
-#endif
 	}
 	// here damn_keys_filter class instanse will be destroyed
 #endif // DEDICATED_SERVER
@@ -1467,7 +1489,6 @@ extern BOOL DllMainXrPhysics(HANDLE hModule, DWORD ul_reason_for_call, LPVOID lp
 //extern BOOL DllMainXrRenderR4(HANDLE hModule, DWORD  ul_reason_for_call, LPVOID lpReserved);
 
 #ifdef _WIN32
-#ifdef _WIN32
 ENGINE_API void xr_request_relaunch_self()
 {
 	GetModuleFileNameA(nullptr, g_sLaunchOnExit_app, sizeof(g_sLaunchOnExit_app));
@@ -1477,6 +1498,135 @@ ENGINE_API void xr_request_relaunch_self()
 	Engine.Event.Defer("KERNEL:disconnect");
 	Engine.Event.Defer("KERNEL:quit");
 }
+
+#ifdef XRAY_ENABLE_XRRAZOM
+static bool xrr_maybe_relaunch_wine_for_steam_overlay(const char* lpCmdLine, int& out_exit_code)
+{
+	if (!xrr::wine_overlay::is_running_under_wine())
+		return false;
+	if (!xrr::wine_overlay::get_env_prefer_unix("XRAY_STEAM_OVERLAY_BOOTSTRAPPED").empty() ||
+	    !xrr::wine_overlay::get_env_prefer_unix("XRAY_NO_STEAM_OVERLAY_REEXEC").empty())
+		return false;
+
+	const std::string_view cmd(lpCmdLine ? lpCmdLine : "");
+	if (cmd.find("-parity-probe") != std::string_view::npos ||
+	    cmd.find("-batch_benchmark") != std::string_view::npos ||
+	    cmd.find("-openautomate") != std::string_view::npos ||
+	    cmd.find("-dedicated") != std::string_view::npos)
+		return false;
+
+	if (xrr::wine_overlay::get_unix_env("DISPLAY").empty() &&
+	    xrr::wine_overlay::get_unix_env("WAYLAND_DISPLAY").empty())
+		return false;
+
+	std::string ltx_name = "user.ltx";
+	if (auto pos = cmd.find("-ltx "); pos != std::string_view::npos)
+	{
+		pos += 5;
+		while (pos < cmd.size() && (cmd[pos] == ' ' || cmd[pos] == '\t'))
+			++pos;
+		const bool quoted = (pos < cmd.size() && cmd[pos] == '"');
+		if (quoted)
+			++pos;
+		const auto end = quoted ? cmd.find('"', pos) : cmd.find_first_of(" \t", pos);
+		if (pos < cmd.size())
+		{
+			std::string parsed = std::string(cmd.substr(pos, end == std::string_view::npos ? std::string_view::npos : end - pos));
+			if (!parsed.empty())
+			{
+				if (parsed.find('.') == std::string::npos)
+					parsed += ".ltx";
+				ltx_name = std::move(parsed);
+			}
+		}
+	}
+
+	std::vector<std::filesystem::path> ltx_candidates;
+	const std::wstring ltx_w = xrr::wine_overlay::utf8_to_wide_local(ltx_name);
+	if (!ltx_w.empty())
+	{
+		ltx_candidates.push_back(std::filesystem::path(L"appdata") / ltx_w);
+		ltx_candidates.push_back(std::filesystem::path(ltx_w));
+		wchar_t exe_buf[MAX_PATH * 4]{};
+		const DWORD exe_len = GetModuleFileNameW(nullptr, exe_buf, static_cast<DWORD>(std::size(exe_buf)));
+		if (exe_len > 0 && exe_len < std::size(exe_buf))
+		{
+			const std::filesystem::path exe_dir = std::filesystem::path(std::wstring(exe_buf, exe_len)).parent_path();
+			ltx_candidates.push_back(exe_dir.parent_path() / L"appdata" / ltx_w);
+		}
+	}
+
+	bool online = true;
+	bool steam = false;
+	std::error_code ec;
+	for (const auto& ltx_path : ltx_candidates)
+	{
+		if (!std::filesystem::is_regular_file(ltx_path, ec))
+			continue;
+		std::ifstream in(ltx_path);
+		if (!in)
+			continue;
+		std::string line;
+		while (std::getline(in, line))
+		{
+			parse_xrr_ltx_bool(line, "xrr_online", online);
+			parse_xrr_ltx_bool(line, "xrr_steam", steam);
+		}
+		break;
+	}
+
+	const bool want_xrrazom_steam = online && steam;
+	const bool has_steam_env =
+		!xrr::overlay_detail::is_empty_or_zero(xrr::wine_overlay::get_env_prefer_unix("SteamAppId")) ||
+		!xrr::overlay_detail::is_empty_or_zero(xrr::wine_overlay::get_env_prefer_unix("SteamGameId")) ||
+		!xrr::overlay_detail::is_empty_or_zero(xrr::wine_overlay::get_env_prefer_unix("SteamOverlayGameId"));
+	if (!want_xrrazom_steam && !has_steam_env)
+		return false;
+
+	if (xrr::wine_overlay::has_linux_overlay_preloaded())
+	{
+		xrr::wine_overlay::prepare_env_for_steam_overlay(
+			41700u, want_xrrazom_steam, /*inject_ld_preload_for_child=*/false);
+		return false;
+	}
+
+	if (!xrr::wine_overlay::prepare_env_for_steam_overlay(
+			41700u, want_xrrazom_steam, /*inject_ld_preload_for_child=*/true))
+		return false;
+
+	xrr::wine_overlay::set_env_win_and_unix("XRAY_STEAM_OVERLAY_BOOTSTRAPPED", "1");
+
+	wchar_t self_path[MAX_PATH * 4]{};
+	const DWORD self_len = GetModuleFileNameW(nullptr, self_path, static_cast<DWORD>(std::size(self_path)));
+	if (self_len == 0 || self_len >= std::size(self_path))
+		return false;
+
+	const wchar_t* raw_cmd = GetCommandLineW();
+	std::vector<wchar_t> cmd_buf;
+	if (raw_cmd && *raw_cmd)
+	{
+		const std::size_t len = wcslen(raw_cmd);
+		cmd_buf.assign(raw_cmd, raw_cmd + len + 1);
+	}
+	else
+	{
+		cmd_buf.assign(self_path, self_path + self_len + 1);
+	}
+
+	STARTUPINFOW si{};
+	si.cb = sizeof(si);
+	PROCESS_INFORMATION pi{};
+	if (!CreateProcessW(self_path, cmd_buf.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &si, &pi))
+		return false;
+
+	WaitForSingleObject(pi.hProcess, INFINITE);
+	DWORD child_code = 0;
+	GetExitCodeProcess(pi.hProcess, &child_code);
+	CloseHandle(pi.hThread);
+	CloseHandle(pi.hProcess);
+	out_exit_code = static_cast<int>(child_code);
+	return true;
+}
 #endif
 
 int APIENTRY WinMain(HINSTANCE hInstance,
@@ -1484,6 +1634,13 @@ int APIENTRY WinMain(HINSTANCE hInstance,
                      char* lpCmdLine,
                      int nCmdShow)
 {
+#ifdef XRAY_ENABLE_XRRAZOM
+	{
+		int relaunch_rc = 0;
+		if (xrr_maybe_relaunch_wine_for_steam_overlay(lpCmdLine, relaunch_rc))
+			return relaunch_rc;
+	}
+#endif
 	// LuaJIT 2.1 GC64 uses full 47-bit user-space addressing; no low-2GB pre-reservation needed.
 
 	// Enable per-monitor DPI awareness so GetMonitorInfo returns real pixel sizes.

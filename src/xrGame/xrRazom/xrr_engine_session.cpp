@@ -2114,6 +2114,7 @@ std::optional<std::uint64_t> pending_steam_join;
 std::optional<std::uint64_t> pending_cli_lobby_join;
 std::uint64_t active_steam_host_id = 0;
 bool last_steam_overlay_active = false;
+bool last_steam_overlay_enabled = false;
 std::size_t last_presence_party_size = 0;
 bool cli_connect_checked = false;
 HostIdLeaseBook host_leases;
@@ -4333,6 +4334,7 @@ bool tick_creature_sync()
 void clear_steam_overlay_input_state()
 {
     last_steam_overlay_active = false;
+    last_steam_overlay_enabled = false;
     if (pInput)
         pInput->set_steam_overlay_active(false);
 }
@@ -8074,12 +8076,14 @@ void preinit_steam_for_overlay()
         steam_transport = create_steam_transport(steam_cop_app_id, steam_init_error);
         if (steam_transport)
         {
+            set_xrr_steam_initial_flag(true);
             session.attach_external_transport(steam_transport.get());
             std::string overlay_detail;
             const bool overlay_rt = try_load_steam_overlay_runtime(overlay_detail);
+            last_steam_overlay_enabled = steam_transport->is_overlay_enabled();
             Msg("[xrRazom] Early Steam init ready (AppID %u, steam64=%llu, overlay_rt=%d '%s', overlay_enabled=%d)",
                 steam_cop_app_id, static_cast<unsigned long long>(steam_transport->steam_id()),
-                int(overlay_rt), overlay_detail.c_str(), int(steam_transport->is_overlay_enabled()));
+                int(overlay_rt), overlay_detail.c_str(), int(last_steam_overlay_enabled));
         }
         else
         {
@@ -8187,6 +8191,10 @@ void poll_lan()
             Msg("[xrRazom] Steam overlay join requested -> host=%llu",
                 static_cast<unsigned long long>(*join_id));
         }
+        const bool ov_enabled = steam_transport->is_overlay_enabled();
+        if (ov_enabled && !last_steam_overlay_enabled)
+            Msg("[xrRazom] Steam overlay attached (ISteamUtils::IsOverlayEnabled=1)");
+        last_steam_overlay_enabled = ov_enabled;
         const bool ov_active = steam_transport->is_overlay_active();
         if (ov_active != last_steam_overlay_active)
         {

@@ -131,6 +131,7 @@ public:
 
 bool xrr_online_enabled() { return g_xrr_flags.test(xrr_flag_online) != FALSE; }
 bool xrr_steam_enabled() { return g_xrr_flags.test(xrr_flag_steam) != FALSE; }
+void set_xrr_steam_initial_flag(bool enabled) { g_xrr_flags.set(xrr_flag_steam, enabled ? TRUE : FALSE); }
 bool xrr_host_steam_enabled() { return g_xrr_flags.test(xrr_flag_host_steam) != FALSE; }
 bool xrr_allow_save_load() { return g_xrr_flags.test(xrr_flag_allow_save_load) != FALSE; }
 bool xrr_allow_level_change() { return g_xrr_flags.test(xrr_flag_allow_level_change) != FALSE; }
