@@ -8,7 +8,7 @@
 
 #include "../../xrCDB/Frustum.h"
 
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 #include "../xrRenderDX10/StateManager/dx10StateManager.h"
 #include "../xrRenderDX10/StateManager/dx10ShaderResourceStateCache.h"
 #endif	USE_DX10
@@ -20,7 +20,7 @@ void CBackend::OnFrameEnd()
 	if (!g_dedicated_server)
 #endif
 	{
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 		HW.pContext->ClearState();
 		Invalidate();
 #else	//	USE_DX10
@@ -45,7 +45,7 @@ void CBackend::OnFrameBegin()
 #endif
 	{
 		PGO(Msg("PGO:*****frame[%d]*****",RDEVICE.dwFrame));
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 		Invalidate();
 		//	DX9 sets base rt nd base zb by default
 		RImplementation.rmNormal();
@@ -76,11 +76,11 @@ void CBackend::Invalidate()
 	state = NULL;
 	ps = NULL;
 	vs = NULL;
-#if defined(USE_DX10) || defined(USE_DX11)	
+#if (RENDER >= R_R3)	
 	gs = NULL;
 #endif
 	
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 	hs = 0;
 	ds = 0;
 	cs = 0;
@@ -110,7 +110,7 @@ void CBackend::Invalidate()
 	//	transform setting handlers should be unmapped too.
 	xforms.unmap();
 
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	m_pInputLayout = NULL;
 	m_PrimitiveTopology = D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;
 	m_bChangedRTorZB = false;
@@ -120,7 +120,7 @@ void CBackend::Invalidate()
 		m_aPixelConstants[i] = 0;
 		m_aVertexConstants[i] = 0;
 		m_aGeometryConstants[i] = 0;
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 		m_aHullConstants[i] = 0;
 		m_aDomainConstants[i] = 0;
 		m_aComputeConstants[i] = 0;
@@ -134,7 +134,7 @@ void CBackend::Invalidate()
 	SRVSManager.ResetDeviceState();
 
 	for (u32 gs_it = 0; gs_it < mtMaxGeometryShaderTextures;) textures_gs[gs_it++] = 0;
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 	for (u32 hs_it = 0; hs_it < mtMaxHullShaderTextures;) textures_hs[hs_it++] = 0;
 	for (u32 ds_it = 0; ds_it < mtMaxDomainShaderTextures;) textures_ds[ds_it++] = 0;
 	for (u32 cs_it = 0; cs_it < mtMaxComputeShaderTextures;) textures_cs[cs_it++] = 0;
@@ -150,7 +150,7 @@ void CBackend::Invalidate()
 
 void CBackend::set_ClipPlanes(u32 _enable, Fplane* _planes /*=NULL */, u32 count/* =0*/)
 {
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	//	TODO: DX10: Implement in the corresponding vertex shaders
 	//	Use this to set up location, were shader setup code will get data
 	//VERIFY(!"CBackend::set_ClipPlanes not implemented!");
@@ -191,7 +191,7 @@ void CBackend::set_ClipPlanes(u32 _enable, Fmatrix* _xform /*=NULL */, u32 fmask
 	if (0 == HW.Caps.geometry.dwClipPlanes) return;
 	if (!_enable)
 	{
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 		//	TODO: DX10: Implement in the corresponding vertex shaders
 		//	Use this to set up location, were shader setup code will get data
 		//VERIFY(!"CBackend::set_ClipPlanes not implemented!");
@@ -213,9 +213,9 @@ void CBackend::set_Textures(STextureList* _T)
 	//	If resources weren't set at all we should clear from resource #0.
 	int _last_ps = -1;
 	int _last_vs = -1;
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	int _last_gs = -1;
-#	ifdef USE_DX11
+#	if (RENDER == R_R4)
 	int _last_hs = -1;
 	int _last_ds = -1;
 	int _last_cs = -1;
@@ -251,7 +251,7 @@ void CBackend::set_Textures(STextureList* _T)
 			}
 		}
 		else
-#if	defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 			if (load_id < CTexture::rstGeometry)
 #endif	//	UDE_DX10
 		{
@@ -275,7 +275,7 @@ void CBackend::set_Textures(STextureList* _T)
 				}
 			}
 		}
-#if	defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 			else if (load_id < CTexture::rstHull)
 			{
 				//	Set up pixel shader resources
@@ -298,7 +298,7 @@ void CBackend::set_Textures(STextureList* _T)
 					}
 				}
 			}
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 			else if (load_id < CTexture::rstDomain)
 			{
 				//	Set up pixel shader resources
@@ -379,7 +379,7 @@ void CBackend::set_Textures(STextureList* _T)
 			continue;
 
 		textures_ps[_last_ps] = 0;
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 		//	TODO: DX10: Optimise: set all resources at once
 		ID3DShaderResourceView* pRes = 0;
 		//HW.pDevice->PSSetShaderResources(_last_ps, 1, &pRes);
@@ -395,7 +395,7 @@ void CBackend::set_Textures(STextureList* _T)
 			continue;
 
 		textures_vs[_last_vs] = 0;
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 		//	TODO: DX10: Optimise: set all resources at once
 		ID3DShaderResourceView* pRes = 0;
 		//HW.pDevice->VSSetShaderResources(_last_vs, 1, &pRes);
@@ -405,7 +405,7 @@ void CBackend::set_Textures(STextureList* _T)
 #endif	//	USE_DX10
 	}
 
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	// clear remaining stages (VS)
 	for (++_last_gs; _last_gs < mtMaxGeometryShaderTextures; _last_gs++)
 	{
@@ -419,7 +419,7 @@ void CBackend::set_Textures(STextureList* _T)
 		//HW.pDevice->GSSetShaderResources(_last_gs, 1, &pRes);
 		SRVSManager.SetGSResource(_last_gs, pRes);
 	}
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 	for (++_last_hs; _last_hs < mtMaxHullShaderTextures; _last_hs++)
 	{
 		if (!textures_hs[_last_hs])

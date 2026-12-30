@@ -359,5 +359,17 @@ private:
 };
 
 IC CKinematics* PCKinematics(iRender_Visual* V) { return V ? (CKinematics*)V->dcast_PKinematics() : 0; }
+
+#ifndef XRAY_NATIVE_R5
+IC ref_shader xrRender_wallmark_shader(const CSkeletonWallmark* wm) { return const_cast<CSkeletonWallmark*>(wm)->Shader(); }
+IC void xrRender_kinematics_add_wallmark(CKinematics* K, const Fmatrix* parent, const Fvector3& start, const Fvector3& dir, ref_shader sh, float size, float ttl = 0.f)
+{
+	K->AddWallmark(parent, start, dir, sh, size, ttl);
+}
+IC void xrRender_kinematics_render_wallmark(CKinematics* K, intrusive_ptr<CSkeletonWallmark> wm, FVF::LIT*& verts, u32 first_face, u32 faces)
+{
+	K->RenderWallmark(wm, verts, first_face, faces);
+}
+#endif
 //---------------------------------------------------------------------------
 #endif

@@ -201,6 +201,19 @@ void CPda::OnAnimationEnd(u32 state)
 		}
 		SetPending(FALSE);
 		SwitchState(eIdle);
+		if (psActorFlags.test(AF_3D_PDA) && CurrentGameUI() && Actor()
+			&& Actor()->cam_freelook == eflDisabled
+			&& g_player_hud && g_player_hud->script_anim_part == u8(-1))
+		{
+			CUIPdaWnd* pda = &CurrentGameUI()->GetPdaMenu();
+			if (pda && pda->IsShown() && !pda->IsEnabled())
+			{
+				pda->Enable(true);
+				m_bZoomed = true;
+				Actor()->StopSprint();
+				m_eDeferredEnable = eDefault;
+			}
+		}
 	}
 	break;
 	case eHiding:

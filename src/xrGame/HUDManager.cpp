@@ -73,13 +73,15 @@ LPCSTR CFontManager::GetFontTexName(LPCSTR section) { return GetFontTextureName(
 
 void CFontManager::InitializeFont(CGameFont*& F, LPCSTR section, u32 flags)
 {
-	LPCSTR font_tex_name = GetFontTexName(section);
+	u32 authored_height = 0;
+	LPCSTR font_tex_name = GetFontTextureName(section, &authored_height);
 	R_ASSERT(font_tex_name);
 	LPCSTR sh_name = pSettings->r_string(section, "shader");
 	if (!F)
 		F = xr_new<CGameFont>(sh_name, font_tex_name, flags);
 	else
 		F->Initialize(sh_name, font_tex_name);
+	F->ApplyResolutionScale(authored_height);
 
 #ifdef DEBUG
     F->m_font_name = section;

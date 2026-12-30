@@ -9,7 +9,7 @@ namespace
 using namespace xrr;
 
 constexpr std::array<std::uint8_t, 56> reference_hello{
-    0x00, 0xA2, 0x03, 0x00, 'v', 'k', '1',
+    0x00, 0xA3, 0x03, 0x00, 'v', 'k', '1',
     0x04, 0x03, 0x02, 0x01,
     0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01,
     0x02, 0x00, 0xD0, 0x9B,
@@ -59,7 +59,7 @@ bool incomplete_messages()
             return false;
     }
 
-    constexpr std::array version_mismatch{std::uint8_t{0}, std::uint8_t{161}};
+    constexpr std::array version_mismatch{std::uint8_t{0}, std::uint8_t{162}};
     const auto mismatch = decode_hello(version_mismatch);
     if (mismatch || mismatch.error() != HelloError::protocol_mismatch)
         return false;

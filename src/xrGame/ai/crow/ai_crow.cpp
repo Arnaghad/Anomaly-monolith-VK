@@ -178,8 +178,9 @@ BOOL CAI_Crow::net_Spawn(CSE_Abstract* DC)
 	{
 		st_current = eFlyIdle;
 		st_target = eFlyIdle;
-		// disable UpdateCL, enable only on HIT
-		processing_deactivate();
+		// Keep UpdateCL active so flying crows and their shadows update smoothly every frame.
+		if (!processing_enabled())
+			processing_activate();
 	}
 	else
 	{
@@ -316,7 +317,8 @@ void CAI_Crow::state_DeathFall()
 void CAI_Crow::Die(CObject* who)
 {
 	inherited::Die(who);
-	processing_activate(); // enable UpdateCL for dead crows - especially for physics support
+	if (!processing_enabled())
+		processing_activate(); // enable UpdateCL for dead crows - especially for physics support
 	// and do it especially before Creating physics shell or it definitely throws processing enable/disable calls: underflow  
 	CreateSkeleton();
 
@@ -346,6 +348,15 @@ void CAI_Crow::UpdateCL()
 #ifdef DEBUG
 	VERIFY2(valid_pos( Position() ), dbg_valide_pos_string(Position(),this," CAI_Crow::UpdateCL		()"));
 #endif
+	if ((st_current == eFlyIdle || st_current == eFlyUp) && !m_pPhysicsShell && !getDestroy())
+	{
+		if (Position().distance_to_sqr(Device.vCameraPosition) <= 220.0f * 220.0f)
+		{
+			UpdateWorkload(Device.fTimeDelta);
+			spatial_move();
+			o_workload_rframe = Device.dwFrame;
+		}
+	}
 	if (m_pPhysicsShell)
 	{
 		m_pPhysicsShell->Update();
@@ -457,7 +468,7 @@ void CAI_Crow::shedule_Update(u32 DT)
 	m_Sounds.m_idle.SetPosition(Position());
 
 	// work
-	if (o_workload_rframe == (Device.dwFrame - 1));
+	if (o_workload_rframe == (Device.dwFrame - 1) || o_workload_frame == Device.dwFrame);
 	else UpdateWorkload(fDT);
 #ifdef DEBUG
 	VERIFY2(valid_pos( Position() ), dbg_valide_pos_string(Position(),this," CAI_Crow::shedule_Update\t\t(u32 DT)"));

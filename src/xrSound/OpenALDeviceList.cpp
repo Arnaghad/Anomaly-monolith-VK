@@ -69,6 +69,36 @@ ALDeviceList::~ALDeviceList()
 	free_devices_token();
 }
 
+namespace
+{
+xr_string sanitize_audio_device_name(LPCSTR raw)
+{
+	if (!raw)
+		return {};
+
+	xr_string out;
+	out.reserve(xr_strlen(raw));
+	for (const unsigned char* p = reinterpret_cast<const unsigned char*>(raw); *p; ++p)
+	{
+		const unsigned char c = *p;
+		if (c == '"' || c == ';')
+			continue;
+		if (c == '/' && !out.empty() && out.back() == '/')
+			continue;
+		if (c < 0x20 || c == 0x7f || c == ' ')
+		{
+			if (!out.empty() && out.back() != ' ')
+				out.push_back(' ');
+			continue;
+		}
+		out.push_back(static_cast<char>(c));
+	}
+	while (!out.empty() && out.back() == ' ')
+		out.pop_back();
+	return out;
+}
+} // namespace
+
 void ALDeviceList::Enumerate()
 {
 	int	ALmajor, ALminor, EFXmajor, EFXminor, index;
@@ -97,6 +127,10 @@ void ALDeviceList::Enumerate()
 			size_t onPos = cDevice.find(" on ");
 			if (onPos != xr_string::npos)
 				cDevice = cDevice.substr(onPos + 4);
+
+			cDevice = sanitize_audio_device_name(cDevice.c_str());
+			if (cDevice.empty())
+				cDevice = "Audio Device";
 
 			DeviceNameList.push_back(cDevice);
 			DeviceOALNameList.push_back(device);
@@ -187,6 +221,15 @@ const ALDeviceDesc* ALDeviceList::GetDeviceDescByName(LPCSTR name)
 	{
 		if (_stricmp(name, m_devices[i].name) == 0)
 			return &m_devices[i];
+	}
+	const xr_string sanitized = sanitize_audio_device_name(name);
+	if (!sanitized.empty() && sanitized != name)
+	{
+		for (u32 i = 0; i < m_devices.size(); ++i)
+		{
+			if (_stricmp(sanitized.c_str(), m_devices[i].name) == 0)
+				return &m_devices[i];
+		}
 	}
 	return nullptr;
 }

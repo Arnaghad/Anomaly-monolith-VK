@@ -118,6 +118,82 @@ static bool check_xrrazom_content(CInifile& system)
     return true;
 }
 
+static bool test_inifile_unclosed_quote_recovery()
+{
+    auto parse_mem = [](const std::string& content) -> CInifile
+    {
+        IReader reader(const_cast<char*>(content.data()), static_cast<int>(content.size()));
+        return CInifile(&reader, "");
+    };
+
+    // 1. Unclosed quote at EOF.
+    {
+        const CInifile ini = parse_mem("[options]\r\nvideo/basic/monitor = eDP-116\"");
+        if (!ini.line_exist("options", "video/basic/monitor") ||
+            std::string(ini.r_string("options", "video/basic/monitor")) != "eDP-116\"")
+        {
+            std::cerr << "FAIL: unclosed quote at EOF did not recover expected value\n";
+            return false;
+        }
+    }
+
+    // 2. Unclosed quote mid-file (small, reaches EOF before buffer limit).
+    {
+        const CInifile ini = parse_mem(
+            "[options]\r\n"
+            "video/basic/monitor = eDP-116\"\r\n"
+            "video/basic/renderer = renderer_r5\r\n"
+            "[other]\r\n"
+            "flag = true\r\n");
+        if (!ini.line_exist("options", "video/basic/monitor") ||
+            std::string(ini.r_string("options", "video/basic/monitor")) != "eDP-116\"" ||
+            !ini.line_exist("options", "video/basic/renderer") ||
+            std::string(ini.r_string("options", "video/basic/renderer")) != "renderer_r5" ||
+            !ini.line_exist("other", "flag") ||
+            !ini.r_bool("other", "flag"))
+        {
+            std::cerr << "FAIL: unclosed quote mid-file (small) lost following keys/sections\n";
+            return false;
+        }
+    }
+
+    // 3. Unclosed quote mid-file (large > 5 KB, exceeds 4096-byte buffer limit).
+    {
+        std::string large = "[options]\r\nvideo/basic/monitor = eDP-116\"\r\n";
+        for (int i = 0; i < 150; ++i)
+            large += "pad_key_" + std::to_string(i) + " = padding_value_0123456789abcdef\r\n";
+        large += "tail_key = tail_val\r\n";
+        const CInifile ini = parse_mem(large);
+        if (!ini.line_exist("options", "video/basic/monitor") ||
+            std::string(ini.r_string("options", "video/basic/monitor")) != "eDP-116\"" ||
+            !ini.line_exist("options", "tail_key") ||
+            std::string(ini.r_string("options", "tail_key")) != "tail_val")
+        {
+            std::cerr << "FAIL: unclosed quote mid-file (large) failed buffer-limit recovery\n";
+            return false;
+        }
+    }
+
+    // 4. Valid multiline quoted string remains intact.
+    {
+        const CInifile ini = parse_mem(
+            "[text]\r\n"
+            "multi = \"line one\r\n"
+            "line two\"\r\n"
+            "after = ok\r\n");
+        if (!ini.line_exist("text", "multi") ||
+            std::string(ini.r_string("text", "multi")) != "\"line one\r\nline two\"" ||
+            !ini.line_exist("text", "after") ||
+            std::string(ini.r_string("text", "after")) != "ok")
+        {
+            std::cerr << "FAIL: valid multiline quoted string did not parse intact\n";
+            return false;
+        }
+    }
+
+    return true;
+}
+
 int main(int argc, char** argv)
 {
     const bool xrrazom_content = argc == 2 && std::string_view(argv[1]) == "--xrrazom-content";
@@ -154,6 +230,12 @@ int main(int argc, char** argv)
         const bool passed = check_xrrazom_content(ini);
         Core._destroy();
         return passed ? 0 : 5;
+    }
+
+    if (!test_inifile_unclosed_quote_recovery())
+    {
+        Core._destroy();
+        return 6;
     }
 
     if (!ini.section_exist("actor") || !ini.section_exist("stalker") || !ini.section_exist("wpn_ak74"))

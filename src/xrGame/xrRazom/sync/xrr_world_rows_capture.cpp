@@ -2,6 +2,7 @@
 #include "../../../xrCore/pal/cp1251.h"
 #include "../../Actor.h"
 #include "../../Level.h"
+#include "../bridge/xrr_bridge_world.h"
 #include "../../UIGameCustom.h"
 #include "../../string_table.h"
 #include "../../ui/UIStatic.h"
@@ -16,10 +17,12 @@
 #include "../../game_graph.h"
 #include "../../xrServer.h"
 #include "../../xrServer_spawn_order.h"
+#include "xrServerEntities/character_info.h"
 #include "xrServerEntities/script_engine.h"
 #include "xrServerEntities/xrMessages.h"
 #include "xrServerEntities/xrServer_Objects_ALife_Monsters.h"
 #include "../bridge/xrr_bridge_items.h"
+#include "../mirror/xrr_npc_behavior.h"
 #include "../player/xrr_peer_db_engine.h"
 #include "xrr_creation_rows_engine.h"
 #include "xrr_item_sync.h"
@@ -51,8 +54,10 @@ xrServer* active_server()
 
 bool world_rows_capture_ready()
 {
+    const bool precache_ok = (Device.dwPrecacheFrame == 0) ||
+        (Device.dwPrecacheFrame <= 3 && is_host_transition_barrier_active());
     if (!g_loading_events.empty() || !g_pGameLevel || !IsGameTypeSingle() || !Level().bReady ||
-        !Level().game_configured || Device.dwPrecacheFrame)
+        !Level().game_configured || !precache_ok)
         return false;
     const auto* actor = Actor();
     return actor && !actor->getDestroy();
@@ -390,7 +395,27 @@ void apply_peer_world_create_state(PeerIdLeasePool& pool, const WorldCreateBundl
             }
         }
         if (auto* actor = smart_cast<CSE_ALifeCreatureActor*>(alife_c->objects().object(0, true)))
+        {
             actor->set_health(std::max(bundle.join_health, 0.01f));
+            if (!bundle.faction.empty())
+            {
+                const std::string preferred = preferred_actor_community_id(bundle.faction);
+                CHARACTER_COMMUNITY_INDEX comm_idx =
+                    CHARACTER_COMMUNITY::IdToIndex(shared_str(preferred.c_str()), NO_COMMUNITY_INDEX, true);
+                if (comm_idx == NO_COMMUNITY_INDEX && preferred != bundle.faction)
+                {
+                    const std::string raw(bundle.faction);
+                    comm_idx = CHARACTER_COMMUNITY::IdToIndex(shared_str(raw.c_str()), NO_COMMUNITY_INDEX, true);
+                }
+                if (comm_idx != NO_COMMUNITY_INDEX)
+                {
+                    CHARACTER_COMMUNITY comm;
+                    comm.set(comm_idx);
+                    actor->m_community_index = comm_idx;
+                    actor->s_team = comm.team();
+                }
+            }
+        }
     }
 
     if (!bundle.m_data.empty())

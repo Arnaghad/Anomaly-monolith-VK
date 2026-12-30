@@ -2,6 +2,7 @@
 #include "../core/xrr_id_space.h"
 #include "../net/xrr_messages.h"
 
+#include <cmath>
 #include <string_view>
 
 namespace xrr
@@ -39,7 +40,12 @@ bool valid_task_entry(const TaskSnapshotEntry& task)
         valid_task_entity_id(task.target_id) &&
         valid_task_entity_id(task.giver_id) &&
         valid_optional_text(task.title, max_task_text_len) &&
-        valid_optional_text(task.descr, max_task_text_len);
+        valid_optional_text(task.descr, max_task_text_len) &&
+        valid_optional_text(task.icon, max_task_icon_len) &&
+        valid_optional_text(task.spot, max_task_spot_len) &&
+        std::isfinite(task.target_x) &&
+        std::isfinite(task.target_y) &&
+        std::isfinite(task.target_z);
 }
 
 bool valid_string_list(const std::vector<std::string>& list, std::size_t max_count, std::size_t max_len)
@@ -83,6 +89,12 @@ void write_task_entry(WireWriter& writer, const TaskSnapshotEntry& task)
     writer.u16(task.giver_id);
     writer.string(task.title);
     writer.string(task.descr);
+    writer.string(task.icon);
+    writer.string(task.spot);
+    writer.u16(task.target_gvid);
+    writer.f32(task.target_x);
+    writer.f32(task.target_y);
+    writer.f32(task.target_z);
 }
 
 std::expected<TaskSnapshotEntry, const char*> read_task_entry(WireReader& reader)
@@ -94,11 +106,19 @@ std::expected<TaskSnapshotEntry, const char*> read_task_entry(WireReader& reader
     task.giver_id = reader.u16();
     const auto title = reader.string();
     const auto descr = reader.string();
+    const auto icon = reader.string();
+    const auto spot = reader.string();
+    task.target_gvid = reader.u16();
+    task.target_x = reader.f32();
+    task.target_y = reader.f32();
+    task.target_z = reader.f32();
     if (!reader.good())
         return std::unexpected("Truncated xrRazom task entry");
     task.task_id.assign(task_id);
     task.title.assign(title);
     task.descr.assign(descr);
+    task.icon.assign(icon);
+    task.spot.assign(spot);
     if (!valid_task_entry(task))
         return std::unexpected("Invalid xrRazom task entry fields");
     return task;

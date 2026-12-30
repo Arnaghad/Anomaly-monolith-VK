@@ -336,9 +336,8 @@ rhi::rhi_buffer_handle vulkan_backend::create_buffer(rhi::buffer_type type, size
             VkMemoryRequirements requirements;
             vkGetBufferMemoryRequirements(m_device, resource.buffer, &requirements);
 
-            uint32_t const mem_type = find_memory_type(requirements.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
             void* unused_mapped = nullptr;
-            check_result(allocate_submemory(requirements, mem_type, false, false,
+            check_result(allocate_device_submemory(requirements, false, true,
                 resource.memory, resource.memory_offset, resource.memory_size, resource.memory_slab, unused_mapped), "Allocate buffer memory");
             check_result(vkBindBufferMemory(m_device, resource.buffer, resource.memory, resource.memory_offset), "Bind buffer memory");
 

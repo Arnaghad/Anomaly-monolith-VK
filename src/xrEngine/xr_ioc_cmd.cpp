@@ -745,10 +745,12 @@ public:
 	{
 		tokens = vid_quality_token;
 
-#ifdef XRAY_NATIVE_R5
-		if (args && strncmp(args, "renderer_r", 10) == 0 && strcmp(args, "renderer_r5") != 0)
+		if (tokens && tokens[0].name && !tokens[1].name &&
+		    strcmp(tokens[0].name, "renderer_r5") == 0 &&
+		    args && strncmp(args, "renderer_r", 10) == 0 && strcmp(args, "renderer_r5") != 0)
+		{
 			args = "renderer_r5";
-#endif
+		}
 		if (!g_renderer_runtime_state.on_execute(args ? args : ""))
 			return;
 
@@ -770,11 +772,7 @@ public:
 		const xray::render_select::RendererFlags flags = xray::render_select::compute_renderer_flags(renderer_name);
 		psDeviceFlags.set(rsR2, flags.rs_r2);
 		psDeviceFlags.set(rsR3, flags.rs_r3);
-#if defined(XRAY_ENABLE_R5_BRIDGE) || defined(XRAY_NATIVE_R5)
 		psDeviceFlags.set(rsR4, flags.rs_r4);
-#else
-		psDeviceFlags.set(rsR4, flags.rs_r4 && strcmp(renderer_name, "renderer_r5") != 0);
-#endif
 
 		r2_sun_static = flags.r2_sun_static ? TRUE : FALSE;
 		r2_advanced_pp = flags.r2_advanced_pp ? TRUE : FALSE;
@@ -891,14 +889,18 @@ public:
 
 	virtual void Execute(LPCSTR args) override
 	{
+		xr_string sanitized = SanitizeMonitorName(args);
+		if (sanitized.empty())
+			sanitized = "Auto";
+
 		if (!Device.b_is_Ready)
 		{
-			vid_monitor_name = args;
+			vid_monitor_name = sanitized;
 			ResetStartupMonitor();
 			return;
 		}
 
-		vid_monitor_name = args;
+		vid_monitor_name = sanitized;
 
 		HMONITOR h = ResolveSelectedMonitor();
 		if (!h)
@@ -914,7 +916,7 @@ public:
 		}
 
 		if (!Device.ChangeOutputMonitor(h))
-			Msg("! vid_monitor: live switch unavailable; restart to apply '%s'", args);
+			Msg("! vid_monitor: live switch unavailable; restart to apply '%s'", vid_monitor_name.c_str());
 	}
 
 	virtual void Status(TStatus& S)

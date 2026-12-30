@@ -4,7 +4,7 @@
 
 #include "tss_def.h"
 
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 enum	XRDX10SAMPLERSTATETYPE
 {
 	XRDX10SAMP_ANISOTROPICFILTER	=	256,

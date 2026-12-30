@@ -116,4 +116,9 @@ public:
 	virtual ~iRender_Visual();
 };
 
+#ifndef XRAY_NATIVE_R5
+IC ref_shader& xrRender_visual_shader(iRender_Visual* V) { return V->shader; }
+IC void xrRender_visual_create_shader(iRender_Visual* V, LPCSTR shader, LPCSTR texture) { V->shader.create(shader, texture); }
+#endif
+
 #endif // !FBasicVisualH

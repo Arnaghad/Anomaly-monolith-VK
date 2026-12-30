@@ -136,7 +136,7 @@ void dxRenderDeviceRender::Reset(const xray::pal::native_surface_handle& surface
 	Resources->reset_begin();
 	Memory.mem_compact();
 
-#if !defined(USE_DX10) && !defined(USE_DX11)
+#if (RENDER < R_R3)
 	const bool noTexturesInRAM = RImplementation.o.no_ram_textures;
 	if (noTexturesInRAM)
 		ResourcesDeferredUnload();
@@ -145,7 +145,7 @@ void dxRenderDeviceRender::Reset(const xray::pal::native_surface_handle& surface
 	HWND hWnd = static_cast<HWND>(surface.as_win32_hwnd_raw());
 	HW.Reset(hWnd);
 
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
 	dwWidth = HW.m_ChainDesc.Width;
 	dwHeight = HW.m_ChainDesc.Height;
 #elif defined(USE_DX10)
@@ -172,7 +172,7 @@ void dxRenderDeviceRender::SetupStates()
 {
 	HW.Caps.Update();
 
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	//	TODO: DX10: Implement Resetting of render states into default mode
 	//VERIFY(!"dxRenderDeviceRender::SetupStates not implemented.");
 	SSManager.SetMaxAnisotropy(ps_r__tf_Anisotropic);
@@ -248,7 +248,7 @@ void dxRenderDeviceRender::Create(const xray::pal::native_surface_handle& surfac
 {
 	HWND hWnd = static_cast<HWND>(surface.as_win32_hwnd_raw());
 	HW.CreateDevice(hWnd, move_window);
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
 	dwWidth = HW.m_ChainDesc.Width;
 	dwHeight = HW.m_ChainDesc.Height;
 #elif defined(USE_DX10)
@@ -272,7 +272,7 @@ void dxRenderDeviceRender::SetupGPU(BOOL bForceGPU_SW, BOOL bForceGPU_NonPure, B
 
 void dxRenderDeviceRender::overdrawBegin()
 {
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	//	TODO: DX10: Implement overdrawBegin
 	VERIFY(!"dxRenderDeviceRender::overdrawBegin not implemented.");
 #else	//	USE_DX10
@@ -300,7 +300,7 @@ void dxRenderDeviceRender::overdrawBegin()
 
 void dxRenderDeviceRender::overdrawEnd()
 {
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	//	TODO: DX10: Implement overdrawEnd
 	VERIFY(!"dxRenderDeviceRender::overdrawBegin not implemented.");
 #else	//	USE_DX10
@@ -376,7 +376,7 @@ void dxRenderDeviceRender::ResourcesDumpMemoryUsage()
 dxRenderDeviceRender::DeviceState dxRenderDeviceRender::GetDeviceState()
 {
 	HW.Validate();
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
     HRESULT _hr = HW.m_pSwapChain->Present(0, DXGI_PRESENT_TEST);
 
 	if (FAILED(_hr))
@@ -420,7 +420,7 @@ u32 dxRenderDeviceRender::GetCacheStatPolys()
 
 void dxRenderDeviceRender::Begin()
 {
-#if !defined(USE_DX10) && !defined(USE_DX11)
+#if (RENDER < R_R3)
 	CHK_DX(HW.pDevice->BeginScene());
 #endif	//	USE_DX10
 	RCache.OnFrameBegin();
@@ -432,7 +432,7 @@ void dxRenderDeviceRender::Begin()
 
 void dxRenderDeviceRender::Clear()
 {
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	HW.pContext->ClearDepthStencilView(RCache.get_ZB(),
 	                                   D3D_CLEAR_DEPTH | D3D_CLEAR_STENCIL, 1.0f, 0);
 
@@ -464,12 +464,12 @@ void dxRenderDeviceRender::End()
 
 	DoAsyncScreenshot();
 
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
     UINT present_flags = 0;
 	bool use_vsync = !!psDeviceFlags.test(rsVSync);
 	UINT present_interval = (use_vsync) ? 1 : 0;
 
-# if defined(USE_DX11)
+# if (RENDER == R_R4)
 	// NOTE: https://learn.microsoft.com/en-us/windows/win32/direct3ddxgi/variable-refresh-rate-displays
     BOOL is_windowed = HW.m_ChainDescFullscreen.Windowed;
 	if (is_windowed && !use_vsync && HW.m_SupportsVRR) {
@@ -480,7 +480,7 @@ void dxRenderDeviceRender::End()
 	if (!Device.m_SecondViewport.IsSVPFrame() && !Device.m_SecondViewport.isCamReady) {
 		HW.m_pSwapChain->Present(present_interval, present_flags);
 	}
-#else //!USE_DX10 || USE_DX11
+#else //!USE_DX10 || R_R4
 	CHK_DX(HW.pDevice->EndScene());
 
 	if (!Device.m_SecondViewport.IsSVPFrame() && !Device.m_SecondViewport.isCamReady)
@@ -497,7 +497,7 @@ void dxRenderDeviceRender::ResourcesDestroyNecessaryTextures()
 
 void dxRenderDeviceRender::ClearTarget()
 {
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	FLOAT ColorRGBA[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 	HW.pContext->ClearRenderTargetView(RCache.get_RT(), ColorRGBA);
 #else	//	USE_DX10
@@ -532,7 +532,7 @@ void dxRenderDeviceRender::OnAssetsChanged()
 
 extern ENGINE_API void SetStartupMonitor(HMONITOR h);
 extern XRAPI_API xr_token* vid_mode_token;
-#if defined(USE_DX11) || defined(USE_DX10)
+#if (RENDER >= R_R3)
 void fill_vid_mode_list(CHW* _hw);
 void free_vid_mode_list();
 #endif
@@ -601,7 +601,7 @@ bool dxRenderDeviceRender::SwitchOutputMonitor(u64 targetMonitorHandle, const xr
         return false;
     }
 
-#if defined(USE_DX11) || defined(USE_DX10)
+#if (RENDER >= R_R3)
     IDXGIOutput* new_output = HW.FindOutputOnCurrentAdapter(hTargetMon);
     if (!new_output)
     {
@@ -624,7 +624,7 @@ bool dxRenderDeviceRender::SwitchOutputMonitor(u64 targetMonitorHandle, const xr
     Msg("* vid_monitor: output swapped, final mode %ux%u", vidModeW, vidModeH);
     return true;
 
-#elif !defined(USE_DX10) && !defined(USE_DX11)
+#elif (RENDER < R_R3)
     UINT target_adapter = UINT(-1);
     for (UINT a = 0; a < HW.pD3D->GetAdapterCount(); ++a)
     {

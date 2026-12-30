@@ -17,7 +17,9 @@ namespace xrr
 inline constexpr std::size_t max_interactables_per_packet = 512;
 inline constexpr std::size_t max_logic_section_len = 128;
 inline constexpr std::size_t max_task_id_len = 128;
-inline constexpr std::size_t max_task_text_len = 256;
+inline constexpr std::size_t max_task_text_len = 1024;
+inline constexpr std::size_t max_task_icon_len = 128;
+inline constexpr std::size_t max_task_spot_len = 64;
 inline constexpr std::size_t max_tasks_per_bulk = 128;
 inline constexpr std::size_t max_quest_list_ids = 64;
 inline constexpr std::size_t max_quest_reward_items = 32;
@@ -58,6 +60,12 @@ struct TaskSnapshotEntry
     std::uint16_t giver_id = 0xffff;
     std::string title;
     std::string descr;
+    std::string icon;
+    std::string spot;
+    std::uint16_t target_gvid = 0xffff;
+    float target_x = 0.0f;
+    float target_y = 0.0f;
+    float target_z = 0.0f;
 
     bool operator==(const TaskSnapshotEntry&) const = default;
 };

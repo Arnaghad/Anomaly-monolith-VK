@@ -800,8 +800,8 @@ bool world_sync_wire_contract()
         encode_logic_section({8430, std::string("a\0b", 3)}))
         return false;
 
-    const TaskSnapshotEntry task_a{"drx_task_a", 2, 1124, 0, "st_title", "st_descr"};
-    const TaskSnapshotEntry task_b{"drx_task_b", 0, no_entity_id, no_entity_id, "", ""};
+    const TaskSnapshotEntry task_a{"drx_task_a", 2, 1124, 0, "st_title", "st_descr", "ui_iconsTotal_mutant", "storyline_task_location", 42, 10.5f, 1.25f, -33.0f};
+    const TaskSnapshotEntry task_b{"drx_task_b", 0, no_entity_id, no_entity_id, "", "", "", "", no_entity_id, 0.0f, 0.0f, 0.0f};
     const JoinTaskBulk task_bulk{{task_a, task_b}};
     const auto bulk_wire = encode_join_task_bulk(task_bulk);
     if (!bulk_wire || decode_join_task_bulk(*bulk_wire) != task_bulk)
@@ -828,11 +828,13 @@ bool world_sync_wire_contract()
     auto upd_trailing = *upd_wire;
     upd_trailing.push_back(0);
     if (decode_task_update(upd_trailing) ||
-        encode_task_update({{"", 0, no_entity_id, no_entity_id, "", ""}}) ||
-        encode_task_update({{"t", 0, 0xfffc, no_entity_id, "", ""}}) ||
-        encode_task_update({{"t", 0, no_entity_id, 0xfffe, "", ""}}) ||
-        encode_task_update({{"t", 0, no_entity_id, no_entity_id, std::string(max_task_text_len + 1, 'x'), ""}}) ||
-        encode_task_update({{"t", 0, no_entity_id, no_entity_id, "", std::string(max_task_text_len + 1, 'y')}}))
+        encode_task_update({{"", 0, no_entity_id, no_entity_id, "", "", "", "", no_entity_id, 0.0f, 0.0f, 0.0f}}) ||
+        encode_task_update({{"t", 0, 0xfffc, no_entity_id, "", "", "", "", no_entity_id, 0.0f, 0.0f, 0.0f}}) ||
+        encode_task_update({{"t", 0, no_entity_id, 0xfffe, "", "", "", "", no_entity_id, 0.0f, 0.0f, 0.0f}}) ||
+        encode_task_update({{"t", 0, no_entity_id, no_entity_id, std::string(max_task_text_len + 1, 'x'), "", "", "", no_entity_id, 0.0f, 0.0f, 0.0f}}) ||
+        encode_task_update({{"t", 0, no_entity_id, no_entity_id, "", std::string(max_task_text_len + 1, 'y'), "", "", no_entity_id, 0.0f, 0.0f, 0.0f}}) ||
+        encode_task_update({{"t", 0, no_entity_id, no_entity_id, "", "", std::string(max_task_icon_len + 1, 'i'), "", no_entity_id, 0.0f, 0.0f, 0.0f}}) ||
+        encode_task_update({{"t", 0, no_entity_id, no_entity_id, "", "", "", std::string(max_task_spot_len + 1, 's'), no_entity_id, 0.0f, 0.0f, 0.0f}}))
         return false;
 
     for (const auto status : {ForcedTaskStatus::completed, ForcedTaskStatus::failed, ForcedTaskStatus::cancelled})

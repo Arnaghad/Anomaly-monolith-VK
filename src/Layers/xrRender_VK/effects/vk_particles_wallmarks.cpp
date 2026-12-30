@@ -248,7 +248,15 @@ void vk_effects_renderer::draw_3d_quads_ex(
     m_backend->update_buffer(m_object_cb, &oc, sizeof(oc));
     m_backend->bind_constant_buffer(1, m_object_cb);
 
-    m_backend->bind_texture(0, texture != RHI_INVALID_HANDLE ? texture : m_textures->white_texture());
+    rhi::rhi_texture_handle bound_tex = m_textures->white_texture();
+    if (texture != RHI_INVALID_HANDLE)
+    {
+        VkImageView view = VK_NULL_HANDLE;
+        VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
+        if (m_backend->get_texture_vk(texture, view, layout))
+            bound_tex = texture;
+    }
+    m_backend->bind_texture(0, bound_tex);
     m_backend->bind_sampler(0, m_textures->linear_clamp_sampler());
     m_backend->set_topology(rhi::topology::triangle_list);
     m_backend->set_rasterizer_state(rhi::fill_mode::solid, rhi::cull_mode::none);

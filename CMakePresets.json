@@ -22,7 +22,8 @@
         "XRAY_USE_MIMALLOC": "OFF",
         "XRAY_USE_SDL3": "ON",
         "XRAY_ENABLE_TESTS": "ON",
-        "XRAY_BUILD_LEGACY_R1_R3": "OFF"
+        "XRAY_BUILD_LEGACY_R1_R3": "OFF",
+        "XRAY_BUILD_COMBINED_R4_R5": "ON"
       }
     },
     {
@@ -45,7 +46,7 @@
     },
     {
       "name": "windows-x64-cross-release",
-      "displayName": "Windows x64 Cross Release (Linux MinGW-w64 GCC + Ninja)",
+      "displayName": "Windows x64 Cross Unified R4/R5 Release (Linux MinGW-w64 GCC + Ninja)",
       "generator": "Ninja",
       "condition": {
         "type": "equals",
@@ -63,6 +64,7 @@
         "XRAY_ENABLE_TESTS": "ON",
         "XRAY_ENABLE_XRRAZOM": "ON",
         "XRAY_BUILD_LEGACY_R1_R3": "OFF",
+        "XRAY_BUILD_COMBINED_R4_R5": "ON",
         "XRAY_ANOMALY_DIR": "${sourceDir}/../Anomaly"
       }
     },
@@ -73,7 +75,8 @@
       "binaryDir": "${sourceDir}/build/windows-x64-cross-r5-release",
       "cacheVariables": {
         "XRAY_BUILD_WINDOWS_R5_ONLY": "ON",
-        "XRAY_BUILD_VULKAN_RHI": "ON"
+        "XRAY_BUILD_VULKAN_RHI": "ON",
+        "XRAY_BUILD_COMBINED_R4_R5": "OFF"
       }
     },
     {
@@ -95,7 +98,8 @@
       "cacheVariables": {
         "XRAY_BUILD_LEGACY_R1_R3": "ON",
         "XRAY_ENABLE_X86_64_V3": "OFF",
-        "XRAY_BUILD_VULKAN_RHI": "OFF"
+        "XRAY_BUILD_VULKAN_RHI": "OFF",
+        "XRAY_BUILD_COMBINED_R4_R5": "OFF"
       }
     },
     {
@@ -115,7 +119,8 @@
         "XRAY_USE_SDL3": "ON",
         "XRAY_USE_MIMALLOC": "OFF",
         "XRAY_ENABLE_TESTS": "ON",
-        "XRAY_BUILD_LEGACY_R1_R3": "OFF"
+        "XRAY_BUILD_LEGACY_R1_R3": "OFF",
+        "XRAY_BUILD_COMBINED_R4_R5": "ON"
       }
     },
     {

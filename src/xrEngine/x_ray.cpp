@@ -6,6 +6,8 @@
 // AlexMX - Alexander Maksimchuk
 //-----------------------------------------------------------------------------
 #include "stdafx.h"
+#include <cstdlib>
+#include <string>
 #ifdef XRAY_ENABLE_XRRAZOM
 #include "../xrGame/xrRazom/xrr_engine_session.h"
 #ifdef _WIN32
@@ -70,18 +72,33 @@ static bool parse_xrr_ltx_bool(std::string_view line, std::string_view key, bool
 	return false;
 }
 
+static void resolve_console_config_file(char* out_cfg_file, std::size_t out_size)
+{
+	const std::string cfg = xray::render_select::extract_ltx_config_name(Core.Params ? Core.Params : "");
+	xr_strcpy(out_cfg_file, out_size, cfg.c_str());
+}
+
+static std::string get_current_executable_path()
+{
+#ifdef _WIN32
+	char buf[MAX_PATH * 4]{};
+	const DWORD len = GetModuleFileNameA(nullptr, buf, static_cast<DWORD>(sizeof(buf)));
+	if (len > 0 && len < sizeof(buf))
+		return std::string(buf, len);
+	return {};
+#else
+	char buf[4096]{};
+	const ssize_t len = ::readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+	if (len > 0)
+		return std::string(buf, static_cast<std::size_t>(len));
+	return {};
+#endif
+}
+
 static bool read_user_ltx_steam_enabled()
 {
-	LPCSTR cfg_name_src = "user.ltx";
-	string64 cfg_override = {};
-	if (Core.Params && strstr(Core.Params, "-ltx "))
-	{
-		sscanf(strstr(Core.Params, "-ltx ") + 5, "%63[^ ] ", cfg_override);
-		if (cfg_override[0])
-			cfg_name_src = cfg_override;
-	}
 	string_path cfg_name;
-	xr_strcpy(cfg_name, cfg_name_src);
+	resolve_console_config_file(cfg_name, sizeof(cfg_name));
 	if (!strext(cfg_name))
 		xr_strcat(cfg_name, ".ltx");
 
@@ -382,6 +399,31 @@ PROTECT_API void InitSettings()
 	g_fTimeFactor = pSettings->r_float("alife", "time_factor");
 }
 
+#ifndef DEDICATED_SERVER
+static void select_and_apply_startup_renderer()
+{
+	const std::string user_ltx_tok = read_user_ltx_renderer_line(Console->ConfigFile);
+	const std::string exe_path = get_current_executable_path();
+	const bool perfhud_hack = Core.Params && strstr(Core.Params, "-perfhud_hack") != nullptr;
+
+	if (Engine.External.SelectStartupRenderer(
+			Core.ProcessParams ? Core.ProcessParams : "",
+			Core.CommandLineFileParams ? Core.CommandLineFileParams : "",
+			user_ltx_tok.c_str(),
+			exe_path.c_str(),
+			perfhud_hack))
+	{
+		const char* selected = Engine.External.GetSelectedRendererToken();
+		if (selected && selected[0])
+		{
+			string128 cmd_buf;
+			xr_sprintf(cmd_buf, "renderer %s", selected);
+			Console->Execute(cmd_buf);
+		}
+	}
+}
+#endif
+
 PROTECT_API void InitConsole()
 {
 	////SECUROM_MARKER_SECURITY_ON(5)
@@ -398,13 +440,7 @@ PROTECT_API void InitConsole()
 #endif
 	Console->Initialize();
 
-	xr_strcpy(Console->ConfigFile, "user.ltx");
-	if (strstr(Core.Params, "-ltx "))
-	{
-		string64 c_name;
-		sscanf(strstr(Core.Params, "-ltx ") + 5, "%[^ ] ", c_name);
-		xr_strcpy(Console->ConfigFile, c_name);
-	}
+	resolve_console_config_file(Console->ConfigFile, sizeof(Console->ConfigFile));
 
 	////SECUROM_MARKER_SECURITY_OFF(5)
 }
@@ -715,6 +751,8 @@ void clearDiscordPresence()
 void clearDiscordPresence() {}
 #endif // _WIN32
 
+static int g_startup_exit_code = 0;
+
 void Startup()
 {
 #ifndef DEDICATED_SERVER
@@ -750,8 +788,16 @@ void Startup()
 				{
 					strncpy_s(name_buf, sizeof(name_buf), p, len);
 					name_buf[len] = '\0';
-					vid_monitor_name = name_buf;
-					Msg("* vid_monitor: CLI override -> '%s'", name_buf);
+					xr_string sanitized = SanitizeMonitorName(name_buf);
+					if (!sanitized.empty())
+					{
+						vid_monitor_name = sanitized;
+						Msg("* vid_monitor: CLI override -> '%s'", vid_monitor_name.c_str());
+					}
+					else
+					{
+						Msg("! vid_monitor: CLI flag ignored (malformed value)");
+					}
 				}
 				else
 				{
@@ -780,6 +826,39 @@ void Startup()
 
 	// Initialize APP
 	Device.Create();
+	if (const char* create_err = Device.GetLastCreateError())
+	{
+		std::string msg = std::string("Renderer initialization failed: ") + create_err;
+		if (Engine.External.IsVulkanR5Active())
+			msg += "\n\nPlease restart the game with -r4 (DirectX 11).";
+		Msg("! %s", msg.c_str());
+		FlushLog();
+#ifdef _WIN32
+		if (logoWindow)
+		{
+			DestroyWindow(logoWindow);
+			logoWindow = NULL;
+		}
+		if (!std::getenv("XRAY_NO_DIALOGS"))
+		{
+			MessageBoxA(NULL, msg.c_str(), "S.T.A.L.K.E.R.: Anomaly", MB_OK | MB_ICONERROR);
+		}
+#endif
+		g_startup_exit_code = 1;
+		destroyInput();
+		if (!g_bBenchmark && !g_SASH.IsRunning())
+			destroySettings();
+		if (!g_bBenchmark && !g_SASH.IsRunning())
+			destroyConsole();
+		else
+			Console->Destroy();
+		destroySound();
+#ifndef DEDICATED_SERVER
+		free_vid_monitor_list();
+#endif
+		destroyEngine();
+		return;
+	}
 
 	LALib.OnCreate();
 	pApp = xr_new<CApplication>();
@@ -1341,70 +1420,7 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 		};
 
 #ifndef DEDICATED_SERVER
-		{
-			std::vector<std::string> supported_tokens;
-			for (auto tok = vid_quality_token; tok && tok->name; ++tok)
-				supported_tokens.emplace_back(tok->name);
-
-#ifdef XRAY_NATIVE_R5
-			constexpr auto exe_kind = xray::render_select::ExecutableRendererKind::NativeR5;
-			constexpr bool has_r5_bridge = true;
-#elif defined(STATIC_RENDERER_R1)
-			constexpr auto exe_kind = xray::render_select::ExecutableRendererKind::R1;
-			constexpr bool has_r5_bridge = false;
-#elif defined(STATIC_RENDERER_R2)
-			constexpr auto exe_kind = xray::render_select::ExecutableRendererKind::R2;
-			constexpr bool has_r5_bridge = false;
-#elif defined(STATIC_RENDERER_R3)
-			constexpr auto exe_kind = xray::render_select::ExecutableRendererKind::R3;
-			constexpr bool has_r5_bridge = false;
-#else
-			constexpr auto exe_kind = xray::render_select::ExecutableRendererKind::R4;
-#ifdef XRAY_ENABLE_R5_BRIDGE
-			constexpr bool has_r5_bridge = true;
-#else
-			constexpr bool has_r5_bridge = false;
-#endif
-#endif
-
-			std::string exe_basename_lower;
-#ifdef _WIN32
-			char exe_path[MAX_PATH] = {};
-			if (GetModuleFileNameA(nullptr, exe_path, MAX_PATH) > 0)
-			{
-				const char* base = exe_path;
-				for (const char* p = exe_path; *p; ++p)
-				{
-					if (*p == '\\' || *p == '/')
-						base = p + 1;
-				}
-				exe_basename_lower = xray::render_select::ascii_tolower(base);
-			}
-#endif
-
-			const std::string user_ltx_tok = read_user_ltx_renderer_line(Console->ConfigFile);
-			const auto sel = xray::render_select::select_startup_renderer(
-				exe_kind,
-				has_r5_bridge,
-				supported_tokens,
-				Core.ProcessParams ? Core.ProcessParams : "",
-				Core.CommandLineFileParams ? Core.CommandLineFileParams : "",
-				exe_basename_lower,
-				user_ltx_tok);
-
-			for (const auto& msg : sel.ignored_messages)
-				Msg("~ %s", msg.c_str());
-
-			g_renderer_runtime_state.cli_override = sel.from_cli_override;
-			g_renderer_runtime_state.user_saved_token = sel.preserved_user_token;
-
-			if (!sel.token.empty())
-			{
-				string128 cmd_buf;
-				xr_sprintf(cmd_buf, "renderer %s", sel.token.c_str());
-				Console->Execute(cmd_buf);
-			}
-		}
+		select_and_apply_startup_renderer();
 #else
         Console->Execute("renderer renderer_r1");
 #endif
@@ -1456,7 +1472,7 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance,
 	// here damn_keys_filter class instanse will be destroyed
 #endif // DEDICATED_SERVER
 
-	return 0;
+	return g_startup_exit_code;
 }
 
 #ifdef _WIN32
@@ -1888,7 +1904,8 @@ LPCSTR _GetFontTexName(LPCSTR section) { return GetFontTextureName(section); }
 
 void _InitializeFont(CGameFont*& F, LPCSTR section, u32 flags)
 {
-	LPCSTR font_tex_name = _GetFontTexName(section);
+	u32 authored_height = 0;
+	LPCSTR font_tex_name = GetFontTextureName(section, &authored_height);
 	R_ASSERT(font_tex_name);
 
 	LPCSTR sh_name = pSettings->r_string(section, "shader");
@@ -1898,6 +1915,7 @@ void _InitializeFont(CGameFont*& F, LPCSTR section, u32 flags)
 	}
 	else
 		F->Initialize(sh_name, font_tex_name);
+	F->ApplyResolutionScale(authored_height);
 
 	if (pSettings->line_exist(section, "size"))
 	{
@@ -2018,6 +2036,7 @@ void CApplication::OnEvent(EVENT E, u64 P1, u64 P2)
 			//-----------------------------------------------------------
 			g_pGameLevel = (IGame_Level*)NEW_INSTANCE(CLSID_GAME_LEVEL);
 			pApp->LoadBegin();
+			pApp->ReleaseTransitionLoadScreen();
 			g_pGamePersistent->Start(op_server);
 			g_pGameLevel->net_Start(op_server, op_client);
 			pApp->LoadEnd();
@@ -2033,15 +2052,35 @@ void CApplication::OnEvent(EVENT E, u64 P1, u64 P2)
 
 		if (g_pGameLevel)
 		{
+#ifdef XRAY_ENABLE_XRRAZOM
+			const bool hold_transition_load = xrr::is_transition_load_screen_active();
+#else
+			const bool hold_transition_load = false;
+#endif
 			Console->Hide();
 			g_pGameLevel->net_Stop();
 			DEL_INSTANCE(g_pGameLevel);
-			Console->Show();
-
-			if ((FALSE == Engine.Event.Peek("KERNEL:quit")) && (FALSE == Engine.Event.Peek("KERNEL:start")))
+			if (hold_transition_load)
 			{
-				Console->Execute("main_menu off");
-				Console->Execute("main_menu on");
+				if (!m_xrr_transition_load_held)
+				{
+					m_xrr_transition_load_held = true;
+					LoadBegin();
+				}
+				max_load_stage = 17;
+				load_stage = 0;
+				LoadTitleInt("Loading...", "", "");
+				LoadDraw();
+			}
+			else
+			{
+				Console->Show();
+
+				if ((FALSE == Engine.Event.Peek("KERNEL:quit")) && (FALSE == Engine.Event.Peek("KERNEL:start")))
+				{
+					Console->Execute("main_menu off");
+					Console->Execute("main_menu on");
+				}
 			}
 		}
 		R_ASSERT(0 != g_pGamePersistent);
@@ -2296,6 +2335,8 @@ void CApplication::OnFrame()
 	Engine.Event.OnFrame();
 	g_SpatialSpace->update();
 	g_SpatialSpacePhysic->update();
+	if (m_xrr_transition_load_held && !g_pGameLevel && ll_dwReference > 0)
+		LoadDraw();
 	if (g_pGameLevel)
 		g_pGameLevel->SoundEvent_Dispatch();
 }
@@ -2401,6 +2442,51 @@ void CApplication::LoadScreenSetLevelLogo(LPCSTR level_name)
 	}
 	if (ll_dwReference && !g_dedicated_server)
 		m_pRender->setLevelLogo(m_loading_logo);
+}
+
+void CApplication::SetTransitionLevelLogo(LPCSTR level_name)
+{
+	if (!level_name || !level_name[0])
+		return;
+
+	string_path folder;
+	xr_strcpy(folder, level_name);
+	if (folder[xr_strlen(folder) - 1] != '\\')
+		xr_strcat(folder, "\\");
+	if (!stricmp(m_loading_logo_level, folder) && m_loading_logo[0])
+	{
+		if (ll_dwReference && !g_dedicated_server)
+			m_pRender->setLevelLogo(m_loading_logo);
+		return;
+	}
+
+	xr_strcpy(m_loading_logo_level, folder);
+	m_loading_logo[0] = 0;
+	int count = 0;
+	string_path candidate, file;
+	while (true)
+	{
+		gen_logo_name(candidate, folder, count);
+		if (!FS.exist(file, "$game_textures$", candidate, ".dds"))
+			break;
+		++count;
+	}
+	if (count)
+	{
+		CRandom preview_random = ::Random;
+		gen_logo_name(m_loading_logo, folder, preview_random.randI(count));
+	}
+	if (ll_dwReference && !g_dedicated_server)
+		m_pRender->setLevelLogo(m_loading_logo);
+}
+
+void CApplication::ReleaseTransitionLoadScreen()
+{
+	if (!m_xrr_transition_load_held)
+		return;
+	m_xrr_transition_load_held = false;
+	if (ll_dwReference > 0)
+		LoadEnd();
 }
 
 void CApplication::Level_Set(u32 L)
@@ -2631,16 +2717,14 @@ void doBenchmark(LPCSTR name)
 		}
 
 
+		resolve_console_config_file(Console->ConfigFile, sizeof(Console->ConfigFile));
+#ifndef DEDICATED_SERVER
+		if (i == 0)
+			select_and_apply_startup_renderer();
+#endif
+
 		Engine.External.Initialize();
 		g_renderer_runtime_state.startup_locked = true;
-
-		xr_strcpy(Console->ConfigFile, "user.ltx");
-		if (strstr(Core.Params, "-ltx "))
-		{
-			string64 c_name;
-			sscanf(strstr(Core.Params, "-ltx ") + 5, "%[^ ] ", c_name);
-			xr_strcpy(Console->ConfigFile, c_name);
-		}
 
 		Startup();
 	}

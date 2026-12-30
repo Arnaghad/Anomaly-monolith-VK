@@ -26,6 +26,7 @@
 #include "location_manager.h"
 #include "GameTask.h"
 #include "GametaskManager.h"
+#include "xrRazom/bridge/xrr_bridge_pda.h"
 #include "ActorHelmet.h"
 #include "Inventory.h"
 #include "HUDManager.h"
@@ -290,6 +291,16 @@ void CMapLocation::CalcPosition()
 			m_position_global = m_owner_se_object->draw_level_position();
 			m_cached.m_Position.set(m_position_global.x, m_position_global.z);
 		}
+		else
+		{
+			std::uint16_t rem_gvid = u16(-1);
+			float rx = 0.0f, ry = 0.0f, rz = 0.0f;
+			if (xrr::lookup_remote_map_location(m_objectID, rem_gvid, rx, ry, rz))
+			{
+				m_position_global.set(rx, ry, rz);
+				m_cached.m_Position.set(rx, rz);
+			}
+		}
 	}
 	else
 	{
@@ -344,7 +355,22 @@ void CMapLocation::CalcLevelName()
 	}
 	else
 	{
-		m_cached.m_LevelName = Level().name();
+		std::uint16_t rem_gvid = u16(-1);
+		float rx = 0.0f, ry = 0.0f, rz = 0.0f;
+		if (ai().get_game_graph() && xrr::lookup_remote_map_location(m_objectID, rem_gvid, rx, ry, rz) &&
+			ai().game_graph().valid_vertex_id(rem_gvid))
+		{
+			if (m_cached.m_graphID != rem_gvid)
+			{
+				m_cached.m_LevelName = ai().game_graph().header().level(
+					ai().game_graph().vertex(rem_gvid)->level_id()).name();
+				m_cached.m_graphID = rem_gvid;
+			}
+		}
+		else
+		{
+			m_cached.m_LevelName = Level().name();
+		}
 	}
 }
 
@@ -363,8 +389,11 @@ bool CMapLocation::Update() //returns actual
 	}
 
 	CObject* pObject = Level().Objects.net_Find(m_objectID);
+	std::uint16_t rem_gvid = u16(-1);
+	float rx = 0.0f, ry = 0.0f, rz = 0.0f;
+	const bool has_remote = !m_owner_se_object && xrr::lookup_remote_map_location(m_objectID, rem_gvid, rx, ry, rz);
 
-	if (m_owner_se_object || (!IsGameTypeSingle() && pObject))
+	if (m_owner_se_object || has_remote || (!IsGameTypeSingle() && pObject))
 	{
 		m_cached.m_Actuality = true;
 		if (IsGameTypeSingle())
@@ -561,10 +590,20 @@ void CMapLocation::UpdateSpotPointer(CUICustomMap* map, CMapSpotPointer* sp)
 
 bool CMapLocation::RouteTarget(GameGraph::_GRAPH_ID& out)
 {
-	if (!m_owner_se_object)
-		return false;
-	out = m_owner_se_object->m_tGraphID;
-	return true;
+	if (m_owner_se_object)
+	{
+		out = m_owner_se_object->m_tGraphID;
+		return true;
+	}
+	std::uint16_t rem_gvid = u16(-1);
+	float rx = 0.0f, ry = 0.0f, rz = 0.0f;
+	if (xrr::lookup_remote_map_location(m_objectID, rem_gvid, rx, ry, rz) &&
+		ai().get_game_graph() && ai().game_graph().valid_vertex_id(rem_gvid))
+	{
+		out = rem_gvid;
+		return true;
+	}
+	return false;
 }
 
 void CMapLocation::SetPointerColor(u32 rgb)

@@ -18,18 +18,19 @@
 #include "../../xrEngine/XR_IOConsole.h"
 #include "../../xrEngine/xr_efflensflare.h"
 #include "../../xrEngine/xr_object.h"
-#include "../xrRender/FBasicVisual.h"
+#include "../xrRender_common/FBasicVisual.h"
 #include "../../xrEngine/Fmesh.h"
-#include "../xrRender/HOM.h"
-#include "../xrRender/ModelPool.h"
-#include "../xrRender/ParticleEffect.h"
-#include "../xrRender/ParticleGroup.h"
-#include "../xrRender/PSLibrary.h"
-#include "../xrRender/xrRender_console.h"
+#include "../xrRender_common/HOM.h"
+#include "../xrRender_common/ModelPool.h"
+#include "../xrRender_common/ParticleEffect.h"
+#include "../xrRender_common/ParticleGroup.h"
+#include "../xrRender_common/PSLibrary.h"
+#include "../xrRender_common/xrRender_console.h"
 #include "../xrRender_VK/factories/vk_factories.h"
 #include "../xrRender_VK/factories/vk_game_scene.h"
 #include "../xrRender_VK/factories/vk_render_context.h"
 #include "../xrRender_VK/scene/vk_hud_daylight.h"
+#include "../xrRender_VK/vulkan/vulkan_runtime_probe.h"
 
 #include <algorithm>
 #include <array>
@@ -721,11 +722,15 @@ public:
             ctx.backend.reset_async_luminance();
             ctx.taa.invalidate();
             ctx.shadow_atlas.reset_tiles();
+            if (m_hud_depth != RHI_INVALID_HANDLE)
+                ctx.backend.destroy_texture(m_hud_depth);
             if (m_clouds_vb != RHI_INVALID_HANDLE)
                 ctx.backend.destroy_buffer(m_clouds_vb);
             if (m_clouds_ib != RHI_INVALID_HANDLE)
                 ctx.backend.destroy_buffer(m_clouds_ib);
         }
+        m_hud_depth = RHI_INVALID_HANDLE;
+        m_hud_depth_w = m_hud_depth_h = 0;
         m_clouds_vb = m_clouds_ib = RHI_INVALID_HANDLE;
         m_clouds_vert_count = m_clouds_index_count = 0;
         m_capture_clouds_vert_count = m_capture_clouds_index_count = 0;
@@ -738,6 +743,7 @@ public:
         m_scene_rt.destroy();
         m_scene_pipelines_warmed = false;
         m_distort_rt.destroy();
+        m_pda_rt.destroy();
         m_ao_rt.destroy();
         m_ao_blur_rt.destroy();
         m_pp_rt.destroy();
@@ -805,6 +811,7 @@ public:
         auto parsed = vk::vk_game_scene::read_level(*fs);
         if (g_pGameLevel && g_pGameLevel->name() == "l01_escape")
             vk::correct_cordon_fence_lightmaps(parsed);
+        vk::lift_recessed_floor_decals(parsed);
         if (IReader* library = FS.r_open("$game_data$", "shaders.xr"))
         {
             vk::read_terrain_materials(*library, parsed);
@@ -830,7 +837,7 @@ public:
 
         if (g_pGamePersistent)
             g_pGamePersistent->LoadTitle();
-        u32 const batches = m_scene->upload_level(parsed);
+        u32 const batches = m_scene->upload_level(parsed, g_pGameLevel ? g_pGameLevel->name() : shared_str{});
         auto const& summary = m_scene->level_summary();
 
         if (g_pGamePersistent)
@@ -1145,7 +1152,7 @@ public:
         {
             auto const* ui_sh = static_cast<vkUIShader const*>(&(*S));
             tex = ui_sh->texture_handle();
-            if (tex == RHI_INVALID_HANDLE && ui_sh->texture_name() && ui_sh->texture_name()[0])
+            if (ui_sh->texture_name() && ui_sh->texture_name()[0])
                 tex_name = ui_sh->texture_name();
         }
         float const rot = ::Random.randF(0.0f, PI_MUL_2);
@@ -1514,7 +1521,15 @@ public:
         capture_world_snapshot(snap);
         auto const t_cap = clk::now();
         double const cap_ms = std::chrono::duration<double, std::milli>(t_cap - t_start).count();
-        execute_world_snapshot(snap, false);
+        try
+        {
+            execute_world_snapshot(snap, false);
+        }
+        catch (std::exception const& e)
+        {
+            Msg("! R5: Vulkan render error: %s", e.what());
+            FlushLog();
+        }
         auto const t_exec = clk::now();
 
         vk_render_frame_metrics metrics_copy{};
@@ -1565,7 +1580,33 @@ public:
     void rmNormal() override {}
     u32 memory_usage() override { return 0; }
     u32 active_phase() override { return 0; }
-    void RenderToTarget(RRT) override {}
+    void RenderToTarget(RRT target) override
+    {
+        if (target != rtPDA)
+            return;
+        auto& ctx = vk::vk_render_context::instance();
+        if (!ctx.async_capture_active)
+            return;
+        auto& snap = m_snapshots[m_write_slot];
+        snap.pda_ui_list = std::move(snap.ui_list);
+        snap.ui_list.clear();
+        snap.has_pda_ui = !snap.pda_ui_list.draws.empty();
+        for (auto& d : snap.pda_ui_list.draws)
+            d.linearize_colors = false;
+        if (g_pGamePersistent)
+        {
+            snap.pda_params[0] = g_pGamePersistent->pda_shader_data.pda_display_factor;
+            snap.pda_params[1] = g_pGamePersistent->pda_shader_data.pda_psy_influence;
+            snap.pda_params[2] = g_pGamePersistent->pda_shader_data.pda_displaybrightness;
+        }
+        else
+        {
+            snap.pda_params[0] = 0.0f;
+            snap.pda_params[1] = 0.0f;
+            snap.pda_params[2] = 1.0f;
+        }
+        snap.pda_params[3] = Device.fTimeGlobal;
+    }
 
 protected:
     void ScreenshotImpl(ScreenshotMode, LPCSTR, CMemoryWriter*) override {}
@@ -2104,7 +2145,7 @@ private:
             pending_wallmark_op op;
             op.is_clear = false;
             op.tex = tex;
-            if (tex == RHI_INVALID_HANDLE && tex_name && tex_name[0])
+            if (tex_name && tex_name[0])
                 op.tex_name = tex_name;
             op.pos[0] = P.x; op.pos[1] = P.y; op.pos[2] = P.z;
             op.normal[0] = n.x; op.normal[1] = n.y; op.normal[2] = n.z;
@@ -2113,6 +2154,13 @@ private:
             op.rotation = rotation;
             m_pending_wallmarks.push_back(std::move(op));
             return;
+        }
+        if (tex != RHI_INVALID_HANDLE)
+        {
+            VkImageView view = VK_NULL_HANDLE;
+            VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
+            if (!ctx.backend.get_texture_vk(tex, view, layout))
+                tex = RHI_INVALID_HANDLE;
         }
         if (tex == RHI_INVALID_HANDLE && tex_name && tex_name[0])
             tex = ctx.load_vfs_dds(tex_name).handle;
@@ -2147,6 +2195,13 @@ private:
                 continue;
             }
             auto tex = op.tex;
+            if (tex != RHI_INVALID_HANDLE)
+            {
+                VkImageView view = VK_NULL_HANDLE;
+                VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
+                if (!ctx.backend.get_texture_vk(tex, view, layout))
+                    tex = RHI_INVALID_HANDLE;
+            }
             if (tex == RHI_INVALID_HANDLE && !op.tex_name.empty())
                 tex = ctx.load_vfs_dds(op.tex_name).handle;
             if (tex != RHI_INVALID_HANDLE)
@@ -2236,6 +2291,9 @@ private:
     {
         vk::vk_scene_snapshot scene;
         vk::vk_ui_command_list ui_list;
+        vk::vk_ui_command_list pda_ui_list;
+        bool has_pda_ui = false;
+        float pda_params[4] = {0.0f, 0.0f, 1.0f, 0.0f};
         std::vector<vk::vk_ui3d_snapshot_batch> ui3d_batches;
 
         vk::scene_camera camera;
@@ -2353,6 +2411,12 @@ private:
         {
             clear_world();
             ui_list.clear();
+            pda_ui_list.clear();
+            has_pda_ui = false;
+            pda_params[0] = 0.0f;
+            pda_params[1] = 0.0f;
+            pda_params[2] = 1.0f;
+            pda_params[3] = 0.0f;
         }
     };
 
@@ -2367,6 +2431,7 @@ private:
             && g_pGamePersistent != nullptr
             && !g_pGamePersistent->OnRenderPPUI_query()
             && Device.dwPrecacheFrame == 0
+            && !load_screen_renderer.b_registered
             && !Device.m_SecondViewport.IsSVPFrame()
             && g_loading_events.empty();
     }
@@ -2395,14 +2460,22 @@ private:
             m_scene->sync_uploaded_models_from_render_thread();
 
         double unused_wait = 0.0;
-        ctx.render_thread.submit_frame([this, &ctx, slot]()
+        try
         {
-            auto& snap = m_snapshots[slot];
-            if (snap.valid_world)
-                execute_world_snapshot(snap, true);
-            else
-                execute_ui_only_frame(ctx, snap.ui_list);
-        }, &unused_wait);
+            ctx.render_thread.submit_frame([this, &ctx, slot]()
+            {
+                auto& snap = m_snapshots[slot];
+                if (snap.valid_world)
+                    execute_world_snapshot(snap, true);
+                else
+                    execute_ui_only_frame(ctx, snap.ui_list);
+            }, &unused_wait);
+        }
+        catch (std::exception const& e)
+        {
+            Msg("! R5: Vulkan render error: %s", e.what());
+            FlushLog();
+        }
     }
 
     void execute_ui_only_frame(vk::vk_render_context& ctx, vk::vk_ui_command_list const& ui_list)
@@ -3139,10 +3212,36 @@ private:
 
         u32 const w = std::max(1u, ctx.width);
         u32 const h = std::max(1u, ctx.height);
+        if (snap.has_pda_ui && snap.pda_params[0] > 0.001f)
+        {
+            if (m_pda_rt.width() != w || m_pda_rt.height() != h)
+                m_pda_rt.create(ctx.backend, w, h, false, xray::render::rhi::format::r8g8b8a8_unorm);
+            if (m_pda_rt.color_handle() != RHI_INVALID_HANDLE)
+            {
+                m_pda_rt.begin_pass(0.0f, 0.0f, 0.0f, 1.0f);
+                ctx.ui.replay(snap.pda_ui_list);
+                m_pda_rt.end_pass_for_sampling();
+                snap.hud_lighting.pda_screen_tex = m_pda_rt.color_handle();
+                std::copy_n(snap.pda_params, 4, snap.hud_lighting.pda_params);
+            }
+            else
+            {
+                snap.hud_lighting.pda_screen_tex = RHI_INVALID_HANDLE;
+            }
+        }
+        else
+        {
+            snap.hud_lighting.pda_screen_tex = RHI_INVALID_HANDLE;
+        }
         u32 const ao_w = std::max(1u, w / 2u);
         u32 const ao_h = std::max(1u, h / 2u);
         u32 const bloom_w = std::max(1u, w / 4u);
         u32 const bloom_h = std::max(1u, h / 4u);
+        if (m_menu_color.width() > 0 || m_menu_distortion.width() > 0)
+        {
+            m_menu_color.destroy();
+            m_menu_distortion.destroy();
+        }
         if (m_scene_rt.width() != w || m_scene_rt.height() != h || m_scene_rt_requested_msaa != snap.desired_msaa)
         {
             m_scene_rt_requested_msaa = snap.desired_msaa;
@@ -3163,6 +3262,12 @@ private:
                     ctx.end_frame_and_present();
                 }
                 return;
+            }
+            if (m_scene_rt.samples() < snap.desired_msaa)
+            {
+                Msg("* R5: MSAA stepped down from %ux to %ux at %ux%u (VRAM budget)",
+                    snap.desired_msaa, m_scene_rt.samples(), w, h);
+                FlushLog();
             }
         }
         if (snap.use_ssao && (m_ao_rt.width() != ao_w || m_ao_rt.height() != ao_h))
@@ -3462,6 +3567,53 @@ private:
         }
         ctx.backend.mark_gpu_stage(8);
 
+        // Render 3D HUD overlays (arms/weapon/PDA) into the pre-combine2 HDR target so
+        // transition fades, injury/hit tints, and other PPE filters affect them uniformly.
+        bool hud_rendered_in_hdr = false;
+        if (m_scene->has_hud_overlays())
+        {
+            if (m_hud_depth == RHI_INVALID_HANDLE || m_hud_depth_w != w || m_hud_depth_h != h)
+            {
+                if (m_hud_depth != RHI_INVALID_HANDLE)
+                    ctx.backend.destroy_texture(m_hud_depth);
+                xray::render::rhi::texture_desc ddesc;
+                ddesc.type = xray::render::rhi::texture_type::type_2d;
+                ddesc.width = w;
+                ddesc.height = h;
+                ddesc.pixel_format = xray::render::rhi::format::d32_float;
+                ddesc.usage = xray::render::rhi::texture_usage::depth_stencil;
+                ddesc.samples = 1;
+                m_hud_depth = ctx.backend.create_texture(ddesc, {});
+                m_hud_depth_w = (m_hud_depth != RHI_INVALID_HANDLE) ? w : 0u;
+                m_hud_depth_h = (m_hud_depth != RHI_INVALID_HANDLE) ? h : 0u;
+            }
+            vk::vk_render_target_pair* hud_dst = nullptr;
+            bool needs_blit = false;
+            if (final_tex == m_pp_rt.color_handle())
+                hud_dst = &m_pp_rt;
+            else if (final_tex == m_pp_rt2.color_handle())
+                hud_dst = &m_pp_rt2;
+            else
+            {
+                if (m_pp_rt.width() != w || m_pp_rt.height() != h)
+                    m_pp_rt.create(ctx.backend, w, h, false, xray::render::rhi::format::r16g16b16a16_float);
+                hud_dst = &m_pp_rt;
+                needs_blit = true;
+            }
+            if (hud_dst && hud_dst->color_handle() != RHI_INVALID_HANDLE && m_hud_depth != RHI_INVALID_HANDLE)
+            {
+                hud_dst->begin_pass_with_cleared_depth(m_hud_depth, !needs_blit);
+                if (needs_blit)
+                    ctx.taa.blit_to_current_pass(final_tex, w, h, false);
+                vk::scene_lighting hud_hdr_lighting = snap.hud_lighting;
+                hud_hdr_lighting.direct_swapchain = false;
+                m_scene->render_hud_overlays(snap.view_mat, snap.proj_hud, snap.proj_cam, hud_hdr_lighting);
+                hud_dst->end_pass_for_sampling();
+                final_tex = hud_dst->color_handle();
+                hud_rendered_in_hdr = true;
+            }
+        }
+
         xray::render::rhi::rhi_texture_handle bloom_tex = RHI_INVALID_HANDLE;
         if (m_bloom_rt0.color_handle() != RHI_INVALID_HANDLE
             && m_bloom_rt1.color_handle() != RHI_INVALID_HANDLE
@@ -3488,7 +3640,8 @@ private:
         ctx.backend.begin_presentation_pass(false);
         ctx.postprocess.render_r4_combine2(final_tex, bloom_tex, snap.c2, w, h, distort_tex, m_scene_rt.depth_handle());
         auto const t_pp = clk::now();
-        m_scene->render_hud_overlays(snap.view_mat, snap.proj_hud, snap.proj_cam, snap.hud_lighting);
+        if (!hud_rendered_in_hdr)
+            m_scene->render_hud_overlays(snap.view_mat, snap.proj_hud, snap.proj_cam, snap.hud_lighting);
         auto const t_hud = clk::now();
 
         auto const counts = m_scene->counts();
@@ -3987,7 +4140,7 @@ private:
         m_scene->clear_shadow_submissions();
         m_shadow_renderables_seen.clear();
 
-        auto query_sphere = [&](Fvector const& center, float radius)
+        auto query_sphere = [&](Fvector const& center, float radius, bool only_unoptimized = false)
         {
             if (radius <= 0.1f)
                 return;
@@ -3999,12 +4152,14 @@ private:
                     continue;
                 if (std::binary_search(m_visible_renderables.begin(), m_visible_renderables.end(), renderable))
                     continue;
+                IRenderVisual* visual = renderable->renderable.visual;
+                if (!visual)
+                    continue;
+                if (only_unoptimized && !visual->flags.test(IRenderVisualFlags::eIgnoreOptimization))
+                    continue;
                 if (!m_shadow_renderables_seen.insert(renderable).second)
                     continue;
                 if (CObject* obj = spatial->dcast_CObject(); obj && (!obj->getVisible() || obj->getDestroy()))
-                    continue;
-                IRenderVisual* visual = renderable->renderable.visual;
-                if (!visual)
                     continue;
                 u32 const vtype = visual->getType();
                 if (vtype == MT_PARTICLE_EFFECT || vtype == MT_PARTICLE_GROUP)
@@ -4033,10 +4188,10 @@ private:
                 sy /= slen;
             if (sy <= -0.08f && sun_luma >= 0.02f)
             {
+                Fvector const eye{camera.position[0], camera.position[1], camera.position[2]};
                 if (!lighting.sun_cascades.optimized)
                 {
                     // A caster outside the view can still shadow a visible street below the camera.
-                    Fvector const eye{camera.position[0], camera.position[1], camera.position[2]};
                     query_sphere(eye, lighting.sun_cascades.far_half_extent());
                     return;
                 }
@@ -4060,6 +4215,9 @@ private:
                     camera.position[2] + fz * (near_half * 0.6f)
                 };
                 query_sphere(center, near_half * 1.4f);
+                // Always capture overhead/far eIgnoreOptimization casters (e.g. flying crows)
+                // within the far sun cascade so their shadows don't pop or stall.
+                query_sphere(eye, lighting.sun_cascades.far_half_extent(), true);
             }
         }
     }
@@ -4114,10 +4272,14 @@ private:
     u32 m_scene_rt_requested_msaa = 1;
     bool m_scene_pipelines_warmed = false;
     vk::vk_render_target_pair m_distort_rt;
+    vk::vk_render_target_pair m_pda_rt;
     vk::vk_render_target_pair m_ao_rt;
     vk::vk_render_target_pair m_ao_blur_rt;
     vk::vk_render_target_pair m_pp_rt;
     vk::vk_render_target_pair m_pp_rt2;
+    xray::render::rhi::rhi_texture_handle m_hud_depth = RHI_INVALID_HANDLE;
+    u32 m_hud_depth_w = 0;
+    u32 m_hud_depth_h = 0;
     vk::vk_render_target_pair m_vol_rt;
     vk::vk_render_target_pair m_bloom_rt0;
     vk::vk_render_target_pair m_bloom_rt1;
@@ -4147,51 +4309,116 @@ private:
     bool m_has_xform = false;
 };
 
-vkRender g_vk_render;
-vkDebugRender g_vk_debug_render;
-vkDrawUtils g_vk_draw_utils;
-} // namespace
-
-#ifdef XRAY_NATIVE_R5
-float wallmark_range_static = 100.f;
-float wallmark_range_skeleton = 50.f;
-#endif
-
-void xrRender_R5_Connect()
+vkRender& vk_render_instance()
 {
-    ::Render = &g_vk_render;
-    ::RenderFactory = xrRender_VK_GetFactory();
-    ::DU = &g_vk_draw_utils;
-    UIRender = xrRender_VK_GetUIRender();
-    DRender = &g_vk_debug_render;
-    xrRender_initconsole();
-    Msg("* Renderer R5 initialized: Vulkan");
+    static vkRender instance;
+    return instance;
 }
 
-#if defined(_WIN32) && !defined(XRAY_NATIVE_R5)
-BOOL DllMainXrRenderR5(HANDLE, DWORD reason, LPVOID)
+vkDebugRender& vk_debug_render_instance()
 {
-    if (reason == DLL_PROCESS_ATTACH)
-        xrRender_R5_Connect();
-    return TRUE;
+    static vkDebugRender instance;
+    return instance;
 }
-#else
-IRenderFactory* xrRender_DefaultFactory()
+
+vkDrawUtils& vk_draw_utils_instance()
+{
+    static vkDrawUtils instance;
+    return instance;
+}
+
+bool s_r5_connected = false;
+const char* const kR5Tokens[] = {"renderer_r5", nullptr};
+
+IRenderFactory* r5_get_factory()
 {
     return xrRender_VK_GetFactory();
 }
-#endif
+
+bool r5_connect(xray::render::BackendInterfaces& out)
+{
+    s_r5_connected = true;
+    xray::render::common::SetVisualBackendOps(nullptr);
+    out.render = &vk_render_instance();
+    out.factory = xrRender_VK_GetFactory();
+    out.du = &vk_draw_utils_instance();
+    out.ui_render = xrRender_VK_GetUIRender();
+    out.debug_render = &vk_debug_render_instance();
+    out.visual_ops = nullptr;
+    return true;
+}
+
+void r5_register_console()
+{
+    xrRender_initconsole();
+}
+
+void r5_disconnect()
+{
+    if (s_r5_connected)
+    {
+        if (vk::vk_render_context::instance().initialized)
+            vk::vk_render_context::instance().shutdown();
+        s_r5_connected = false;
+    }
+    xray::render::vulkan::release_vulkan_loader();
+    xray::render::common::SetVisualBackendOps(nullptr);
+}
+
+bool r5_probe_available_ex(
+    const xray::pal::native_surface_handle& surface,
+    char* out_reason,
+    std::size_t out_reason_cap)
+{
+    std::string reason;
+    if (xray::render::vulkan::probe_vulkan_availability(surface, reason))
+        return true;
+    if (out_reason && out_reason_cap > 0)
+    {
+        const std::size_t copy_len = std::min(reason.size(), out_reason_cap - 1);
+        std::memcpy(out_reason, reason.data(), copy_len);
+        out_reason[copy_len] = '\0';
+    }
+    return false;
+}
+
+const xray::render::BackendDescriptor kR5BackendDescriptor = {
+    xray::render::BackendId::R5,
+    "xrRender_R5",
+    "Vulkan 1.4",
+    kR5Tokens,
+    &SupportsVulkanRendering,
+    nullptr,
+    &r5_get_factory,
+    &r5_connect,
+    &r5_register_console,
+    &r5_disconnect,
+    false,
+    &r5_probe_available_ex,
+};
+} // namespace
+
+const xray::render::BackendDescriptor& xrRender_R5_GetBackendDescriptor()
+{
+    return kR5BackendDescriptor;
+}
+
+void xrRender_R5_Connect()
+{
+    xray::render::BackendInterfaces ifaces{};
+    r5_connect(ifaces);
+    xray::render::LockRendererFactory(ifaces.factory, xray::render::BackendId::R5);
+    ::Render = ifaces.render;
+    ::RenderFactory = ifaces.factory;
+    ::DU = ifaces.du;
+    UIRender = ifaces.ui_render;
+    DRender = ifaces.debug_render;
+    r5_register_console();
+    Msg("* Renderer R5 initialized: Vulkan");
+}
 
 extern "C" bool SupportsVulkanRendering()
 {
-#ifdef _WIN32
-    HMODULE mod = LoadLibraryA("vulkan-1.dll");
-    if (!mod)
-        return false;
-    bool const ok = GetProcAddress(mod, "vkGetInstanceProcAddr") != nullptr;
-    FreeLibrary(mod);
-    return ok;
-#else
-    return true;
-#endif
+    std::string reason;
+    return xray::render::vulkan::probe_vulkan_availability({}, reason);
 }

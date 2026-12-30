@@ -98,6 +98,7 @@ public:
     void set_scene_filtering(float anisotropy, float lod_bias);
     void set_texture_lod(int texture_lod) noexcept { m_texture_lod = std::clamp(texture_lod, 0, 4); }
     int texture_lod() const noexcept { return m_texture_lod; }
+    float scene_lod_bias() const noexcept { return m_scene_lod_bias; }
     rhi::rhi_texture_handle white_texture() const noexcept { return m_white_texture.handle; }
     rhi::rhi_texture_handle neutral_cubemap() const noexcept { return m_neutral_cube.handle; }
     rhi::rhi_sampler_handle linear_clamp_sampler() const noexcept { return m_linear_clamp; }

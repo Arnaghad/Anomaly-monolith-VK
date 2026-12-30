@@ -336,19 +336,17 @@ void SdlWindow::set_mode(WindowMode mode, std::uint32_t width, std::uint32_t hei
     if (!window_)
         return;
 
-    if (mode == WindowMode::Fullscreen)
-    {
-        SDL_SetWindowBordered(window_, true);
-        if (width && height)
-            SDL_SetWindowSize(window_, static_cast<int>(width), static_cast<int>(height));
-        SDL_SetWindowFullscreen(window_, true);
-        return;
-    }
-
-    SDL_SetWindowFullscreen(window_, false);
-    SDL_SetWindowBordered(window_, mode == WindowMode::Windowed);
+    if (mode != WindowMode::Fullscreen)
+        SDL_SetWindowFullscreen(window_, false);
+    SDL_SetWindowBordered(window_, mode != WindowMode::Borderless);
     if (width && height)
         SDL_SetWindowSize(window_, static_cast<int>(width), static_cast<int>(height));
+    if (mode == WindowMode::Fullscreen)
+        SDL_SetWindowFullscreen(window_, true);
+
+    // The renderer queries the drawable size immediately after a mode change.
+    if (!SDL_SyncWindow(window_))
+        SDL_LogWarn(SDL_LOG_CATEGORY_VIDEO, "Window mode sync timed out: %s", SDL_GetError());
 }
 
 void SdlWindow::set_position(int x, int y)

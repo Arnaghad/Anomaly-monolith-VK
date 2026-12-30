@@ -1265,7 +1265,8 @@ void CLevel::OnRender()
 	if (use_reshade)
 		render_reshade_effects();
 
-	HUD().RenderUI();
+	if (!load_screen_renderer.b_registered)
+		HUD().RenderUI();
 
 	ScriptDebugRender();
 

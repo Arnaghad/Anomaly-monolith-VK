@@ -243,7 +243,7 @@ void dxEnvironmentRender::OnFrame(CEnvironment& env)
 	_RELEASE(e1);
 
 	// ******************** Environment params (setting)
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	//	TODO: DX10: Implement environment parameters setting for DX10 (if necessary)
 #else	//	USE_DX10
 

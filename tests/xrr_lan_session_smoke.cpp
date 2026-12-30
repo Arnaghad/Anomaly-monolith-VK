@@ -2043,8 +2043,8 @@ int main(int argc, char** argv)
     const xrr::InteractEvent guest_live_fire{8279, xrr::InteractKind::campfire, 1};
     const xrr::LogicSectionEvent host_logic{8430, "ph_door@open"};
     const xrr::LogicSectionEvent guest_logic{8430, "ph_door@closed"};
-    const xrr::TaskSnapshotEntry smoke_task_a{"xrr_smoke_task_a", 0, 1124, 0, "Title A", "Descr A"};
-    const xrr::TaskSnapshotEntry smoke_task_b{"xrr_smoke_task_b", 1, xrr::no_entity_id, xrr::no_entity_id, "", ""};
+    const xrr::TaskSnapshotEntry smoke_task_a{"xrr_smoke_task_a", 0, 1124, 0, "Title A", "Descr A", "ui_iconsTotal_find_item", "primary_task_location", 12, 1.5f, 2.5f, -3.5f};
+    const xrr::TaskSnapshotEntry smoke_task_b{"xrr_smoke_task_b", 1, xrr::no_entity_id, xrr::no_entity_id, "", "", "", "", xrr::no_entity_id, 0.0f, 0.0f, 0.0f};
     const std::array<xrr::TaskSyncEvent, 3> expected_guest_tasks{
         xrr::JoinTaskBulk{{smoke_task_a}},
         xrr::TaskUpdate{smoke_task_b},

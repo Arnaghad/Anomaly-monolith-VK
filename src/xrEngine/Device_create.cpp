@@ -166,25 +166,66 @@ PreCache (0);
 void CRenderDevice::ConnectToRender()
 {
 	if (!m_pRender)
-		m_pRender = RenderFactory->CreateRenderDeviceRender();
+	{
+		IRenderFactory* factory = ::RenderFactory ? ::RenderFactory : xrRender_DefaultFactory();
+		R_ASSERT2(factory != nullptr, "CRenderDevice::ConnectToRender called before renderer backend selection");
+		m_pRenderFactory = factory;
+		m_pRender = factory->CreateRenderDeviceRender();
+	}
 }
 
 extern u32 g_screenmode;
 extern void GetMonitorResolution(u32& horizontal, u32& vertical);
 extern void GetMonitorPosition(int& x, int& y);
 
+#ifdef _WIN32
+void CRenderDevice::ApplyWindowMode()
+{
+	u32 w, h;
+	int x, y;
+	GetMonitorResolution(w, h);
+	GetMonitorPosition(x, y);
+	const bool windowed = g_screenmode == 0;
+	if (windowed)
+	{
+		w = psCurrentVidMode[0];
+		h = psCurrentVidMode[1];
+	}
+
+#if defined(XRAY_USE_SDL3)
+	if (m_sdl_window && m_sdl_window->valid())
+	{
+		using xray::pal::WindowMode;
+		const auto mode = windowed ? WindowMode::Windowed :
+			g_screenmode == 1 ? WindowMode::Borderless : WindowMode::Fullscreen;
+		if (mode == WindowMode::Fullscreen)
+			m_sdl_window->set_position(x, y);
+		m_sdl_window->set_mode(mode, w, h);
+		if (mode == WindowMode::Borderless || (windowed && !b_is_Ready))
+			m_sdl_window->set_position(x, y);
+		m_surface = m_sdl_window->surface_handle();
+		m_hWnd = static_cast<HWND>(m_sdl_window->win32_hwnd());
+		return;
+	}
+#endif
+
+	const DWORD style = (windowed ? WS_OVERLAPPEDWINDOW : WS_POPUP) | WS_VISIBLE;
+	RECT bounds{0, 0, static_cast<LONG>(w), static_cast<LONG>(h)};
+	AdjustWindowRectEx(&bounds, style, FALSE, GetWindowLongPtr(m_hWnd, GWL_EXSTYLE));
+	SetWindowLongPtr(m_hWnd, GWL_STYLE, style);
+	SetWindowPos(m_hWnd, HWND_TOP, x, y, bounds.right - bounds.left, bounds.bottom - bounds.top, SWP_FRAMECHANGED);
+}
+#endif
+
 PROTECT_API void CRenderDevice::Create()
 {
 	//SECUROM_MARKER_SECURITY_ON(4)
 
 	if (b_is_Ready) return; // prevent double call
+	m_last_create_error[0] = '\0';
 
 	u32 w, h;
 	GetMonitorResolution(w, h);
-#ifdef _WIN32
-	int monX, monY;
-	GetMonitorPosition(monX, monY);
-#endif
 	if (psCurrentVidMode[0] == 0 || psCurrentVidMode[1] == 0)
 	{
 		psCurrentVidMode[0] = w;
@@ -209,39 +250,7 @@ PROTECT_API void CRenderDevice::Create()
 			cfg.display, SDL_GetDisplayForWindow(m_sdl_window->sdl_handle()), clientWidth, clientHeight);
 	}
 #else
-	if (m_sdl_window && m_sdl_window->valid())
-	{
-		const xray::pal::WindowMode mode =
-			(g_screenmode == 0) ? xray::pal::WindowMode::Windowed :
-			(g_screenmode == 1) ? xray::pal::WindowMode::Borderless :
-			                      xray::pal::WindowMode::Fullscreen;
-		if (g_screenmode == 0)
-		{
-			w = psCurrentVidMode[0];
-			h = psCurrentVidMode[1];
-		}
-		m_sdl_window->set_position(monX, monY);
-		m_sdl_window->set_mode(mode, w, h);
-		m_surface = m_sdl_window->surface_handle();
-		m_hWnd = static_cast<HWND>(m_sdl_window->win32_hwnd());
-	}
-	else
-	{
-		DWORD style;
-		if (g_screenmode == 0)
-		{
-			style = WS_OVERLAPPEDWINDOW;
-			w = psCurrentVidMode[0];
-			h = psCurrentVidMode[1];
-		}
-		else
-		{
-			style = WS_POPUP;
-		}
-
-		SetWindowLongPtr(m_hWnd, GWL_STYLE, style);
-		SetWindowPos(m_hWnd, HWND_TOP, monX, monY, w, h, SWP_FRAMECHANGED);
-	}
+	ApplyWindowMode();
 #endif
 
 	Statistic = xr_new<CStats>();
@@ -253,7 +262,12 @@ PROTECT_API void CRenderDevice::Create()
 #endif
 
 	if (!m_pRender)
-		m_pRender = RenderFactory->CreateRenderDeviceRender();
+	{
+		IRenderFactory* factory = ::RenderFactory ? ::RenderFactory : xrRender_DefaultFactory();
+		R_ASSERT2(factory != nullptr, "CRenderDevice::Create called before renderer backend selection");
+		m_pRenderFactory = factory;
+		m_pRender = factory->CreateRenderDeviceRender();
+	}
 	SetupGPU(m_pRender);
 	Log("Starting RENDER device...");
 
@@ -288,6 +302,14 @@ PROTECT_API void CRenderDevice::Create()
 		true
 	);
 #endif
+	if (const char* err = m_pRender->GetLastCreateError())
+	{
+		xr_strcpy(m_last_create_error, sizeof(m_last_create_error), err);
+		Msg("! Render device creation failed: %s", m_last_create_error);
+		FlushLog();
+		b_is_Ready = FALSE;
+		return;
+	}
 
 #if defined(XRAY_USE_SDL3)
 	if (m_sdl_window && m_sdl_window->valid())

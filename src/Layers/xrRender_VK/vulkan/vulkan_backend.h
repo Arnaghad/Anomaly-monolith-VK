@@ -229,6 +229,7 @@ public:
     bool hdr10_active() const noexcept { return m_output && m_output->hdr10_active; }
     u32 max_msaa_samples() const noexcept;
     u32 clamp_msaa_samples(u32 requested) const noexcept;
+    u64 device_local_memory_bytes() const noexcept { return m_device_local_memory_bytes; }
     bool tessellation_supported() const noexcept { return m_tessellation_supported; }
 
     void set_topology(rhi::topology topo) override;
@@ -276,7 +277,10 @@ private:
     void free_memory(VkDeviceMemory) noexcept;
     VkResult allocate_submemory(VkMemoryRequirements const& req, uint32_t memory_type, bool is_image, bool host_visible,
         VkDeviceMemory& out_memory, VkDeviceSize& out_offset, VkDeviceSize& out_size, u32& out_slab, void*& out_mapped);
+    VkResult allocate_device_submemory(VkMemoryRequirements const& req, bool is_image, bool allow_system_fallback,
+        VkDeviceMemory& out_memory, VkDeviceSize& out_offset, VkDeviceSize& out_size, u32& out_slab, void*& out_mapped);
     void free_submemory(VkDeviceMemory memory, VkDeviceSize offset, VkDeviceSize size, u32 slab, void* mapped) noexcept;
+    void release_empty_slabs() noexcept;
     void cleanup_memory_slabs() noexcept;
     void free_buffer(vulkan_buffer_entry const&) noexcept;
     void free_texture(vulkan_texture_entry const&) noexcept;
@@ -327,6 +331,8 @@ private:
     VkPhysicalDeviceProperties m_physical_device_properties = {};
     VkPhysicalDeviceMemoryProperties m_memory_properties = {};
     bool m_is_discrete_gpu = false;
+    u64 m_device_local_memory_bytes = 0;
+    bool m_logged_system_ram_fallback = false;
     std::unordered_map<VkFormat, VkFormatProperties> m_format_properties_cache;
     VkFormatProperties cached_format_properties(VkFormat format);
     VkDeviceSize device_slab_size() const noexcept;

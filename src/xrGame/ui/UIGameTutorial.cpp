@@ -14,6 +14,18 @@
 #include "UIPdaWnd.h"
 
 extern ENGINE_API BOOL bShowPauseString;
+extern ENGINE_API BOOL g_appLoaded;
+extern CUISequencer* g_tutorial;
+extern CUISequencer* g_tutorial2;
+
+namespace
+{
+bool is_gameplay_tutorial_hidden_by_loadscreen(CUISequencer const* seq)
+{
+	return (seq == g_tutorial || seq == g_tutorial2)
+		&& (load_screen_renderer.b_registered || (g_pGameLevel && !g_appLoaded));
+}
+}
 
 void CallFunction(shared_str const& func)
 {
@@ -320,6 +332,9 @@ void CUISequencer::OnFrame()
 
 void CUISequencer::OnRender()
 {
+	if (is_gameplay_tutorial_hidden_by_loadscreen(this))
+		return;
+
 	if (m_UIWindow->IsShown())
 		m_UIWindow->Draw();
 
@@ -374,6 +389,13 @@ IInputReceiver* CUISequencer::ForwardTarget()
 
 void CUISequencer::IR_OnMousePress(int btn)
 {
+	if (is_gameplay_tutorial_hidden_by_loadscreen(this))
+	{
+		if (IInputReceiver* ir = ForwardTarget())
+			ir->IR_OnMousePress(btn);
+		return;
+	}
+
 	if (m_sequencer_items.size())
 		m_sequencer_items.front()->OnMousePress(btn);
 
@@ -427,6 +449,13 @@ void CUISequencer::IR_OnMouseWheel(int direction)
 
 void CUISequencer::IR_OnKeyboardPress(int dik)
 {
+	if (is_gameplay_tutorial_hidden_by_loadscreen(this))
+	{
+		if (IInputReceiver* ir = ForwardTarget())
+			ir->IR_OnKeyboardPress(dik);
+		return;
+	}
+
 	if (m_sequencer_items.size())
 		m_sequencer_items.front()->OnKeyboardPress(dik);
 

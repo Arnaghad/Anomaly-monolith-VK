@@ -64,7 +64,7 @@ void dxApplicationRender::KillHW()
 
 void dxApplicationRender::load_draw_internal(CApplication& owner)
 {
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	RImplementation.rmNormal();
 	RCache.set_RT(HW.pBaseRT);
 	RCache.set_ZB(HW.pBaseZB);

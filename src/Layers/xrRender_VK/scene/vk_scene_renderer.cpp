@@ -21,7 +21,7 @@ constexpr u32 k_large_local_shadow_tile_size = 512;
 constexpr u32 k_local_shadow_border = 2;
 constexpr u32 k_point_shadow_face_count = 6;
 constexpr float k_static_decal_depth_bias_constant = -4.0f;
-constexpr float k_static_decal_depth_bias_slope = -2.0f;
+constexpr float k_static_decal_depth_bias_slope = -1.0f;
 constexpr float k_camouflage_net_sky_transmission = 0.45f;
 static_assert(k_max_local_shadow_lights * k_point_shadow_face_count
     <= (k_scene_shadow_atlas_extent / k_small_local_shadow_tile_size)
@@ -663,10 +663,27 @@ float sample_sun_shadow(float3 world_pos, float3 n, float3 l, out float out_casc
 #endif
 float4 main(PSIn input, bool is_front : SV_IsFrontFace) : SV_Target0
 {
+#if ENABLE_ALPHA_TEST
+    bool const is_tree_foliage = (parameters.y > 0.0f && volume_params.z > 0.5f);
+    float const cam_dist = length(input.world_pos - viewport_params.xyz);
+    float const foliage_mip_bias = is_tree_foliage
+        ? (max(bindless_indices.x, 0.0f) + lerp(0.15f, 0.90f, smoothstep(10.0f, 65.0f, cam_dist)))
+        : 0.0f;
+#if USE_BINDLESS_2D && !USE_TERRAIN_DETAIL
+    float4 albedo = is_tree_foliage
+        ? g_textures[NonUniformResourceIndex(g_tex_pc.slots.x)].SampleBias(g_sampler, input.uv, foliage_mip_bias) * tint
+        : g_textures[NonUniformResourceIndex(g_tex_pc.slots.x)].Sample(g_sampler, input.uv) * tint;
+#else
+    float4 albedo = is_tree_foliage
+        ? g_albedo.SampleBias(g_sampler, input.uv, foliage_mip_bias) * tint
+        : g_albedo.Sample(g_sampler, input.uv) * tint;
+#endif
+#else
 #if USE_BINDLESS_2D && !USE_TERRAIN_DETAIL
     float4 albedo = g_textures[NonUniformResourceIndex(g_tex_pc.slots.x)].Sample(g_sampler, input.uv) * tint;
 #else
     float4 albedo = g_albedo.Sample(g_sampler, input.uv) * tint;
+#endif
 #endif
 #if USE_TERRAIN_DETAIL
     float4 weights = saturate(g_mask.Sample(g_sampler, input.uv));
@@ -696,13 +713,36 @@ float4 main(PSIn input, bool is_front : SV_IsFrontFace) : SV_Target0
     }
     albedo.rgb *= detail * 2.0f;
 #elif ENABLE_ALPHA_TEST
-    if (parameters.y > 0.0f && albedo.a < parameters.y)
-        discard;
+    float a2c_alpha = 1.0f;
+    bool const use_a2c = (r4_params.w > 0.5f);
+    if (parameters.y > 0.0f)
+    {
+        if (use_a2c)
+        {
+            float cutoff = is_tree_foliage ? lerp(0.55f, 0.36f, smoothstep(12.0f, 65.0f, cam_dist)) : parameters.y;
+            float edge_w = is_tree_foliage ? clamp(fwidth(albedo.a), 0.14f, 0.45f) : clamp(fwidth(albedo.a), 0.12f, 0.35f);
+            a2c_alpha = saturate((albedo.a - cutoff) / edge_w + 0.5f);
+            if (a2c_alpha <= 0.02f)
+                discard;
+        }
+        else
+        {
+            float cutoff = (light_direction.w > 0.0f && is_tree_foliage)
+                ? lerp(parameters.y, 125.0f / 255.0f, smoothstep(15.0f, 65.0f, cam_dist))
+                : parameters.y;
+            if (albedo.a < cutoff)
+                discard;
+        }
+    }
 #endif
 
     bool linear_mode = (parameters.z > 0.5f);
     float exposure = light_direction.w;
+#if ENABLE_ALPHA_TEST
+    float output_alpha = use_a2c ? a2c_alpha : (light_color.w > 0.5f ? 1.0f : albedo.a);
+#else
     float output_alpha = light_color.w > 0.5f ? 1.0f : albedo.a;
+#endif
 
 #if !USE_TERRAIN_DETAIL
     // Weak hemisphere samples also occur in open shade and near windows.
@@ -809,32 +849,37 @@ float4 main(PSIn input, bool is_front : SV_IsFrontFace) : SV_Target0
     }
     float gloss = bump.r * max(viewport_params.w, 0.0f);
 #else
+#if ENABLE_ALPHA_TEST
+    float const foliage_detail = is_tree_foliage ? (1.0f - smoothstep(12.0f, 45.0f, cam_dist)) : 1.0f;
+#else
+    float const foliage_detail = 1.0f;
+#endif
 #if USE_BINDLESS_2D
-    float gloss = (32.0f / 255.0f) * max(viewport_params.w, 0.0f);
+    float gloss = (32.0f / 255.0f) * max(viewport_params.w, 0.0f) * foliage_detail;
     if (g_tex_pc.slots.w != 0u)
     {
         float4 bump = g_textures[NonUniformResourceIndex(g_tex_pc.slots.w)].Sample(g_sampler, input.uv);
-        if (bindless_indices.w > 0.5f)
+        if (bindless_indices.w > 0.5f && foliage_detail > 0.01f)
         {
             float3 n_ts = float3(bump.a, bump.b, bump.g) * 2.0f - 1.0f;
-            n_ts.xy *= (bindless_indices.w > 1.5f) ? 1.15f : 0.85f;
+            n_ts.xy *= ((bindless_indices.w > 1.5f) ? 1.15f : 0.85f) * foliage_detail;
             float n_ts_len2 = dot(n_ts, n_ts);
             if (n_ts_len2 > 1e-8f)
                 n = perturb_normal(n, input.world_pos, input.uv, n_ts * rsqrt(n_ts_len2));
         }
-        gloss = bump.r * max(viewport_params.w, 0.0f);
+        gloss = bump.r * max(viewport_params.w, 0.0f) * foliage_detail;
     }
 #else
     float4 bump = g_bump.Sample(g_sampler, input.uv);
-    if (bindless_indices.w > 0.5f)
+    if (bindless_indices.w > 0.5f && foliage_detail > 0.01f)
     {
         float3 n_ts = float3(bump.a, bump.b, bump.g) * 2.0f - 1.0f;
-        n_ts.xy *= (bindless_indices.w > 1.5f) ? 1.15f : 0.85f;
+        n_ts.xy *= ((bindless_indices.w > 1.5f) ? 1.15f : 0.85f) * foliage_detail;
         float n_ts_len = length(n_ts);
         if (n_ts_len > 1e-4f)
             n = perturb_normal(n, input.world_pos, input.uv, n_ts / n_ts_len);
     }
-    float gloss = bump.r * max(viewport_params.w, 0.0f);
+    float gloss = bump.r * max(viewport_params.w, 0.0f) * foliage_detail;
 #endif
 #endif
 #if USE_TERRAIN_DETAIL
@@ -842,7 +887,6 @@ float4 main(PSIn input, bool is_front : SV_IsFrontFace) : SV_Target0
     float ndotl = pow075(ndotl_raw);
     float3 shadow_bias_dir = n_geom;
 #elif ENABLE_ALPHA_TEST
-    bool is_tree_foliage = (parameters.y > 0.0f && volume_params.z > 0.5f);
     float ndotl_raw = is_tree_foliage
         ? max(saturate(dot(n, l)), saturate(dot(-n, l)) * 0.45f)
         : saturate(dot(n, l));
@@ -930,7 +974,11 @@ float4 main(PSIn input, bool is_front : SV_IsFrontFace) : SV_Target0
     float3 spec_accum = sun_c * (sun_spec * sun_vis);
 
     float3 color = base_rgb * total_light + spec_accum;
+#if ENABLE_ALPHA_TEST
+    color = apply_r4_fog_tonemap_skyblend(color, input.world_pos, tm_scale, true);
+#else
     color = apply_r4_fog_tonemap_skyblend(color, input.world_pos, tm_scale, output_alpha >= 0.99f);
+#endif
     return float4(color, output_alpha);
 }
 )";
@@ -1885,6 +1933,12 @@ scene_material_pass classify_material(std::string const& shader_in, std::string 
     if (tx.find("fake_nosun") != std::string::npos)
         return scene_material_pass::sun_shadow_only;
 
+    if (contains_any(sh, {"pda_overlay", "pda_screen"}))
+    {
+        out_double_sided = false;
+        return scene_material_pass::transparent;
+    }
+
     if (contains_any(sh, {"ghost", "nodraw", "invisible", "editor/", "ed/", "portal", "_hom", "clip", "fake", "null", "xdistort"})
         || tx.rfind("ed/", 0) == 0 || tx.rfind("editor/", 0) == 0
         || contains_any(tx, {"prop_fake", "fake_kollision", "fake_nosun", "ed_not_existing", "invisible", "nodraw"}))
@@ -2411,17 +2465,100 @@ float4 main(PSIn input) : SV_Target0
     auto skinned_vs = compiler.compile(k_scene_vs_hlsl, rhi::shader_stage::vertex, skinned_opts);
     auto kps = compiler.compile(k_sky_ps_hlsl, rhi::shader_stage::pixel, ps_opts);
 
+    char const* k_pda_ps_hlsl = R"(
+[[vk::binding(0, 1)]] Texture2D<float4> g_pda_tex : register(t0, space1);
+[[vk::binding(1, 1)]] SamplerState      g_sampler : register(s0, space1);
+
+[[vk::binding(0, 2)]] cbuffer SceneForwardConstants : register(b0, space2)
+{
+    row_major float4x4 world;
+    float4 tint;
+    float4 parameters;
+    float4 forward_params;
+    float4 light_direction;
+    float4 light_color;
+    float4 ambient_color;
+    float4 projection_params;
+    float4 volume_params;
+    float4 viewport_params;
+    float4 extra_forward;
+    float4 reflection_parameters;
+    float4 bindless_indices;
+    float4 light_pos_range[32];
+    float4 light_color_type[32];
+    float4 light_dir_cone[32];
+    row_major float4x4 sun_shadow_vp;
+    float4 shadow_params;
+    row_major float4x4 sun_shadow_vp1;
+    float4 shadow_params1;
+    float4 env_params;
+    float4 sky_params;
+    float4 r4_params;
+    float4 local_shadow_layout[32];
+    float4 cluster_params;
+    float4 cluster_depth;
+};
+
+struct PSIn
+{
+    float4 pos       : SV_Position;
+    float3 world_nrm : TEXCOORD0;
+    float2 uv        : TEXCOORD1;
+    float2 lmap_uv   : TEXCOORD2;
+    float3 world_pos : TEXCOORD3;
+    float4 color     : COLOR0;
+    float baked_hemi : TEXCOORD4;
+};
+
+float pda_hash(float2 p)
+{
+    return frac(sin(dot(p, float2(12.9898f, 78.233f))) * 43758.5453f);
+}
+
+float3 pda_srgb_to_linear(float3 c)
+{
+    c = max(c, 0.0f);
+    return lerp(c / 12.92f, pow((c + 0.055f) / 1.055f, 2.4f), step(0.04045f, c));
+}
+
+float4 main(PSIn input) : SV_Target0
+{
+    float4 col = g_pda_tex.Sample(g_sampler, input.uv);
+    float psy = saturate(extra_forward.y);
+    if (psy > 0.001f)
+    {
+        float t = extra_forward.w;
+        float amount = pda_hash(float2(t, t * 1.37f)) * 16.0f;
+        amount *= sqrt(pda_hash(float2(input.uv.y, t * 0.71f)));
+        amount *= pda_hash(input.uv * 37.0f + t);
+        amount /= 100.0f;
+        float3 glitch_rgb;
+        glitch_rgb.r = g_pda_tex.Sample(g_sampler, input.uv - amount).r;
+        glitch_rgb.g = g_pda_tex.Sample(g_sampler, input.uv + amount).g;
+        glitch_rgb.b = g_pda_tex.Sample(g_sampler, input.uv + amount).b;
+        col.rgb = lerp(col.rgb, glitch_rgb, psy);
+    }
+    float brightness = max(extra_forward.z, 0.0f);
+    float alpha = saturate(extra_forward.x * brightness);
+    float3 rgb = saturate(col.rgb * brightness);
+    if (r4_params.w > 0.5f)
+        rgb = pda_srgb_to_linear(rgb);
+    return float4(rgb, alpha);
+}
+)";
+    auto pda_ps = compiler.compile(k_pda_ps_hlsl, rhi::shader_stage::pixel, opts);
+
     if (!svs.success || !sps.success || !sps_aref.success || !ops.success || !ops_aref.success
         || !kvs.success || !kps.success || !cvs.success || !cps.success || !soft_water_ps.success
         || !skinned_vs.success || !sps_shadow.success || !sps_aref_shadow.success
         || !ops_shadow.success || !ops_aref_shadow.success || !terrain_vs.success
-        || !terrain.success || !terrain_shadow.success)
+        || !terrain.success || !terrain_shadow.success || !pda_ps.success)
     {
         throw std::runtime_error("Scene HLSL compilation failed: " + svs.error_log + sps.error_log + sps_aref.error_log
             + ops.error_log + ops_aref.error_log + sps_shadow.error_log + sps_aref_shadow.error_log
             + ops_shadow.error_log + ops_aref_shadow.error_log + kvs.error_log + kps.error_log
             + cvs.error_log + cps.error_log + soft_water_ps.error_log + skinned_vs.error_log
-            + terrain_vs.error_log + terrain.error_log + terrain_shadow.error_log);
+            + terrain_vs.error_log + terrain.error_log + terrain_shadow.error_log + pda_ps.error_log);
     }
 
     m_static_vs = backend.create_shader(rhi::shader_stage::vertex, svs.bytecode.data(), svs.bytecode.size() * sizeof(u32), "main");
@@ -2452,6 +2589,7 @@ float4 main(PSIn input) : SV_Target0
     m_clouds_vs = backend.create_shader(rhi::shader_stage::vertex, cvs.bytecode.data(), cvs.bytecode.size() * sizeof(u32), "main");
     m_clouds_ps = backend.create_shader(rhi::shader_stage::pixel, cps.bytecode.data(), cps.bytecode.size() * sizeof(u32), "main");
     m_soft_water_ps = backend.create_shader(rhi::shader_stage::pixel, soft_water_ps.bytecode.data(), soft_water_ps.bytecode.size() * sizeof(u32), "main");
+    m_pda_ps = backend.create_shader(rhi::shader_stage::pixel, pda_ps.bytecode.data(), pda_ps.bytecode.size() * sizeof(u32), "main");
 
     if (backend.tessellation_supported())
     {
@@ -2962,7 +3100,7 @@ void main(uint3 dtid : SV_DispatchThreadID)
         || m_ogf_aref_ps == RHI_INVALID_HANDLE || m_ogf_aref_shadow_ps == RHI_INVALID_HANDLE
         || m_sky_vs == RHI_INVALID_HANDLE || m_sky_ps == RHI_INVALID_HANDLE
         || m_clouds_vs == RHI_INVALID_HANDLE || m_clouds_ps == RHI_INVALID_HANDLE
-        || m_soft_water_ps == RHI_INVALID_HANDLE
+        || m_soft_water_ps == RHI_INVALID_HANDLE || m_pda_ps == RHI_INVALID_HANDLE
         || m_cube_vb == RHI_INVALID_HANDLE
         || m_cube_ib == RHI_INVALID_HANDLE || m_frame_cb == RHI_INVALID_HANDLE
         || m_object_cb == RHI_INVALID_HANDLE || m_sky_cb == RHI_INVALID_HANDLE || m_clouds_cb == RHI_INVALID_HANDLE
@@ -3005,7 +3143,7 @@ void vk_scene_renderer::shutdown() noexcept
         for (auto s : {m_static_vs, m_static_pn_hs, m_static_pn_ds, m_static_ps, m_static_shadow_ps,
             m_static_aref_ps, m_static_aref_shadow_ps, m_terrain_vs, m_terrain_ps, m_terrain_shadow_ps,
             m_skinned_ogf_vs, m_ogf_ps, m_ogf_shadow_ps, m_ogf_aref_ps, m_ogf_aref_shadow_ps,
-            m_sky_vs, m_sky_ps, m_clouds_vs, m_clouds_ps, m_soft_water_ps,
+            m_sky_vs, m_sky_ps, m_clouds_vs, m_clouds_ps, m_soft_water_ps, m_pda_ps,
             m_light_cluster_cull_cs, m_shadow_cull_cs})
         {
             if (s != RHI_INVALID_HANDLE)
@@ -3036,7 +3174,7 @@ void vk_scene_renderer::shutdown() noexcept
     m_terrain_vs = m_terrain_ps = m_terrain_shadow_ps = RHI_INVALID_HANDLE;
     m_static_vs = m_static_pn_hs = m_static_pn_ds = m_static_ps = m_static_shadow_ps = RHI_INVALID_HANDLE;
     m_static_aref_ps = m_static_aref_shadow_ps = m_skinned_ogf_vs = m_ogf_ps = m_ogf_shadow_ps = RHI_INVALID_HANDLE;
-    m_ogf_aref_ps = m_ogf_aref_shadow_ps = m_sky_vs = m_sky_ps = m_clouds_vs = m_clouds_ps = m_soft_water_ps = RHI_INVALID_HANDLE;
+    m_ogf_aref_ps = m_ogf_aref_shadow_ps = m_sky_vs = m_sky_ps = m_clouds_vs = m_clouds_ps = m_soft_water_ps = m_pda_ps = RHI_INVALID_HANDLE;
     m_backend = nullptr;
     m_textures = nullptr;
     m_load_sequence = {};
@@ -3547,6 +3685,7 @@ gpu_ogf_model vk_scene_renderer::upload_ogf(ogf_model const& model, rhi::rhi_tex
         gs.pass = pass;
         // Lamp shafts already include the reverse triangles in the OGF.
         auto const shader = norm_lower(sm.shader);
+        gs.is_pda_screen = (shader.find("pda_overlay") != std::string::npos || shader.find("pda_screen") != std::string::npos);
         gs.light_plane = pass == scene_material_pass::additive && shader == "models/lightplanes";
         bool const window = shader == "models/window";
         gs.window_dirt = window && norm_lower(sm.texture) == "glas/glas_g-01";
@@ -3830,6 +3969,10 @@ void vk_scene_renderer::render_direct(
             && pass_filter == scene_material_pass::opaque
             && m_static_pn_hs != RHI_INVALID_HANDLE
             && m_static_pn_ds != RHI_INVALID_HANDLE;
+        bool const use_a2c = (pass_filter == scene_material_pass::alpha_test) && (m_backend->current_pass_samples() > 1u);
+        float const foliage_bias_comp = std::max(0.0f, -m_textures->scene_lod_bias());
+        if (use_a2c)
+            m_backend->set_alpha_to_coverage(true);
         rhi::cull_mode last_cull = rhi::cull_mode::front; // force initial set
         for (auto const& b : level->batches)
         {
@@ -3894,7 +4037,10 @@ void vk_scene_renderer::render_direct(
                     sky1.bindless_slot,
                     m_backend->supports_bindless(),
                     decal_mode);
-                sc.bindless_indices[0] = b.terrain_detail_scale;
+                sc.bindless_indices[0] = terrain
+                    ? b.terrain_detail_scale
+                    : ((pass_filter == scene_material_pass::alpha_test && b.has_world) ? foliage_bias_comp : 0.0f);
+                sc.r4_params[3] = (!terrain && use_a2c) ? 1.0f : 0.0f;
                 sc.forward_params[3] = b.is_camouflage_net ? k_camouflage_net_sky_transmission : 0.0f;
                 sc.light_color[3] = lighting.taa_history_mask && !blend_enable ? 1.0f : 0.0f;
                 if (use_clusters)
@@ -3933,6 +4079,8 @@ void vk_scene_renderer::render_direct(
         }
         if (last_depth_bias)
             m_backend->set_depth_bias(0.0f, 0.0f);
+        if (use_a2c)
+            m_backend->set_alpha_to_coverage(false);
         if (last_tess)
         {
             m_backend->bind_shader(rhi::shader_stage::hull, RHI_INVALID_HANDLE);
@@ -4070,6 +4218,39 @@ void vk_scene_renderer::draw_ogf_instances(
             auto const draw = select_ogf_draw(inst, i, view, projection, allow_cull);
             if (!draw.index_count)
                 continue;
+
+            if (sm.is_pda_screen)
+            {
+                if (lighting.pda_screen_tex == RHI_INVALID_HANDLE
+                    || m_pda_ps == RHI_INVALID_HANDLE
+                    || lighting.pda_params[0] <= 0.001f)
+                    continue;
+                VkImageView pda_view = VK_NULL_HANDLE;
+                VkImageLayout pda_layout = VK_IMAGE_LAYOUT_UNDEFINED;
+                if (!m_backend->get_texture_vk(lighting.pda_screen_tex, pda_view, pda_layout))
+                    continue;
+                if (m_pda_ps != last_ogf_ps)
+                {
+                    m_backend->bind_shader(rhi::shader_stage::pixel, m_pda_ps);
+                    last_ogf_ps = m_pda_ps;
+                }
+                auto pda_oc = make_scene_constants(inst.world, inst.tint, lighting, cam_pos,
+                    0.0f, 1.0f, false, nullptr, nullptr, sky0_slot, sky1_slot, false);
+                std::copy_n(lighting.pda_params, 4, pda_oc.extra_forward);
+                m_backend->update_buffer(m_object_cb, &pda_oc, sizeof(pda_oc));
+                m_backend->bind_constant_buffer(1, m_object_cb);
+                m_backend->set_rasterizer_state(rhi::fill_mode::solid, rhi::cull_mode::back);
+                m_backend->set_blend_state(true, rhi::blend::src_alpha, rhi::blend::inv_src_alpha, rhi::blend_op::add);
+                m_backend->bind_shader(rhi::shader_stage::vertex, draw.skinned ? m_skinned_ogf_vs : m_static_vs);
+                m_backend->set_vertex_layout(draw.skinned ? m_skinned_layout : m_scene_layout);
+                m_backend->bind_sampler(0, m_textures->linear_clamp_sampler());
+                m_backend->bind_texture(0, lighting.pda_screen_tex);
+                m_backend->bind_vertex_buffer(draw.vb, 0);
+                m_backend->bind_index_buffer(sm.ib, 0, rhi::index_format::uint16);
+                m_backend->draw_indexed(draw.index_count, draw.index_offset, 0);
+                m_backend->bind_sampler(0, m_textures->scene_repeat_sampler());
+                continue;
+            }
 
             rhi::rhi_shader_handle const want_ps = (sm.pass == scene_material_pass::alpha_test) ? ogf_aref_ps : ogf_opaque_ps;
             if (want_ps != last_ogf_ps)
@@ -5614,7 +5795,7 @@ void vk_scene_renderer::prewarm_active_pass_pipelines(bool tessellation_enabled)
                     bool depth_enable, bool depth_write, rhi::vertex_input_layout const& layout,
                     bool blend_enable = false, rhi::blend src_b = rhi::blend::one, rhi::blend dst_b = rhi::blend::zero,
                     rhi::rhi_shader_handle hs = RHI_INVALID_HANDLE, rhi::rhi_shader_handle ds = RHI_INVALID_HANDLE,
-                    bool depth_bias_enable = false)
+                    bool depth_bias_enable = false, bool alpha_to_coverage = false)
     {
         if (vs == RHI_INVALID_HANDLE || ps == RHI_INVALID_HANDLE)
             return;
@@ -5631,6 +5812,7 @@ void vk_scene_renderer::prewarm_active_pass_pipelines(bool tessellation_enabled)
         k.depth_enable = depth_enable;
         k.depth_write = depth_write;
         k.depth_bias_enable = depth_bias_enable;
+        k.alpha_to_coverage = alpha_to_coverage;
         k.depth_func = rhi::comparison_func::less_equal;
         k.blend_enable = blend_enable;
         k.src_blend = src_b;
@@ -5668,14 +5850,17 @@ void vk_scene_renderer::prewarm_active_pass_pipelines(bool tessellation_enabled)
             true, rhi::blend::src_alpha, rhi::blend::one, RHI_INVALID_HANDLE, RHI_INVALID_HANDLE, true);
     }
 
+    bool const use_a2c = (m_backend->current_pass_samples() > 1u);
     for (auto ps : {m_static_aref_shadow_ps, m_static_aref_ps})
     {
-        warm(m_static_vs, ps, rhi::cull_mode::none, true, true, m_scene_layout);
-        warm(m_static_vs, ps, rhi::cull_mode::back, true, true, m_scene_layout);
         warm(m_static_vs, ps, rhi::cull_mode::none, true, true, m_scene_layout,
-            false, rhi::blend::one, rhi::blend::zero, RHI_INVALID_HANDLE, RHI_INVALID_HANDLE, true);
+            false, rhi::blend::one, rhi::blend::zero, RHI_INVALID_HANDLE, RHI_INVALID_HANDLE, false, use_a2c);
         warm(m_static_vs, ps, rhi::cull_mode::back, true, true, m_scene_layout,
-            false, rhi::blend::one, rhi::blend::zero, RHI_INVALID_HANDLE, RHI_INVALID_HANDLE, true);
+            false, rhi::blend::one, rhi::blend::zero, RHI_INVALID_HANDLE, RHI_INVALID_HANDLE, false, use_a2c);
+        warm(m_static_vs, ps, rhi::cull_mode::none, true, true, m_scene_layout,
+            false, rhi::blend::one, rhi::blend::zero, RHI_INVALID_HANDLE, RHI_INVALID_HANDLE, true, use_a2c);
+        warm(m_static_vs, ps, rhi::cull_mode::back, true, true, m_scene_layout,
+            false, rhi::blend::one, rhi::blend::zero, RHI_INVALID_HANDLE, RHI_INVALID_HANDLE, true, use_a2c);
     }
 
     for (auto ps : {m_terrain_shadow_ps, m_terrain_ps})
@@ -5750,7 +5935,7 @@ void vk_scene_renderer::build_frame_buckets(
                         bool depth_enable, bool depth_write, rhi::vertex_input_layout const& layout,
                         bool blend_enable = false, rhi::blend src_b = rhi::blend::one, rhi::blend dst_b = rhi::blend::zero,
                         rhi::rhi_shader_handle hs = RHI_INVALID_HANDLE, rhi::rhi_shader_handle ds = RHI_INVALID_HANDLE,
-                        bool depth_bias_enable = false)
+                        bool depth_bias_enable = false, bool alpha_to_coverage = false)
     {
         pipeline_key k;
         k.vs_shader = vs;
@@ -5765,6 +5950,7 @@ void vk_scene_renderer::build_frame_buckets(
         k.depth_enable = depth_enable;
         k.depth_write = depth_write;
         k.depth_bias_enable = depth_bias_enable;
+        k.alpha_to_coverage = alpha_to_coverage;
         k.depth_func = rhi::comparison_func::less_equal;
         k.blend_enable = blend_enable;
         k.src_blend = src_b;
@@ -5879,7 +6065,10 @@ void vk_scene_renderer::build_frame_buckets(
         VkPipeline static_opaque_ds_pipe = VK_NULL_HANDLE;
         VkPipeline static_opaque_decal_pipe = VK_NULL_HANDLE;
         VkPipeline static_opaque_ds_decal_pipe = VK_NULL_HANDLE;
-        VkPipeline static_aref_pipe = make_key(m_static_vs, st_aref_ps, rhi::cull_mode::none, true, true, m_scene_layout);
+        bool const use_a2c = (m_backend->current_pass_samples() > 1u);
+        float const foliage_bias_comp = std::max(0.0f, -m_textures->scene_lod_bias());
+        VkPipeline static_aref_pipe = make_key(m_static_vs, st_aref_ps, rhi::cull_mode::none, true, true, m_scene_layout,
+            false, rhi::blend::one, rhi::blend::zero, RHI_INVALID_HANDLE, RHI_INVALID_HANDLE, false, use_a2c);
         VkPipeline static_aref_decal_pipe = VK_NULL_HANDLE;
         VkPipeline static_aref_back_pipe = VK_NULL_HANDLE;
         VkPipeline static_aref_back_decal_pipe = VK_NULL_HANDLE;
@@ -5929,7 +6118,10 @@ void vk_scene_renderer::build_frame_buckets(
                 oc.volume_params[2] = b.has_world ? 1.0f
                     : (decal_mode == 2 ? -1.0f : (decal_mode == 1 ? -0.5f : 0.0f));
                 oc.volume_params[3] = pack_u32_bits(batch_light_mask);
-                oc.bindless_indices[0] = b.terrain_detail_scale;
+                oc.bindless_indices[0] = terrain
+                    ? b.terrain_detail_scale
+                    : ((b.pass == scene_material_pass::alpha_test && b.has_world) ? foliage_bias_comp : 0.0f);
+                oc.r4_params[3] = (!terrain && b.pass == scene_material_pass::alpha_test && use_a2c) ? 1.0f : 0.0f;
                 oc.forward_params[3] = b.is_camouflage_net ? k_camouflage_net_sky_transmission : 0.0f;
                 oc.light_color[3] = lighting.taa_history_mask && !blend ? 1.0f : 0.0f;
                 return m_ubo_arena.push(&oc, sizeof(oc));
@@ -6039,7 +6231,7 @@ void vk_scene_renderer::build_frame_buckets(
                         if (!static_aref_decal_pipe)
                             static_aref_decal_pipe = make_key(m_static_vs, st_aref_ps, rhi::cull_mode::none, true, true,
                                 m_scene_layout, false, rhi::blend::one, rhi::blend::zero,
-                                RHI_INVALID_HANDLE, RHI_INVALID_HANDLE, true);
+                                RHI_INVALID_HANDLE, RHI_INVALID_HANDLE, true, use_a2c);
                         cmd.pipeline = static_aref_decal_pipe;
                     }
                     else
@@ -6050,13 +6242,14 @@ void vk_scene_renderer::build_frame_buckets(
                     if (!static_aref_back_decal_pipe)
                         static_aref_back_decal_pipe = make_key(m_static_vs, st_aref_ps, rhi::cull_mode::back, true, true,
                             m_scene_layout, false, rhi::blend::one, rhi::blend::zero,
-                            RHI_INVALID_HANDLE, RHI_INVALID_HANDLE, true);
+                            RHI_INVALID_HANDLE, RHI_INVALID_HANDLE, true, use_a2c);
                     cmd.pipeline = static_aref_back_decal_pipe;
                 }
                 else
                 {
                     if (!static_aref_back_pipe)
-                        static_aref_back_pipe = make_key(m_static_vs, st_aref_ps, rhi::cull_mode::back, true, true, m_scene_layout);
+                        static_aref_back_pipe = make_key(m_static_vs, st_aref_ps, rhi::cull_mode::back, true, true, m_scene_layout,
+                            false, rhi::blend::one, rhi::blend::zero, RHI_INVALID_HANDLE, RHI_INVALID_HANDLE, false, use_a2c);
                     cmd.pipeline = static_aref_back_pipe;
                 }
             }

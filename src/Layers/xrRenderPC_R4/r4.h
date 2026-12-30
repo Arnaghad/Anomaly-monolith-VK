@@ -3,14 +3,14 @@
 #include "../xrRender/r__dsgraph_structure.h"
 #include "../xrRender/r__occlusion.h"
 
-#include "../xrRender/PSLibrary.h"
+#include "../xrRender_common/PSLibrary.h"
 
 #include "r2_types.h"
 #include "r4_rendertarget.h"
 
-#include "../xrRender/HOM.h"
+#include "../xrRender_common/HOM.h"
 #include "../xrRender/DetailManager.h"
-#include "../xrRender/ModelPool.h"
+#include "../xrRender_common/ModelPool.h"
 #include "../xrRender/WallmarksEngine.h"
 
 #include "SMAP_Allocator.h"

@@ -1,11 +1,14 @@
 #include "../../StdAfx.h"
 #include "xrr_player_engine.h"
 #include "xrr_peer_avatar.h"
+#include "xrr_player_combat.h"
 #include "../bridge/xrr_bridge_player.h"
+#include "../mirror/xrr_npc_behavior.h"
 #include "../../../xrCore/pal/cp1251.h"
 
 #include "../../Actor.h"
 #include "../../ActorCondition.h"
+#include "../../CharacterPhysicsSupport.h"
 #include "../../CustomDevice.h"
 #include "../../Flashlight.h"
 #include "../../Inventory.h"
@@ -13,6 +16,7 @@
 #include "../../Level.h"
 #include "../../Missile.h"
 #include "../../PDA.h"
+#include "../../PHMovementControl.h"
 #include "../../Torch.h"
 #include "../../Weapon.h"
 #include "../../WeaponMagazined.h"
@@ -241,7 +245,9 @@ std::optional<PlayerState> sample_local_player_state(std::uint64_t player_id, st
 
     const Fvector& pos = actor->Position();
     state.pos = {pos.x, pos.y, pos.z};
-    const Fvector vel = actor->GetMovementSpeed();
+    Fvector vel{0.f, 0.f, 0.f};
+    if (actor->character_physics_support() && actor->character_physics_support()->movement())
+        vel = actor->character_physics_support()->movement()->GetVelocity();
     state.vel = {vel.x, vel.y, vel.z};
 
     state.body_yaw = -angle_normalize_signed(actor->xrr_model_yaw());
@@ -337,8 +343,64 @@ std::optional<PlayerEquipped> sample_local_player_equipped(std::uint64_t player_
     return eq;
 }
 
+std::string avatar_ui_name(std::string_view nickname)
+{
+    std::string cp1251_nick;
+    if (xray::pal::try_convert_utf8_to_cp1251_lossless(nickname, cp1251_nick))
+        return cp1251_nick;
+    return std::string(nickname);
+}
+
+CHARACTER_COMMUNITY_INDEX resolve_peer_avatar_community_index(std::string_view community)
+{
+    if (community.empty())
+        return NO_COMMUNITY_INDEX;
+    const std::string preferred = preferred_actor_community_id(community);
+    CHARACTER_COMMUNITY_INDEX idx =
+        CHARACTER_COMMUNITY::IdToIndex(shared_str(preferred.c_str()), NO_COMMUNITY_INDEX, true);
+    if (idx == NO_COMMUNITY_INDEX && preferred != community)
+    {
+        const std::string raw(community);
+        idx = CHARACTER_COMMUNITY::IdToIndex(shared_str(raw.c_str()), NO_COMMUNITY_INDEX, true);
+    }
+    return idx;
+}
+
+CSE_Abstract* find_server_avatar_entity(std::uint16_t avatar_id)
+{
+    if (!g_pGameLevel || avatar_id == invalid_entity_id)
+        return nullptr;
+    if (Level().Server)
+        if (CSE_Abstract* se = Level().Server->ID_to_entity(avatar_id))
+            return se;
+    if (const CALifeSimulator* calife = ai().get_alife())
+        return calife->objects().object(avatar_id, true);
+    return nullptr;
+}
+
+void apply_server_avatar_name(CSE_ALifeTraderAbstract& trader, std::string_view nickname)
+{
+    const std::string ui_nick = avatar_ui_name(nickname);
+    if (avatar_name_safe_for_server_str(ui_nick))
+        trader.m_character_name_str = ui_nick.c_str();
+    trader.m_character_name = ui_nick.c_str();
+}
+
+void apply_server_avatar_community(CSE_Abstract& se, CHARACTER_COMMUNITY_INDEX comm_idx)
+{
+    if (comm_idx == NO_COMMUNITY_INDEX)
+        return;
+    CHARACTER_COMMUNITY comm;
+    comm.set(comm_idx);
+    if (auto* trader = smart_cast<CSE_ALifeTraderAbstract*>(&se))
+        trader->m_community_index = comm_idx;
+    if (auto* creature = smart_cast<CSE_ALifeCreatureAbstract*>(&se))
+        creature->s_team = comm.team();
+}
+
 std::uint16_t spawn_peer_avatar(const Vec3& pos, std::uint32_t lvid, std::uint32_t gvid,
-                                std::string_view visual, std::string_view nickname)
+                                std::string_view visual, std::string_view nickname,
+                                std::string_view community)
 {
     if (!local_actor_ready())
         return invalid_entity_id;
@@ -368,21 +430,31 @@ std::uint16_t spawn_peer_avatar(const Vec3& pos, std::uint32_t lvid, std::uint32
         return invalid_entity_id;
     }
 
+    const CHARACTER_COMMUNITY_INDEX comm_idx = resolve_peer_avatar_community_index(community);
+    shared_str resolved_comm_id;
+    if (comm_idx != NO_COMMUNITY_INDEX)
+        resolved_comm_id = CHARACTER_COMMUNITY::IndexToId(comm_idx, NULL, true);
+
+    if (auto* trader = smart_cast<CSE_ALifeTraderAbstract*>(se))
+    {
+        if (comm_idx != NO_COMMUNITY_INDEX && resolved_comm_id.size() &&
+            CCharacterInfo::GetById(resolved_comm_id, true) != nullptr)
+        {
+            trader->set_character_profile(resolved_comm_id);
+            trader->m_SpecificCharacter = NULL;
+        }
+        // Populate m_SpecificCharacter before overriding visual/community/name so
+        // CSE_ALifeTraderAbstract::STATE_Read won't reset them from profile defaults.
+        trader->specific_character();
+        apply_server_avatar_community(*se, comm_idx);
+        if (!nickname.empty())
+            apply_server_avatar_name(*trader, nickname);
+    }
+
     if (!visual.empty())
     {
         if (auto* sev = smart_cast<CSE_Visual*>(se))
             sev->set_visual(std::string(visual).c_str(), false);
-    }
-    if (!nickname.empty())
-    {
-        if (auto* trader = smart_cast<CSE_ALifeTraderAbstract*>(se))
-        {
-            std::string cp1251_nick;
-            if (xray::pal::try_convert_utf8_to_cp1251_lossless(nickname, cp1251_nick))
-                trader->m_character_name = cp1251_nick.c_str();
-            else
-                trader->m_character_name = std::string(nickname).c_str();
-        }
     }
 
     if (auto* dyn = smart_cast<CSE_ALifeDynamicObject*>(se))
@@ -395,8 +467,9 @@ std::uint16_t spawn_peer_avatar(const Vec3& pos, std::uint32_t lvid, std::uint32
         dyn->can_switch_online(false);
     }
 
-    Msg("[xrRazom] Spawned peer avatar id=%u pos=(%.2f,%.2f,%.2f) lvid=%u gvid=%u",
-        u32(se->ID), spawn_pos.x, spawn_pos.y, spawn_pos.z, resolved_lvid, u32(resolved_gvid));
+    Msg("[xrRazom] Spawned peer avatar id=%u comm=%s pos=(%.2f,%.2f,%.2f) lvid=%u gvid=%u",
+        u32(se->ID), resolved_comm_id.size() ? resolved_comm_id.c_str() : "default",
+        spawn_pos.x, spawn_pos.y, spawn_pos.z, resolved_lvid, u32(resolved_gvid));
     return se->ID;
 }
 
@@ -507,6 +580,56 @@ bool peer_avatar_online(std::uint16_t avatar_id)
     return find_peer_avatar(avatar_id) != nullptr;
 }
 
+bool apply_peer_avatar_name(std::uint16_t avatar_id, std::string_view nickname)
+{
+    if (avatar_id == invalid_entity_id || nickname.empty())
+        return false;
+    if (CSE_Abstract* se = find_server_avatar_entity(avatar_id))
+        if (auto* trader = smart_cast<CSE_ALifeTraderAbstract*>(se))
+            apply_server_avatar_name(*trader, nickname);
+    auto* avatar = find_peer_avatar(avatar_id);
+    if (!avatar)
+        return false;
+    const std::string ui_nick = avatar_ui_name(nickname);
+    if (avatar_name_safe_for_server_str(ui_nick))
+        avatar->ChangeName(ui_nick.c_str());
+    avatar->SetDisplayName(ui_nick.c_str());
+    return true;
+}
+
+bool apply_peer_avatar_community(std::uint16_t avatar_id, std::string_view community)
+{
+    if (avatar_id == invalid_entity_id || community.empty())
+        return false;
+    const CHARACTER_COMMUNITY_INDEX comm_idx = resolve_peer_avatar_community_index(community);
+    if (comm_idx == NO_COMMUNITY_INDEX)
+        return false;
+    if (CSE_Abstract* se = find_server_avatar_entity(avatar_id))
+        apply_server_avatar_community(*se, comm_idx);
+    auto* avatar = find_peer_avatar(avatar_id);
+    if (!avatar)
+        return false;
+    // on_host_npc_community_change() skips peer avatar IDs, so SetCommunity() will not
+    // broadcast a spurious NPC community delta.
+    avatar->SetCommunity(comm_idx);
+    return true;
+}
+
+bool sync_peer_avatar_identity(std::uint16_t avatar_id, std::uint64_t player_id,
+                               std::string_view nickname, std::string_view community)
+{
+    auto* avatar = find_peer_avatar(avatar_id);
+    if (!avatar)
+        return false;
+    if (player_id != 0)
+        avatar->set_xrr_player_id(player_id);
+    if (!nickname.empty())
+        apply_peer_avatar_name(avatar_id, nickname);
+    if (!community.empty())
+        apply_peer_avatar_community(avatar_id, community);
+    return true;
+}
+
 std::optional<Vec3> sample_live_avatar_position(std::uint16_t avatar_id)
 {
     const auto* avatar = find_peer_avatar(avatar_id);
@@ -522,6 +645,12 @@ void apply_peer_avatar_weapon_state(std::uint16_t avatar_id, const WeaponStateEd
 {
     if (auto* avatar = find_peer_avatar(avatar_id))
         avatar->apply_weapon_state(edge);
+}
+
+void apply_peer_avatar_shot(std::uint16_t avatar_id, const ActorShots& shots)
+{
+    if (auto* avatar = find_peer_avatar(avatar_id))
+        avatar->apply_remote_shot(shots);
 }
 
 void apply_peer_avatar_death(std::uint16_t avatar_id)

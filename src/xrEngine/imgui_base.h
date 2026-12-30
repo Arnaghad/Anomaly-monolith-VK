@@ -82,6 +82,7 @@ namespace xr_imgui
     private:
         CTimer m_timer;
         IImGuiRender* m_render;
+        class IRenderFactory* m_render_factory = nullptr;
         ImGuiContext* m_context;
         ide_backend* m_backend_data;
         bool m_shown;

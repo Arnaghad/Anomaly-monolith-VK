@@ -195,6 +195,7 @@ std::vector<char const*> required_instance_extensions()
             available.clear();
     }
 
+#if !XRAY_PLATFORM_WINDOWS
     if (SDL_WasInit(SDL_INIT_VIDEO) != 0)
     {
         Uint32 sdl_count = 0;
@@ -205,6 +206,7 @@ std::vector<char const*> required_instance_extensions()
                 push_if_available(result, available, sdl_exts[i]);
         }
     }
+#endif
 
     push_if_available(result, available, VK_KHR_SURFACE_EXTENSION_NAME);
 #if XRAY_PLATFORM_WINDOWS
@@ -231,6 +233,25 @@ bool create_surface(
         return false;
 
     *out_surface = VK_NULL_HANDLE;
+
+#if XRAY_PLATFORM_WINDOWS
+    if (surface.kind == pal::native_surface_kind::win32_hwnd)
+    {
+        VkWin32SurfaceCreateInfoKHR surface_info = {};
+        surface_info.sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR;
+        surface_info.hinstance = surface.display
+            ? reinterpret_cast<HINSTANCE>(static_cast<std::uintptr_t>(surface.display))
+            : GetModuleHandle(nullptr);
+        surface_info.hwnd = static_cast<HWND>(surface.as_win32_hwnd_raw());
+
+        VkResult const res = vkCreateWin32SurfaceKHR(instance, &surface_info, allocator, out_surface);
+        if (res != VK_SUCCESS || *out_surface == VK_NULL_HANDLE)
+        {
+            throw std::runtime_error("Create Win32 Vulkan surface (VkResult=" + std::to_string(static_cast<int>(res)) + ")");
+        }
+        return true;
+    }
+#endif
 
     if (SDL_Window* const sdl_win = lookup_sdl_window(surface))
     {

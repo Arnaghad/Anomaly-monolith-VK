@@ -1,4 +1,5 @@
 #include "rhi/shader_compiler.h"
+#include "postprocess/vk_postprocess_stack.h"
 #include "postprocess/vk_taa.h"
 #include "scene/vk_level_loader.h"
 #include "scene/vk_hud_daylight.h"
@@ -437,6 +438,32 @@ int main()
     vulkan::ogf_model ogf;
     check(vulkan::parse_ogf_v4(ogf_bytes.data(), ogf_bytes.size(), ogf), "parse_ogf_v4");
     check(ogf.meshes.size() == 1 && ogf.meshes[0].indices.size() == 6, "OGF hierarchy parsed child mesh");
+
+    // l05_bar: the guard door must meet both jambs in the closed pose.
+    {
+        auto door = ogf;
+        auto& sheet = door.meshes.front();
+        sheet.texture = "mtl\\mtl_pod_green";
+        sheet.skeletal_vertices.resize(sheet.vertices.size());
+        for (auto& vertex : sheet.vertices)
+        {
+            vertex.pos[0] = vertex.pos[0] < 0.f ? -1.205f : -0.004f;
+            vertex.pos[1] = vertex.pos[1] < 0.f ? 0.0073f : 2.318f;
+            vertex.pos[2] = 0.0569f;
+            vertex.normal[2] = 0.85f;
+        }
+        check(vulkan::match_bar_guard_door(door) && sheet.texture == "prop\\prop_door7",
+            "Rostok door uses the surrounding gate material");
+        for (size_t i = 0; i < sheet.vertices.size(); ++i)
+        {
+            auto const& v = sheet.vertices[i];
+            auto const& skin = sheet.skeletal_vertices[i];
+            check(std::abs(v.uv[0] - (v.pos[1] < 1.f ? 0.43965f : 0.15507f)) < 0.002f
+                && std::abs(v.uv[1] - (v.pos[0] < -1.f ? 0.4921f : 0.64017f)) < 0.001f
+                && skin.uv[0] == v.uv[0] && skin.uv[1] == v.uv[1] && skin.normal[2] == 1.f,
+                "gate UVs and exterior normal survive skinning");
+        }
+    }
 
     // 2. Initialize Vulkan 1.4 scene renderer
     auto surface = xray::pal::native_surface_handle::from_offscreen(102);
@@ -1590,6 +1617,203 @@ int main()
         backend.destroy_texture(overlay.handle);
     }
 
+    // l07_military (Lukash entryway): a 2x2 m def_aref decail_kamni quad placed 1 mm above a
+    // recessed 0.8x0.8 m floor cutout sits 26 mm below the surrounding linoleum floor. Lifting
+    // it to floor_max_y + 1 mm keeps the full dirt patch visible at both far and close distances,
+    // without lifting decals covered by furniture or resting on an intact lower floor.
+    {
+        auto push_quad_xz = [](std::vector<vulkan::scene_vertex>& vb, std::vector<u16>& ib,
+            float x0, float z0, float x1, float z1, float y)
+        {
+            u16 const base = static_cast<u16>(vb.size());
+            float const xs[4] = {x0, x1, x1, x0};
+            float const zs[4] = {z0, z0, z1, z1};
+            float const us[4] = {0.0f, 1.0f, 1.0f, 0.0f};
+            float const vs[4] = {0.0f, 0.0f, 1.0f, 1.0f};
+            for (int i = 0; i < 4; ++i)
+            {
+                vulkan::scene_vertex vert;
+                vert.pos[0] = xs[i];
+                vert.pos[1] = y;
+                vert.pos[2] = zs[i];
+                vert.normal[0] = 0.0f;
+                vert.normal[1] = 1.0f;
+                vert.normal[2] = 0.0f;
+                vert.uv[0] = us[i];
+                vert.uv[1] = vs[i];
+                vert.color[0] = vert.color[1] = vert.color[2] = vert.color[3] = 1.0f;
+                vert.baked_hemi = 1.0f;
+                vb.push_back(vert);
+            }
+            // Clockwise winding in XZ gives upward-facing (+Y) front faces in LH coordinates.
+            ib.insert(ib.end(), {base, static_cast<u16>(base + 2), static_cast<u16>(base + 1),
+                                 base, static_cast<u16>(base + 3), static_cast<u16>(base + 2)});
+        };
+        auto add_vis = [](vulkan::level_data& lvl, u32 shader_id, u32 vb_id, u32 ib_id,
+            std::vector<vulkan::scene_vertex> const& vb, std::vector<u16> const& ib)
+        {
+            vulkan::level_visual_entry ve;
+            ve.index = static_cast<u32>(lvl.visuals.size());
+            ve.shader_id = shader_id;
+            ve.has_geom = true;
+            ve.vb_id = vb_id;
+            ve.v_count = static_cast<u32>(vb.size());
+            ve.ib_id = ib_id;
+            ve.i_count = static_cast<u32>(ib.size());
+            ve.bbox_min[0] = ve.bbox_min[1] = ve.bbox_min[2] = 1e30f;
+            ve.bbox_max[0] = ve.bbox_max[1] = ve.bbox_max[2] = -1e30f;
+            for (auto const& vert : vb)
+            {
+                for (int k = 0; k < 3; ++k)
+                {
+                    ve.bbox_min[k] = std::min(ve.bbox_min[k], vert.pos[k]);
+                    ve.bbox_max[k] = std::max(ve.bbox_max[k], vert.pos[k]);
+                }
+            }
+            lvl.visuals.push_back(ve);
+        };
+
+        float const floor_y = -7.3628f;
+        float const hole_y = -7.3898f;
+        float const decal_buried_y = -7.3888f;
+        float const decal_top_y = floor_y + 0.001f;
+
+        vulkan::level_data recessed_lvl;
+        recessed_lvl.shaders.push_back({"default/floor\\floor_linoleum_02", "default", "floor\\floor_linoleum_02", "", ""});
+        recessed_lvl.shaders.push_back({"default/crete\\crete_walls_02", "default", "crete\\crete_walls_02", "", ""});
+        recessed_lvl.shaders.push_back({"def_shaders\\def_aref/lfo\\lfo_new_details\\decail_kamni", "def_shaders\\def_aref", "lfo\\lfo_new_details\\decail_kamni", "", ""});
+        recessed_lvl.shaders.push_back({"default/prop\\prop_mebel", "default", "prop\\prop_mebel", "", ""});
+        recessed_lvl.shaders.push_back({"default/floor\\floor_tile_01", "default", "floor\\floor_tile_01", "", ""});
+
+        // Visual 0: surrounding floor at y=-7.3628 with 0.8x0.8 m cutout at [-0.4, 0.4] x [-0.4, 0.4].
+        std::vector<vulkan::scene_vertex> floor_vb;
+        std::vector<u16> floor_ib;
+        push_quad_xz(floor_vb, floor_ib, -2.0f, -2.0f, -0.4f,  2.0f, floor_y);
+        push_quad_xz(floor_vb, floor_ib,  0.4f, -2.0f,  6.0f,  2.0f, floor_y);
+        push_quad_xz(floor_vb, floor_ib, -0.4f, -2.0f,  0.4f, -0.4f, floor_y);
+        push_quad_xz(floor_vb, floor_ib, -0.4f,  0.4f,  0.4f,  2.0f, floor_y);
+        recessed_lvl.geom.vertex_buffers.push_back(floor_vb);
+        recessed_lvl.geom.index_buffers.push_back(floor_ib);
+        add_vis(recessed_lvl, 0, 0, 0, floor_vb, floor_ib);
+
+        // Visual 1: recessed concrete cutout bottom at y=-7.3898.
+        std::vector<vulkan::scene_vertex> hole_vb;
+        std::vector<u16> hole_ib;
+        push_quad_xz(hole_vb, hole_ib, -0.4f, -0.4f, 0.4f, 0.4f, hole_y);
+        recessed_lvl.geom.vertex_buffers.push_back(hole_vb);
+        recessed_lvl.geom.index_buffers.push_back(hole_ib);
+        add_vis(recessed_lvl, 1, 1, 1, hole_vb, hole_ib);
+
+        // Visual 2: decail_kamni with Quad 0 buried over cutout and Quad 1 already on top of floor.
+        std::vector<vulkan::scene_vertex> decal_vb;
+        std::vector<u16> decal_ib;
+        push_quad_xz(decal_vb, decal_ib, -1.0f, -1.0f, 1.0f, 1.0f, decal_buried_y);
+        push_quad_xz(decal_vb, decal_ib,  3.0f, -1.0f, 5.0f, 1.0f, decal_top_y);
+        recessed_lvl.geom.vertex_buffers.push_back(decal_vb);
+        recessed_lvl.geom.index_buffers.push_back(decal_ib);
+        add_vis(recessed_lvl, 2, 2, 2, decal_vb, decal_ib);
+
+        // Negative guard A: decal under prop_mebel must NOT be lifted.
+        std::vector<vulkan::scene_vertex> prop_vb;
+        std::vector<u16> prop_ib;
+        push_quad_xz(prop_vb, prop_ib, 10.0f, -1.0f, 12.0f, 1.0f, 0.020f);
+        recessed_lvl.geom.vertex_buffers.push_back(prop_vb);
+        recessed_lvl.geom.index_buffers.push_back(prop_ib);
+        add_vis(recessed_lvl, 3, 3, 3, prop_vb, prop_ib);
+
+        std::vector<vulkan::scene_vertex> under_prop_vb;
+        std::vector<u16> under_prop_ib;
+        push_quad_xz(under_prop_vb, under_prop_ib, 10.0f, -1.0f, 12.0f, 1.0f, 0.0f);
+        recessed_lvl.geom.vertex_buffers.push_back(under_prop_vb);
+        recessed_lvl.geom.index_buffers.push_back(under_prop_ib);
+        add_vis(recessed_lvl, 2, 4, 4, under_prop_vb, under_prop_ib);
+
+        // Negative guard B: decal on intact lower floor beneath raised floor_tile_01 must NOT be lifted.
+        std::vector<vulkan::scene_vertex> intact_base_vb;
+        std::vector<u16> intact_base_ib;
+        push_quad_xz(intact_base_vb, intact_base_ib, 20.0f, -1.0f, 22.0f, 1.0f, -0.001f);
+        recessed_lvl.geom.vertex_buffers.push_back(intact_base_vb);
+        recessed_lvl.geom.index_buffers.push_back(intact_base_ib);
+        add_vis(recessed_lvl, 0, 5, 5, intact_base_vb, intact_base_ib);
+
+        std::vector<vulkan::scene_vertex> raised_slab_vb;
+        std::vector<u16> raised_slab_ib;
+        push_quad_xz(raised_slab_vb, raised_slab_ib, 20.0f, -1.0f, 22.0f, 1.0f, 0.020f);
+        recessed_lvl.geom.vertex_buffers.push_back(raised_slab_vb);
+        recessed_lvl.geom.index_buffers.push_back(raised_slab_ib);
+        add_vis(recessed_lvl, 4, 6, 6, raised_slab_vb, raised_slab_ib);
+
+        std::vector<vulkan::scene_vertex> on_intact_vb;
+        std::vector<u16> on_intact_ib;
+        push_quad_xz(on_intact_vb, on_intact_ib, 20.0f, -1.0f, 22.0f, 1.0f, 0.0f);
+        recessed_lvl.geom.vertex_buffers.push_back(on_intact_vb);
+        recessed_lvl.geom.index_buffers.push_back(on_intact_ib);
+        add_vis(recessed_lvl, 2, 7, 7, on_intact_vb, on_intact_ib);
+
+        vulkan::lift_recessed_floor_decals(recessed_lvl);
+        for (int i = 0; i < 4; ++i)
+            check(std::abs(recessed_lvl.geom.vertex_buffers[2][i].pos[1] - decal_top_y) < 1e-4f,
+                "buried decal quad over recessed floor cutout is lifted to floor + 1 mm");
+        for (int i = 4; i < 8; ++i)
+            check(std::abs(recessed_lvl.geom.vertex_buffers[2][i].pos[1] - decal_top_y) < 1e-4f,
+                "already-raised sibling decal quad remains at floor + 1 mm");
+        check(std::abs(recessed_lvl.visuals[2].bbox_min[1] - decal_top_y) < 1e-4f
+            && std::abs(recessed_lvl.visuals[2].bbox_max[1] - decal_top_y) < 1e-4f,
+            "lifted decal visual bbox Y is recomputed");
+        for (int i = 0; i < 4; ++i)
+            check(std::abs(recessed_lvl.geom.vertex_buffers[4][i].pos[1] - 0.0f) < 1e-4f,
+                "decal covered by prop_mebel is not lifted");
+        for (int i = 0; i < 4; ++i)
+            check(std::abs(recessed_lvl.geom.vertex_buffers[7][i].pos[1] - 0.0f) < 1e-4f,
+                "decal resting on intact lower floor under raised slab is not lifted");
+
+        // Idempotence check.
+        vulkan::lift_recessed_floor_decals(recessed_lvl);
+        for (int i = 0; i < 8; ++i)
+            check(std::abs(recessed_lvl.geom.vertex_buffers[2][i].pos[1] - decal_top_y) < 1e-4f,
+                "lift_recessed_floor_decals is idempotent");
+
+        // End-to-end render check: outer ring of Quad 0 (at x = -0.75, z = 0.0, over floor_linoleum_02)
+        // must show the blue decal texture cleanly at both far (8 m) and close (2 m) distances.
+        u8 const blue_cutout_px[4 * 4] = {
+            0, 0, 235, 255,   0, 0, 235, 255,
+            0, 0, 235, 255,   0, 0, 235, 255,
+        };
+        auto tex_blue_decal = textures.create_rgba8_2d("lfo\\lfo_new_details\\decail_kamni", 2, 2, blue_cutout_px);
+        auto gpu_recessed = scene.upload_level(recessed_lvl, {
+            {"floor\\floor_linoleum_02", tex_green},
+            {"crete\\crete_walls_02", tex_green},
+            {"lfo\\lfo_new_details\\decail_kamni", tex_blue_decal},
+            {"prop\\prop_mebel", tex_green},
+            {"floor\\floor_tile_01", tex_green},
+        });
+        vulkan::scene_lighting neutral_light;
+        neutral_light.exposure = 1.0f;
+        neutral_light.sun_color[0] = neutral_light.sun_color[1] = neutral_light.sun_color[2] = 0.0f;
+        neutral_light.ambient_color[0] = neutral_light.ambient_color[1] = neutral_light.ambient_color[2] = 1.0f;
+        for (float dist : {8.0f, 2.0f})
+        {
+            vulkan::scene_camera dcam;
+            dcam.position[0] = -0.75f;
+            dcam.position[1] = floor_y + dist * 0.6f;
+            dcam.position[2] = -dist * 0.8f;
+            dcam.target[0] = -0.75f;
+            dcam.target[1] = floor_y;
+            dcam.target[2] = 0.0f;
+            dcam.up[0] = 0.0f; dcam.up[1] = 1.0f; dcam.up[2] = 0.0f;
+            dcam.fov_y_rad = 1.04719755f;
+            dcam.aspect = 1.0f;
+            dcam.near_plane = 0.2f;
+            dcam.far_plane = 100.0f;
+            check(backend.begin_frame(), "recessed decal render begin_frame");
+            scene.render_direct(dcam, neutral_light, {}, {}, &gpu_recessed, {});
+            check(backend.end_frame() && backend.present(), "recessed decal render present");
+            read_rgb(backend.capture_frame(), 128, 128, r, g, b);
+            check(b > g + 60, "lifted decal outer ring renders cleanly over floor at both far and close range");
+        }
+        scene.destroy_level(gpu_recessed);
+    }
+
     // Round 13: Clustered Forward+ Light Culling (32x18x16 compute -> r32_uint texture) +
     // GPU-driven Shadow Frustum Culling + vkCmdDrawIndexedIndirectCount.
     {
@@ -1764,6 +1988,130 @@ int main()
             gpu_shadow_atlas.shutdown();
         }
         scene.destroy_level(gpu_sh_lvl);
+    }
+
+    // Distant tree foliage softening (mip bias compensation + adaptive cutoff) and 4x MSAA Alpha-to-Coverage.
+    {
+        vulkan::level_data foliage_lvl;
+        foliage_lvl.shaders.push_back({"flora\\leaf_wave/lfo\\lfo_trees\\test_leaf", "flora\\leaf_wave", "lfo\\lfo_trees\\test_leaf", "", ""});
+        std::vector<vulkan::scene_vertex> fvb(4);
+        float const coords[4][2] = {{-2.0f, 2.0f}, {2.0f, 2.0f}, {2.0f, -2.0f}, {-2.0f, -2.0f}};
+        float const uvs[4][2] = {{0.0f, 0.0f}, {16.0f, 0.0f}, {16.0f, 16.0f}, {0.0f, 16.0f}};
+        for (int i = 0; i < 4; ++i)
+        {
+            fvb[i].pos[0] = coords[i][0]; fvb[i].pos[1] = coords[i][1]; fvb[i].pos[2] = 0.0f;
+            fvb[i].normal[0] = 0.0f; fvb[i].normal[1] = 0.0f; fvb[i].normal[2] = -1.0f;
+            fvb[i].uv[0] = uvs[i][0]; fvb[i].uv[1] = uvs[i][1];
+            fvb[i].color[0] = fvb[i].color[1] = fvb[i].color[2] = fvb[i].color[3] = 1.0f;
+            fvb[i].baked_hemi = 1.0f;
+        }
+        foliage_lvl.geom.vertex_buffers = {fvb};
+        foliage_lvl.geom.index_buffers = {{0, 1, 2, 0, 2, 3}};
+        vulkan::level_visual_entry fve;
+        fve.index = 0;
+        fve.shader_id = 0;
+        fve.has_geom = true;
+        fve.has_tree_xform = true;
+        fve.vb_id = 0;
+        fve.v_count = 4;
+        fve.ib_id = 0;
+        fve.i_count = 6;
+        fve.bbox_min[0] = -2.0f; fve.bbox_min[1] = -2.0f; fve.bbox_min[2] = -0.1f;
+        fve.bbox_max[0] =  2.0f; fve.bbox_max[1] =  2.0f; fve.bbox_max[2] =  0.1f;
+        foliage_lvl.visuals.push_back(fve);
+
+        // Mip 0: sharp alternating 255/0 alpha; mips 1..2: averaged ~165/255 alpha (below 200/255 hard cutout).
+        std::array<std::array<u8, 4>, 16> mip0;
+        for (size_t i = 0; i < mip0.size(); ++i)
+            mip0[i] = ((i + i / 4) & 1) ? std::array<u8, 4>{20, 180, 20, 255} : std::array<u8, 4>{20, 180, 20, 0};
+        std::array<std::array<u8, 4>, 4> mip1;
+        mip1.fill({20, 180, 20, 165});
+        u8 const mip2[4] = {20, 180, 20, 165};
+        rhi::texture_desc fdesc;
+        fdesc.width = fdesc.height = 4;
+        fdesc.mip_levels = 3;
+        vulkan::managed_texture leaf_tex;
+        leaf_tex.handle = backend.create_texture(fdesc, {
+            {0, 0, mip0.data(), sizeof(mip0), 16},
+            {1, 0, mip1.data(), sizeof(mip1), 8},
+            {2, 0, mip2, 4, 4},
+        });
+        leaf_tex.width = leaf_tex.height = 4;
+        leaf_tex.has_cutout_alpha = true;
+        check(leaf_tex.handle != RHI_INVALID_HANDLE, "create mipmapped tree foliage texture");
+
+        auto gpu_foliage = scene.upload_level(foliage_lvl, {{"lfo\\lfo_trees\\test_leaf", leaf_tex}});
+        check(gpu_foliage.alpha_test_batches == 1, "tree leaf batch classified as alpha_test");
+
+        textures.set_scene_filtering(16.0f, -0.5f);
+        vulkan::scene_lighting leaf_light;
+        leaf_light.exposure = 1.0f;
+        leaf_light.sun_color[0] = leaf_light.sun_color[1] = leaf_light.sun_color[2] = 0.0f;
+        leaf_light.ambient_color[0] = leaf_light.ambient_color[1] = leaf_light.ambient_color[2] = 1.0f;
+
+        vulkan::scene_camera far_cam = cam;
+        far_cam.position[0] = far_cam.target[0] = 0.0f;
+        far_cam.position[1] = far_cam.target[1] = 0.0f;
+        far_cam.position[2] = -45.0f;
+        far_cam.target[2] = 0.0f;
+        far_cam.fov_y_rad = 0.35f;
+
+        check(backend.begin_frame(), "distant foliage begin_frame");
+        scene.render_direct(far_cam, leaf_light, {}, {}, &gpu_foliage, {});
+        check(backend.end_frame() && backend.present(), "distant foliage present");
+        read_rgb(backend.capture_frame(), 128, 128, r, g, b);
+        check(g > r + 40 && g > b + 40, "distant tree foliage preserves lower-mip leaf coverage under negative LOD bias");
+
+        // Verify 4x MSAA Alpha-to-Coverage produces intermediate sky-vs-foliage blending on fractional alpha (0.50).
+        if (backend.supports_samples(rhi::format::r16g16b16a16_float, 4)
+            && backend.supports_samples(rhi::format::d32_float, 4))
+        {
+            u8 const half_leaf[4] = {20, 220, 20, 128};
+            rhi::texture_desc hdesc;
+            hdesc.width = hdesc.height = 1;
+            hdesc.mip_levels = 1;
+            vulkan::managed_texture half_tex;
+            half_tex.handle = backend.create_texture(hdesc, {{0, 0, half_leaf, 4, 4}});
+            half_tex.width = half_tex.height = 1;
+            half_tex.has_cutout_alpha = true;
+            auto gpu_half = scene.upload_level(foliage_lvl, {{"lfo\\lfo_trees\\test_leaf", half_tex}});
+
+            vulkan::vk_render_target_pair msaa_rt;
+            check(msaa_rt.create(backend, 256, 256, true, rhi::format::r16g16b16a16_float, 4), "create 4x MSAA foliage RT");
+            vulkan::vk_postprocess_stack pp_a2c;
+            check(pp_a2c.initialize(backend, textures, compiler), "init postprocess for A2C readback");
+
+            vulkan::scene_camera mid_cam = far_cam;
+            mid_cam.position[2] = -25.0f;
+            check(backend.begin_frame(), "A2C foliage begin_frame");
+            backend.end_render_pass();
+            msaa_rt.begin_pass(0.0f, 0.0f, 0.0f, 1.0f);
+            scene.render_direct(mid_cam, leaf_light, {}, {}, &gpu_half, {});
+            msaa_rt.end_pass_for_sampling();
+            backend.begin_presentation_pass();
+            vulkan::vk_r4_combine2_params c2;
+            c2.bloom_scale = 0.0f;
+            c2.distort_scale = 0.0f;
+            pp_a2c.render_r4_combine2(msaa_rt.color_handle(), RHI_INVALID_HANDLE, c2, 256, 256);
+            check(backend.end_frame() && backend.present(), "A2C foliage present");
+            u8 sr = 0, sg = 0, sb = 0;
+            auto const a2c_frame = backend.capture_frame();
+            read_rgb(a2c_frame, 10, 10, sr, sg, sb);
+            read_rgb(a2c_frame, 128, 128, r, g, b);
+            // Center pixel must blend the green leaf over the blue-grey neutral skybox
+            // (neither pure sky nor pure opaque leaf cutout).
+            check(r > 40 && b > 40 && b < sb - 15 && g > b + 10,
+                "4x MSAA alpha_to_coverage blends fractional leaf alpha with sky instead of 1-bit cutout");
+
+            pp_a2c.shutdown();
+            msaa_rt.destroy();
+            scene.destroy_level(gpu_half);
+            backend.destroy_texture(half_tex.handle);
+        }
+
+        textures.set_scene_filtering(8.0f, -0.5f);
+        scene.destroy_level(gpu_foliage);
+        backend.destroy_texture(leaf_tex.handle);
     }
 
     scene.destroy_ogf(gpu_ogf);

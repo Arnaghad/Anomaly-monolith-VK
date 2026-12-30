@@ -36,7 +36,7 @@ void __fastcall mapNormal_Render(mapNormalItems& N)
 	{
 		_NormalItem& Ni = *I;
 		float LOD = calcLOD(Ni.ssa, Ni.pVisual->vis.sphere.R);
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 		RCache.LOD.set_LOD(LOD);
 #endif
 		Ni.pVisual->Render(LOD);
@@ -78,7 +78,7 @@ void __fastcall mapMatrix_Render(mapMatrixItems& N)
 		RImplementation.apply_lmaterial();
 
 		float LOD = calcLOD(Ni.ssa, Ni.pVisual->vis.sphere.R);
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 		RCache.LOD.set_LOD(LOD);
 #endif
 		Ni.pVisual->Render(LOD);
@@ -102,7 +102,7 @@ static void render_sorted_L1(mapSorted_Node* N
 {
 	VERIFY(N);
 	iRender_Visual* V = N->val.pVisual;
-	VERIFY(V && V->shader._get());
+	VERIFY(V && xrRender_visual_shader(V)._get());
 	RCache.set_Element(N->val.se);
 	RCache.set_xform_world(N->val.Matrix);
 
@@ -163,12 +163,12 @@ void __fastcall sorted_UI3D(mapSorted_Node* N)
 {
 	VERIFY(N);
 	iRender_Visual* V = N->val.pVisual;
-	VERIFY(V && V->shader._get());
+	VERIFY(V && xrRender_visual_shader(V)._get());
 	// The icon material must use the same vertex layout and bone weights as the mesh.
 	R_ASSERT(V->skinning >= -1 && V->skinning <= 4);
 	RCache.set_Shader(RImplementation.Target->s_ui_icons[V->skinning + 1]);
 	// Shader variants are shared across icons; textures still belong to the original material.
-	RCache.set_Textures(V->shader._get()->E[0]->passes[0]->T);
+	RCache.set_Textures(xrRender_visual_shader(V)._get()->E[0]->passes[0]->T);
 	RCache.set_xform_world(N->val.Matrix);
 #if RENDER == R_R4
 	RImplementation.apply_object(N->val.pObject);
@@ -179,7 +179,7 @@ void __fastcall sorted_UI3D(mapSorted_Node* N)
 
 void __fastcall water_node_ssr(mapSorted_Node* N)
 {
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 	VERIFY(N);
 	iRender_Visual* V = N->val.pVisual;
 	VERIFY(V);
@@ -206,7 +206,7 @@ void __fastcall water_node(mapSorted_Node* N)
 	iRender_Visual* V = N->val.pVisual;
 	VERIFY(V);
 
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 	if (RImplementation.o.ssfx_water)
 	{
 		RCache.set_Shader(RImplementation.Target->s_ssfx_water);
@@ -229,10 +229,10 @@ void __fastcall water_node(mapSorted_Node* N)
 {
 	VERIFY(N);
 	iRender_Visual* V = N->val.pVisual;
-	VERIFY(V && V->shader._get());
+	VERIFY(V && xrRender_visual_shader(V)._get());
 	RCache.set_xform_world(N->val.Matrix);
 
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 
 	if (N->val.se->passes[0]->ps->hud_disabled)
 		return;
@@ -249,7 +249,7 @@ void __fastcall water_node(mapSorted_Node* N)
 
 	V->Render(calcLOD(N->key, V->vis.sphere.R));
 
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 	RImplementation.Target->RVelocity = false;
 #endif
 }*/
@@ -266,7 +266,7 @@ IC bool cmp_vs_mat(mapMatrixVS::TNode* N1, mapMatrixVS::TNode* N2)
 
 IC bool cmp_ps_nrm(mapNormalPS::TNode* N1, mapNormalPS::TNode* N2)
 {
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 	return (N1->val.mapCS.ssa > N2->val.mapCS.ssa);
 #else
 	return (N1->val.ssa > N2->val.ssa);
@@ -275,14 +275,14 @@ IC bool cmp_ps_nrm(mapNormalPS::TNode* N1, mapNormalPS::TNode* N2)
 
 IC bool cmp_ps_mat(mapMatrixPS::TNode* N1, mapMatrixPS::TNode* N2)
 {
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 	return (N1->val.mapCS.ssa > N2->val.mapCS.ssa);
 #else
 	return (N1->val.ssa > N2->val.ssa);
 #endif
 }
 
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 IC bool cmp_gs_nrm(mapNormalGS::TNode* N1, mapNormalGS::TNode* N2) { return (N1->val.ssa > N2->val.ssa); }
 IC bool cmp_gs_mat(mapMatrixGS::TNode* N1, mapMatrixGS::TNode* N2) { return (N1->val.ssa > N2->val.ssa); }
 #endif	//	USE_DX10
@@ -478,7 +478,7 @@ void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear)
 				mapNormalVS::TNode* Nvs = nrmVS[vs_id];
 				RCache.set_VS(Nvs->key);
 
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 				//	GS setup
 				mapNormalGS& gs = Nvs->val;
 				gs.ssa = 0;
@@ -503,7 +503,7 @@ void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear)
 				{
 					mapNormalPS::TNode* Nps = nrmPS[ps_id];
 					RCache.set_PS(Nps->key);
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 						mapNormalCS& cs = Nps->val.mapCS;
 						cs.ssa = 0;
 						RCache.set_HS(Nps->val.hs);
@@ -554,7 +554,7 @@ void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear)
 				}
 				nrmPS.clear();
 				if (_clear) ps.clear();
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 				}
 				nrmGS.clear();
 				if (_clear) gs.clear();
@@ -580,7 +580,7 @@ void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear)
 			mapMatrixVS::TNode* Nvs = matVS[vs_id];
 			RCache.set_VS(Nvs->key);
 
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 			mapMatrixGS& gs = Nvs->val;
 			gs.ssa = 0;
 
@@ -605,7 +605,7 @@ void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear)
 				mapMatrixPS::TNode* Nps = matPS[ps_id];
 				RCache.set_PS(Nps->key);
 
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 					mapMatrixCS& cs = Nps->val.mapCS;
 					cs.ssa = 0;
 					RCache.set_HS(Nps->val.hs);
@@ -655,7 +655,7 @@ void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear)
 			}
 			matPS.clear();
 			if (_clear) ps.clear();
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 			}
 			matGS.clear();
 			if (_clear) gs.clear();
@@ -716,7 +716,7 @@ void R_dsgraph_structure::r_dsgraph_render_hud(bool NoPS)
 
 		rmNormal();
 		
-#if defined(USE_DX11) //  Redotix99: for 3D Shader Based Scopes 		
+#if (RENDER == R_R4) //  Redotix99: for 3D Shader Based Scopes 		
 
 		if (scope_3D_fake_enabled)
 		{
@@ -864,7 +864,7 @@ void R_dsgraph_structure::r_dsgraph_render_sorted()
 	RCache.set_xform_project(Device.mProject);
 }
 
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
 //////////////////////////////////////////////////////////////////////////
 // strict-sorted render
 void R_dsgraph_structure::r_dsgraph_render_ScopeSorted()  //  Redotix99: for 3D Shader Based Scopes 	
@@ -1155,7 +1155,7 @@ void R_dsgraph_structure::r_dsgraph_render_R1_box(IRender_Sector* _S, Fbox& BB, 
 		default:
 			{
 				// Renderable visual
-				ShaderElement* E = V->shader->E[sh]._get();
+				ShaderElement* E = xrRender_visual_shader(V)->E[sh]._get();
 				if (E && !(E->flags.bDistort))
 				{
 					for (u32 pass = 0; pass < E->passes.size(); pass++)
@@ -1174,10 +1174,10 @@ void __fastcall pLandscape_0(mapLandscape_Node *N)
 {
 	VERIFY(N);
 	iRender_Visual *V = N->val.pVisual;
-	VERIFY(V && V->shader._get());
+	VERIFY(V && xrRender_visual_shader(V)._get());
 	RCache.set_Element(N->val.se, 0);
 	float LOD = calcLOD(N->val.ssa, V->vis.sphere.R);
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 	RCache.LOD.set_LOD(LOD);
 #endif
 	V->Render(LOD);
@@ -1187,11 +1187,11 @@ void __fastcall pLandscape_1(mapLandscape_Node *N)
 {
 	VERIFY(N);
 	iRender_Visual *V = N->val.pVisual;
-	VERIFY(V && V->shader._get());
+	VERIFY(V && xrRender_visual_shader(V)._get());
 	RCache.set_Element(N->val.se, 1);
 	RImplementation.apply_lmaterial();
 	float LOD = calcLOD(N->val.ssa, V->vis.sphere.R);
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 	RCache.LOD.set_LOD(LOD);
 #endif
 	V->Render(LOD);

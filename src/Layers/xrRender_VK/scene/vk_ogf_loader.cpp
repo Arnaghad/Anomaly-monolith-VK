@@ -1,5 +1,6 @@
 #include "scene/vk_ogf_loader.h"
 
+#include <cmath>
 #include <cstring>
 #include <fstream>
 
@@ -405,6 +406,42 @@ bool parse_ogf_v4(u8 const* data, size_t size, ogf_model& out)
     }
 
     return parse_submesh_recursive(data, size, out);
+}
+
+bool match_bar_guard_door(ogf_model& model)
+{
+    // The closed leaf fills the gap in l05_bar's prop_door7 atlas. Project
+    // in bind space so the painted sheet rotates with the hinge.
+    for (auto& mesh : model.meshes)
+    {
+        if (mesh.texture != "mtl\\mtl_pod_green" || mesh.skeletal_vertices.size() != mesh.vertices.size())
+            continue;
+
+        bool matched = false;
+        for (size_t i = 0; i < mesh.vertices.size(); ++i)
+        {
+            auto& v = mesh.vertices[i];
+            if (std::abs(v.pos[2] - 0.0569f) > 0.0005f || v.normal[2] < 0.7f)
+                continue;
+
+            // +Z jambs span V=0.4921..0.6402. U decreases up the gate.
+            constexpr float uv_per_meter = 0.1236f;
+            auto& skin = mesh.skeletal_vertices[i];
+            skin.uv[0] = v.uv[0] = 0.43965f - (v.pos[1] - 0.0073f) * uv_per_meter;
+            skin.uv[1] = v.uv[1] = 0.64017f + (v.pos[0] + 0.004f) * uv_per_meter;
+            // The plane shares smoothed normals with the narrow folded edges.
+            skin.normal[0] = v.normal[0] = 0.f;
+            skin.normal[1] = v.normal[1] = 0.f;
+            skin.normal[2] = v.normal[2] = 1.f;
+            matched = true;
+        }
+        if (matched)
+        {
+            mesh.texture = "prop\\prop_door7";
+            return true;
+        }
+    }
+    return false;
 }
 
 bool load_ogf_v4_file(std::filesystem::path const& path, ogf_model& out)

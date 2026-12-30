@@ -111,7 +111,7 @@ u32 GetGpuNum()
 #endif
 }
 
-#if !defined(USE_DX10) && !defined(USE_DX11)
+#if (RENDER < R_R3)
 void CHWCaps::Update()
 {
 	D3DCAPS9 caps;

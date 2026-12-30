@@ -9,7 +9,7 @@
 
 namespace xrr
 {
-inline constexpr std::uint8_t protocol_version = 162;
+inline constexpr std::uint8_t protocol_version = 163;
 
 struct ConfigFile
 {

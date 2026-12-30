@@ -153,9 +153,8 @@ vulkan_texture_entry vulkan_backend::allocate_attachment(rhi::texture_desc const
 
         VkMemoryRequirements req;
         vkGetImageMemoryRequirements(m_device, t.image, &req);
-        uint32_t const mem_type = find_memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
         void* unused_mapped = nullptr;
-        check(allocate_submemory(req, mem_type, true, false, t.memory, t.memory_offset, t.memory_size, t.memory_slab, unused_mapped), "Allocate attachment memory");
+        check(allocate_device_submemory(req, true, desc.samples <= 1, t.memory, t.memory_offset, t.memory_size, t.memory_slab, unused_mapped), "Allocate attachment memory");
         check(vkBindImageMemory(m_device, t.image, t.memory, t.memory_offset), "Bind attachment memory");
 
         VkImageViewCreateInfo view = {};

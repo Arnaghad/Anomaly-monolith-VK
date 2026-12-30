@@ -85,7 +85,7 @@ void dx10ConstantBuffer::Flush()
     if (m_bChanged)
     {
         void    *pData;
-#ifdef USE_DX11
+#if (RENDER == R_R4)
         D3D11_MAPPED_SUBRESOURCE    pSubRes;
         CHK_DX(HW.pContext->Map(m_pBuffer, 0, D3D_MAP_WRITE_DISCARD, 0, &pSubRes));
         pData = pSubRes.pData;
@@ -95,7 +95,7 @@ void dx10ConstantBuffer::Flush()
         VERIFY(pData);
         VERIFY(m_pBufferData);
         CopyMemory(pData, m_pBufferData, m_uiBufferSize);
-#ifdef USE_DX11
+#if (RENDER == R_R4)
         HW.pContext->Unmap(m_pBuffer, 0);
 #else
         m_pBuffer->Unmap();

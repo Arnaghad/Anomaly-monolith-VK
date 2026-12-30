@@ -134,7 +134,21 @@ void destroy_server_and_client_entity(u16 id)
     }
 }
 
-void apply_client_item_state(CActor& actor, CInventoryItem& item, const PeerSavedItem& data)
+bool is_valid_restore_slot(std::uint8_t slot)
+{
+    return slot != NO_ACTIVE_SLOT && slot <= LAST_SLOT &&
+        slot != peer_item_slot_belt && slot != peer_item_slot_ruck;
+}
+
+void place_item_in_slot_clean(CInventory& inv, u16 slot, CInventoryItem& item)
+{
+    if (PIItem prev = inv.ItemFromSlot(slot); prev && prev != &item)
+        inv.Ruck(prev);
+    if (inv.ItemFromSlot(slot) != &item)
+        inv.Slot(slot, &item, true, true);
+}
+
+void apply_client_item_state(CInventoryItem& item, const PeerSavedItem& data)
 {
     const float cond = std::isfinite(data.condition) ? std::clamp(data.condition, 0.f, 1.f) : 1.f;
     item.SetCondition(cond);
@@ -167,19 +181,6 @@ void apply_client_item_state(CActor& actor, CInventoryItem& item, const PeerSave
     {
         if (data.uses > 0)
             eat->SetRemainingUses(data.uses);
-    }
-
-    CInventory& inv = actor.inventory();
-    if (data.slot == peer_item_slot_belt)
-    {
-        if (!inv.InBelt(&item))
-            inv.Belt(&item, true);
-    }
-    else if (data.slot != peer_item_slot_ruck && data.slot < NO_ACTIVE_SLOT)
-    {
-        const u16 slot = static_cast<u16>(data.slot);
-        if (inv.ItemFromSlot(slot) != &item)
-            inv.Slot(slot, &item, true, true);
     }
 }
 
@@ -541,7 +542,7 @@ std::optional<PeerInventorySnapshot> capture_local_peer_inventory()
 
     CInventory& inv = actor->inventory();
     const u16 active = inv.GetActiveSlot();
-    snap.active_slot = (active != NO_ACTIVE_SLOT && active < 0xFE)
+    snap.active_slot = (active != NO_ACTIVE_SLOT && active <= LAST_SLOT)
         ? static_cast<std::uint8_t>(active) : peer_item_slot_ruck;
 
     for (CInventoryItem* item : inv.m_all)
@@ -561,7 +562,7 @@ std::optional<PeerInventorySnapshot> capture_local_peer_inventory()
         saved.condition = std::isfinite(cond) ? std::clamp(cond, 0.f, 1.f) : 1.f;
         if (inv.InBelt(item))
             saved.slot = peer_item_slot_belt;
-        else if (inv.InSlot(item) && item->CurrSlot() != NO_ACTIVE_SLOT && item->CurrSlot() < 0xFE)
+        else if (inv.InSlot(item) && item->CurrSlot() != NO_ACTIVE_SLOT && item->CurrSlot() <= LAST_SLOT)
             saved.slot = static_cast<std::uint8_t>(item->CurrSlot());
         else
             saved.slot = peer_item_slot_ruck;
@@ -624,14 +625,19 @@ bool begin_local_peer_inventory_restore(const PeerInventorySnapshot& snapshot, P
             keep_ids.insert(target.id);
     }
     std::vector<u16> remove_ids;
-    for (CInventoryItem* item : actor->inventory().m_all)
+    CInventory& starter_inv = actor->inventory();
+    for (CInventoryItem* item : starter_inv.m_all)
     {
         if (!item || item->object().getDestroy())
             continue;
         if (is_bolt_section(item->object().cNameSect().c_str()))
             continue;
         if (!keep_ids.contains(static_cast<u16>(item->object().ID())))
+        {
+            if (starter_inv.InSlot(item) || starter_inv.InBelt(item))
+                starter_inv.Ruck(item);
             remove_ids.push_back(static_cast<u16>(item->object().ID()));
+        }
     }
     for (const u16 rid : remove_ids)
         destroy_server_and_client_entity(rid);
@@ -730,7 +736,7 @@ bool tick_local_peer_inventory_restore(std::uint32_t dt_ms)
             all_done = false;
             continue;
         }
-        apply_client_item_state(*actor, *item, entry.data);
+        apply_client_item_state(*item, entry.data);
         entry.applied = true;
     }
 
@@ -739,11 +745,63 @@ bool tick_local_peer_inventory_restore(std::uint32_t dt_ms)
         return false;
 
     CInventory& inv = actor->inventory();
-    if (inv_restore.active_slot != peer_item_slot_ruck && inv_restore.active_slot < NO_ACTIVE_SLOT)
+    auto resolve_entry_item = [&](const PendingRestoreItem& entry) -> CInventoryItem*
+    {
+        if (!entry.applied)
+            return nullptr;
+        auto* item = smart_cast<CInventoryItem*>(Level().Objects.net_Find(entry.id));
+        if (!item || item->object().getDestroy() || item->object().H_Parent() != actor)
+            return nullptr;
+        return item;
+    };
+
+    // Pass 1: move items meant for ruck out of any slot/belt auto-assigned by Take().
+    for (const auto& entry : inv_restore.pending)
+    {
+        if (entry.data.slot != peer_item_slot_ruck)
+            continue;
+        if (CInventoryItem* item = resolve_entry_item(entry);
+            item && (inv.InSlot(item) || inv.InBelt(item)))
+            inv.Ruck(item);
+    }
+
+    // Pass 2: equip outfit first so helmet/backpack slot rules see GetOutfit() and visual updates.
+    for (const auto& entry : inv_restore.pending)
+    {
+        if (entry.data.slot != OUTFIT_SLOT)
+            continue;
+        if (CInventoryItem* item = resolve_entry_item(entry))
+            place_item_in_slot_clean(inv, OUTFIT_SLOT, *item);
+    }
+
+    // Pass 3: equip all remaining slotted items.
+    for (const auto& entry : inv_restore.pending)
+    {
+        if (!is_valid_restore_slot(entry.data.slot) || entry.data.slot == OUTFIT_SLOT)
+            continue;
+        if (CInventoryItem* item = resolve_entry_item(entry))
+            place_item_in_slot_clean(inv, static_cast<u16>(entry.data.slot), *item);
+    }
+
+    // Pass 4: place belt items.
+    for (const auto& entry : inv_restore.pending)
+    {
+        if (entry.data.slot != peer_item_slot_belt)
+            continue;
+        if (CInventoryItem* item = resolve_entry_item(entry); item && !inv.InBelt(item))
+            inv.Belt(item, true);
+    }
+
+    // Pass 5: restore active slot.
+    if (is_valid_restore_slot(inv_restore.active_slot))
     {
         const u16 slot = static_cast<u16>(inv_restore.active_slot);
         if (inv.ItemFromSlot(slot))
             inv.Activate(slot);
+    }
+    else if (inv_restore.active_slot == peer_item_slot_ruck && inv.GetActiveSlot() != NO_ACTIVE_SLOT)
+    {
+        inv.Activate(NO_ACTIVE_SLOT);
     }
     inv.Update();
 

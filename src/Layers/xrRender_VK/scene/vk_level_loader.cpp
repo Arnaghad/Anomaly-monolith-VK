@@ -1,11 +1,15 @@
 #include "scene/vk_level_loader.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <fstream>
 #include <queue>
 #include <sstream>
+#include <unordered_map>
+#include <unordered_set>
 
 namespace xray::render::vulkan
 {
@@ -717,6 +721,506 @@ void correct_cordon_fence_lightmaps(level_data& level)
         }
         for (size_t j = 0; j < inset.size(); ++j)
             vb[v.v_base + j].lmap_uv[1] -= inset[j];
+    }
+}
+
+namespace
+{
+
+std::string normalize_material_token(std::string const& s)
+{
+    std::string out;
+    out.reserve(s.size());
+    for (unsigned char c : s)
+    {
+        if (c == '\\')
+            out.push_back('/');
+        else
+            out.push_back(static_cast<char>(std::tolower(c)));
+    }
+    return out;
+}
+
+bool contains_any_token(std::string const& s, std::initializer_list<char const*> tokens)
+{
+    for (char const* tok : tokens)
+    {
+        if (s.find(tok) != std::string::npos)
+            return true;
+    }
+    return false;
+}
+
+bool resolve_visual_indices(level_data const& level, level_visual_entry const& v, u32& out_offset, u32& out_count)
+{
+    if (!v.has_geom || v.i_count == 0
+        || v.vb_id >= level.geom.vertex_buffers.size()
+        || v.ib_id >= level.geom.index_buffers.size())
+        return false;
+
+    auto const& vb = level.geom.vertex_buffers[v.vb_id];
+    auto const& ib = level.geom.index_buffers[v.ib_id];
+    if (size_t(v.v_base) + v.v_count > vb.size())
+        return false;
+
+    u64 index_offset = v.i_base;
+    u32 index_count = v.i_count;
+    if (v.has_swi_container && v.swi_id < level.geom.swis.size() && !level.geom.swis[v.swi_id].empty())
+    {
+        auto const& rec = level.geom.swis[v.swi_id][0];
+        index_offset += rec.offset;
+        index_count = u32(rec.num_tris) * 3u;
+    }
+    else if (v.swi_num_tris > 0)
+    {
+        index_offset += v.swi_offset;
+        index_count = v.swi_num_tris * 3u;
+    }
+
+    if (index_count < 3 || index_offset + index_count > ib.size())
+        return false;
+
+    out_offset = static_cast<u32>(index_offset);
+    out_count = index_count;
+    return true;
+}
+
+bool tri_barycentric_xz(float px, float pz,
+    float ax, float az, float bx, float bz, float cx, float cz,
+    float& out_w0, float& out_w1, float& out_w2)
+{
+    float const v0x = cx - ax;
+    float const v0z = cz - az;
+    float const v1x = bx - ax;
+    float const v1z = bz - az;
+    float const v2x = px - ax;
+    float const v2z = pz - az;
+
+    float const d00 = v0x * v0x + v0z * v0z;
+    float const d01 = v0x * v1x + v0z * v1z;
+    float const d11 = v1x * v1x + v1z * v1z;
+    float const d20 = v2x * v0x + v2z * v0z;
+    float const d21 = v2x * v1x + v2z * v1z;
+    float const denom = d00 * d11 - d01 * d01;
+    if (std::fabs(denom) < 1e-8f)
+        return false;
+
+    float const inv = 1.0f / denom;
+    float const u = (d11 * d20 - d01 * d21) * inv;
+    float const v = (d00 * d21 - d01 * d20) * inv;
+    out_w0 = 1.0f - u - v;
+    out_w1 = v;
+    out_w2 = u;
+    return out_w0 >= -1e-4f && out_w1 >= -1e-4f && out_w2 >= -1e-4f;
+}
+
+std::int64_t cell_key(int cx, int cz) noexcept
+{
+    return (static_cast<std::int64_t>(cx) << 32) ^ static_cast<u32>(cz);
+}
+
+} // namespace
+
+void lift_recessed_floor_decals(level_data& level)
+{
+    if (level.shaders.empty() || level.visuals.empty())
+        return;
+
+    // 0: ignore, 1: solid_other, 2: solid_floor, 3: decal_candidate
+    std::vector<u8> shader_kind(level.shaders.size(), 0);
+    for (size_t si = 0; si < level.shaders.size(); ++si)
+    {
+        std::string const sh = normalize_material_token(level.shaders[si].shader);
+        std::string const tx = normalize_material_token(level.shaders[si].texture);
+
+        bool const is_wm = sh.find("wallmark") != std::string::npos;
+        bool const is_aref_decal = (sh.find("aref") != std::string::npos || sh.find("cutout") != std::string::npos)
+            && (tx.find("decal") != std::string::npos || tx.find("decail") != std::string::npos);
+        if (is_wm || is_aref_decal)
+        {
+            shader_kind[si] = 3;
+            continue;
+        }
+
+        if (contains_any_token(sh, {"aref", "wallmark", "trans", "water", "fake", "nodraw", "clip", "ghost", "decal", "portal", "_hom", "editor/", "ed/"})
+            || contains_any_token(tx, {"decal", "decail", "wm/"})
+            || tx.starts_with("ed/") || tx.starts_with("editor/"))
+        {
+            shader_kind[si] = 0;
+            continue;
+        }
+
+        if (tx.starts_with("floor/") || tx.starts_with("crete/"))
+            shader_kind[si] = 2;
+        else
+            shader_kind[si] = 1;
+    }
+
+    constexpr float k_cell_size = 2.0f;
+    struct decal_entry
+    {
+        u32 vi = 0;
+        u32 i_offset = 0;
+        u32 i_count = 0;
+    };
+    std::vector<decal_entry> decal_visuals;
+    std::unordered_set<std::int64_t> decal_cells;
+    float dec_minx = 1e30f, dec_maxx = -1e30f;
+    float dec_minz = 1e30f, dec_maxz = -1e30f;
+
+    for (u32 vi = 0; vi < level.visuals.size(); ++vi)
+    {
+        auto const& v = level.visuals[vi];
+        if (!v.has_geom || v.has_tree_xform || v.shader_id >= shader_kind.size() || shader_kind[v.shader_id] != 3)
+            continue;
+        u32 i_off = 0, i_cnt = 0;
+        if (!resolve_visual_indices(level, v, i_off, i_cnt))
+            continue;
+
+        auto const& vb = level.geom.vertex_buffers[v.vb_id];
+        auto const& ib = level.geom.index_buffers[v.ib_id];
+        bool has_horiz = false;
+        for (u32 t = 0; t + 2 < i_cnt; t += 3)
+        {
+            u16 const i0 = ib[i_off + t];
+            u16 const i1 = ib[i_off + t + 1];
+            u16 const i2 = ib[i_off + t + 2];
+            if (std::max({i0, i1, i2}) >= v.v_count)
+                continue;
+            auto const& a = vb[v.v_base + i0];
+            auto const& b = vb[v.v_base + i1];
+            auto const& c = vb[v.v_base + i2];
+            if (a.normal[1] < 0.95f || b.normal[1] < 0.95f || c.normal[1] < 0.95f)
+                continue;
+            auto const [ymin, ymax] = std::minmax({a.pos[1], b.pos[1], c.pos[1]});
+            if (ymax - ymin > 0.01f)
+                continue;
+
+            has_horiz = true;
+            auto const [xmin, xmax] = std::minmax({a.pos[0], b.pos[0], c.pos[0]});
+            auto const [zmin, zmax] = std::minmax({a.pos[2], b.pos[2], c.pos[2]});
+            dec_minx = std::min(dec_minx, xmin);
+            dec_maxx = std::max(dec_maxx, xmax);
+            dec_minz = std::min(dec_minz, zmin);
+            dec_maxz = std::max(dec_maxz, zmax);
+
+            int const cx0 = static_cast<int>(std::floor(xmin / k_cell_size));
+            int const cx1 = static_cast<int>(std::floor(xmax / k_cell_size));
+            int const cz0 = static_cast<int>(std::floor(zmin / k_cell_size));
+            int const cz1 = static_cast<int>(std::floor(zmax / k_cell_size));
+            for (int cx = cx0; cx <= cx1; ++cx)
+                for (int cz = cz0; cz <= cz1; ++cz)
+                    decal_cells.insert(cell_key(cx, cz));
+        }
+        if (has_horiz)
+            decal_visuals.push_back({vi, i_off, i_cnt});
+    }
+
+    if (decal_cells.empty())
+        return;
+
+    struct solid_tri
+    {
+        float x0, y0, z0;
+        float x1, y1, z1;
+        float x2, y2, z2;
+        float minx, maxx, minz, maxz;
+        bool is_floor;
+    };
+    std::vector<solid_tri> solids;
+    std::unordered_map<std::int64_t, std::vector<u32>> grid;
+
+    for (u32 vi = 0; vi < level.visuals.size(); ++vi)
+    {
+        auto const& v = level.visuals[vi];
+        if (!v.has_geom || v.has_tree_xform || v.shader_id >= shader_kind.size())
+            continue;
+        u8 const kind = shader_kind[v.shader_id];
+        if (kind != 1 && kind != 2)
+            continue;
+        if (v.bbox_min[0] <= v.bbox_max[0] && v.bbox_min[2] <= v.bbox_max[2])
+        {
+            if (v.bbox_max[0] < dec_minx || v.bbox_min[0] > dec_maxx
+                || v.bbox_max[2] < dec_minz || v.bbox_min[2] > dec_maxz)
+                continue;
+        }
+        u32 i_off = 0, i_cnt = 0;
+        if (!resolve_visual_indices(level, v, i_off, i_cnt))
+            continue;
+
+        bool const is_floor = (kind == 2);
+        auto const& vb = level.geom.vertex_buffers[v.vb_id];
+        auto const& ib = level.geom.index_buffers[v.ib_id];
+        for (u32 t = 0; t + 2 < i_cnt; t += 3)
+        {
+            u16 const i0 = ib[i_off + t];
+            u16 const i1 = ib[i_off + t + 1];
+            u16 const i2 = ib[i_off + t + 2];
+            if (std::max({i0, i1, i2}) >= v.v_count)
+                continue;
+            auto const& a = vb[v.v_base + i0];
+            auto const& b = vb[v.v_base + i1];
+            auto const& c = vb[v.v_base + i2];
+            if (a.normal[1] < 0.95f || b.normal[1] < 0.95f || c.normal[1] < 0.95f)
+                continue;
+            auto const [ymin, ymax] = std::minmax({a.pos[1], b.pos[1], c.pos[1]});
+            if (ymax - ymin > 0.01f)
+                continue;
+
+            auto const [xmin, xmax] = std::minmax({a.pos[0], b.pos[0], c.pos[0]});
+            auto const [zmin, zmax] = std::minmax({a.pos[2], b.pos[2], c.pos[2]});
+            int const cx0 = static_cast<int>(std::floor(xmin / k_cell_size));
+            int const cx1 = static_cast<int>(std::floor(xmax / k_cell_size));
+            int const cz0 = static_cast<int>(std::floor(zmin / k_cell_size));
+            int const cz1 = static_cast<int>(std::floor(zmax / k_cell_size));
+
+            bool touches = false;
+            for (int cx = cx0; cx <= cx1 && !touches; ++cx)
+                for (int cz = cz0; cz <= cz1 && !touches; ++cz)
+                    if (decal_cells.contains(cell_key(cx, cz)))
+                        touches = true;
+            if (!touches)
+                continue;
+
+            u32 const tri_idx = static_cast<u32>(solids.size());
+            solids.push_back({
+                a.pos[0], a.pos[1], a.pos[2],
+                b.pos[0], b.pos[1], b.pos[2],
+                c.pos[0], c.pos[1], c.pos[2],
+                xmin, xmax, zmin, zmax, is_floor
+            });
+            for (int cx = cx0; cx <= cx1; ++cx)
+            {
+                for (int cz = cz0; cz <= cz1; ++cz)
+                {
+                    std::int64_t const key = cell_key(cx, cz);
+                    if (decal_cells.contains(key))
+                        grid[key].push_back(tri_idx);
+                }
+            }
+        }
+    }
+
+    if (solids.empty())
+        return;
+
+    for (auto const& de : decal_visuals)
+    {
+        auto& v = level.visuals[de.vi];
+        bool aliased = false;
+        for (u32 oj = 0; oj < level.visuals.size(); ++oj)
+        {
+            if (oj == de.vi)
+                continue;
+            auto const& o = level.visuals[oj];
+            if (!o.has_geom || o.vb_id != v.vb_id)
+                continue;
+            if (o.v_base < v.v_base + v.v_count && v.v_base < o.v_base + o.v_count)
+            {
+                aliased = true;
+                break;
+            }
+        }
+        if (aliased)
+            continue;
+
+        auto& vb = level.geom.vertex_buffers[v.vb_id];
+        auto const& ib = level.geom.index_buffers[v.ib_id];
+        u32 const nt = de.i_count / 3;
+
+        std::vector<u8> is_horiz(nt, 0);
+        std::vector<u8> non_horiz_vert(v.v_count, 0);
+        std::vector<int> parent(v.v_count);
+        for (u32 i = 0; i < v.v_count; ++i)
+            parent[i] = static_cast<int>(i);
+
+        auto find_root = [&](int x)
+        {
+            int r = x;
+            while (parent[r] != r)
+                r = parent[r];
+            while (parent[x] != r)
+            {
+                int const next = parent[x];
+                parent[x] = r;
+                x = next;
+            }
+            return r;
+        };
+        auto unite = [&](int a, int b)
+        {
+            a = find_root(a);
+            b = find_root(b);
+            if (a != b)
+                parent[a] = b;
+        };
+
+        for (u32 ti = 0; ti < nt; ++ti)
+        {
+            u16 const i0 = ib[de.i_offset + ti * 3];
+            u16 const i1 = ib[de.i_offset + ti * 3 + 1];
+            u16 const i2 = ib[de.i_offset + ti * 3 + 2];
+            if (std::max({i0, i1, i2}) >= v.v_count)
+                continue;
+            auto const& a = vb[v.v_base + i0];
+            auto const& b = vb[v.v_base + i1];
+            auto const& c = vb[v.v_base + i2];
+            auto const [ymin, ymax] = std::minmax({a.pos[1], b.pos[1], c.pos[1]});
+            bool const horiz = a.normal[1] >= 0.95f && b.normal[1] >= 0.95f && c.normal[1] >= 0.95f
+                && (ymax - ymin <= 0.01f);
+            if (horiz)
+            {
+                is_horiz[ti] = 1;
+                unite(i0, i1);
+                unite(i1, i2);
+            }
+            else
+            {
+                non_horiz_vert[i0] = 1;
+                non_horiz_vert[i1] = 1;
+                non_horiz_vert[i2] = 1;
+            }
+        }
+
+        std::unordered_map<int, std::vector<u32>> comps;
+        for (u32 ti = 0; ti < nt; ++ti)
+        {
+            if (is_horiz[ti])
+                comps[find_root(ib[de.i_offset + ti * 3])].push_back(ti);
+        }
+
+        bool modified = false;
+        for (auto const& [root, tris] : comps)
+        {
+            (void)root;
+            std::vector<u16> comp_verts;
+            comp_verts.reserve(tris.size() * 3);
+            bool shares_non_horiz = false;
+            float comp_ymin = 1e30f, comp_ymax = -1e30f;
+
+            for (u32 ti : tris)
+            {
+                for (int k = 0; k < 3; ++k)
+                {
+                    u16 const lv = ib[de.i_offset + ti * 3 + k];
+                    if (non_horiz_vert[lv])
+                    {
+                        shares_non_horiz = true;
+                        break;
+                    }
+                    comp_verts.push_back(lv);
+                    float const vy = vb[v.v_base + lv].pos[1];
+                    comp_ymin = std::min(comp_ymin, vy);
+                    comp_ymax = std::max(comp_ymax, vy);
+                }
+                if (shares_non_horiz)
+                    break;
+            }
+            if (shares_non_horiz || comp_verts.empty() || comp_ymax - comp_ymin > 0.01f)
+                continue;
+
+            std::sort(comp_verts.begin(), comp_verts.end());
+            comp_verts.erase(std::unique(comp_verts.begin(), comp_verts.end()), comp_verts.end());
+
+            float const dy = 0.5f * (comp_ymin + comp_ymax);
+            int total_samples = 0;
+            int above_floor = 0;
+            int below_support = 0;
+            float floor_ymin = 1e30f, floor_ymax = -1e30f;
+
+            for (u32 ti : tris)
+            {
+                auto const& a = vb[v.v_base + ib[de.i_offset + ti * 3]];
+                auto const& b = vb[v.v_base + ib[de.i_offset + ti * 3 + 1]];
+                auto const& c = vb[v.v_base + ib[de.i_offset + ti * 3 + 2]];
+                for (int i = 1; i <= 3; ++i)
+                {
+                    for (int j = 1; j <= 4 - i; ++j)
+                    {
+                        float const u = static_cast<float>(i) / 5.0f;
+                        float const vb_w = static_cast<float>(j) / 5.0f;
+                        float const w = 1.0f - u - vb_w;
+                        if (w <= 0.05f)
+                            continue;
+                        ++total_samples;
+
+                        float const px = u * a.pos[0] + vb_w * b.pos[0] + w * c.pos[0];
+                        float const pz = u * a.pos[2] + vb_w * b.pos[2] + w * c.pos[2];
+                        auto const it = grid.find(cell_key(
+                            static_cast<int>(std::floor(px / k_cell_size)),
+                            static_cast<int>(std::floor(pz / k_cell_size))));
+                        if (it == grid.end())
+                            continue;
+
+                        float best_above_gap = 1e30f;
+                        bool best_above_is_floor = false;
+                        float best_above_y = 0.0f;
+                        bool hit_below = false;
+
+                        for (u32 si : it->second)
+                        {
+                            auto const& ft = solids[si];
+                            if (px < ft.minx || px > ft.maxx || pz < ft.minz || pz > ft.maxz)
+                                continue;
+                            float w0 = 0.0f, w1 = 0.0f, w2 = 0.0f;
+                            if (!tri_barycentric_xz(px, pz, ft.x0, ft.z0, ft.x1, ft.z1, ft.x2, ft.z2, w0, w1, w2))
+                                continue;
+                            float const fy = w0 * ft.y0 + w1 * ft.y1 + w2 * ft.y2;
+                            float const gap = fy - dy;
+                            if (gap > 0.004f && gap < 0.045f && gap < best_above_gap)
+                            {
+                                best_above_gap = gap;
+                                best_above_is_floor = ft.is_floor;
+                                best_above_y = fy;
+                            }
+                            else if (gap <= 0.004f && gap >= -0.008f)
+                            {
+                                hit_below = true;
+                            }
+                        }
+
+                        if (best_above_gap < 1e29f && best_above_is_floor)
+                        {
+                            ++above_floor;
+                            floor_ymin = std::min(floor_ymin, best_above_y);
+                            floor_ymax = std::max(floor_ymax, best_above_y);
+                        }
+                        if (hit_below)
+                            ++below_support;
+                    }
+                }
+            }
+
+            if (total_samples > 0
+                && above_floor * 2 >= total_samples
+                && (floor_ymax - floor_ymin) <= 0.005f
+                && below_support * 2 < total_samples)
+            {
+                float const target_y = floor_ymax + 0.001f;
+                for (u16 lv : comp_verts)
+                    vb[v.v_base + lv].pos[1] = target_y;
+                modified = true;
+            }
+        }
+
+        if (modified)
+        {
+            float bmin_y = 1e30f, bmax_y = -1e30f;
+            for (u32 k = 0; k < de.i_count; ++k)
+            {
+                u16 const lv = ib[de.i_offset + k];
+                if (lv >= v.v_count)
+                    continue;
+                float const vy = vb[v.v_base + lv].pos[1];
+                bmin_y = std::min(bmin_y, vy);
+                bmax_y = std::max(bmax_y, vy);
+            }
+            if (bmin_y <= bmax_y)
+            {
+                v.bbox_min[1] = bmin_y;
+                v.bbox_max[1] = bmax_y;
+            }
+        }
     }
 }
 

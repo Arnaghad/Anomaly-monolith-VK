@@ -131,6 +131,7 @@ private:
     u32 m_instance_count = 0;
     u32 m_vertex_count = 0;
     u32 m_model_count = 0;
+    float m_last_max_distance = 0.0f;
     size_t m_instance_ssbo_capacity = 0;
     size_t m_expanded_vb_capacity = 0;
     u64 m_buffer_reallocations = 0;

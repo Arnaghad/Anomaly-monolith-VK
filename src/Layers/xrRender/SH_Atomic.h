@@ -4,7 +4,7 @@
 #include "../../xrCore/xr_resource.h"
 #include "tss_def.h"
 
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 #include "../xrRenderDX10/StateManager/dx10State.h"
 #endif	//	USE_DX10
 
@@ -14,7 +14,7 @@
 //////////////////////////////////////////////////////////////////////////
 // Atomic resources
 //////////////////////////////////////////////////////////////////////////
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 struct ECORE_API SInputSignature : public xr_resource_flagged
 {
 	ID3DBlob*							signature;
@@ -28,7 +28,7 @@ struct ECORE_API SVS : public xr_resource_named
 {
 	ID3DVertexShader* vs;
 	R_constant_table constants;
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	ref_input_sign						signature;
 #endif	//	USE_DX10
 	SVS();
@@ -47,7 +47,7 @@ struct ECORE_API SPS : public xr_resource_named
 
 typedef resptr_core<SPS, resptr_base<SPS>> ref_ps;
 
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 //////////////////////////////////////////////////////////////////////////
 struct ECORE_API SGS : public xr_resource_named
 {
@@ -58,7 +58,7 @@ struct ECORE_API SGS : public xr_resource_named
 typedef	resptr_core<SGS,resptr_base<SGS> > ref_gs;
 #endif	//	USE_DX10
 
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 
 struct ECORE_API SHS : public xr_resource_named
 {
@@ -99,7 +99,7 @@ typedef resptr_core<SState, resptr_base<SState>> ref_state;
 //////////////////////////////////////////////////////////////////////////
 struct ECORE_API SDeclaration : public xr_resource_flagged
 {
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	//	Maps input signature to input layout
 	xr_map<ID3DBlob*, ID3DInputLayout*>		vs_to_layout;
 	xr_vector<D3D_INPUT_ELEMENT_DESC>		dx10_dcl_code;

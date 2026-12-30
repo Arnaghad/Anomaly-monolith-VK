@@ -75,7 +75,7 @@ ShaderElement* CRender::rimp_select_sh_dynamic(iRender_Visual* pVisual, float cd
 	{
 		id = ((_sqrt(cdist_sq) - pVisual->vis.sphere.R) < r_dtex_range) ? SE_R2_NORMAL_HQ : SE_R2_NORMAL_LQ;
 	}
-	return pVisual->shader->E[id]._get();
+	return xrRender_visual_shader(pVisual)->E[id]._get();
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -84,7 +84,7 @@ ShaderElement* CRender::rimp_select_sh_static(iRender_Visual* pVisual, float cdi
 	int id = SE_R2_SHADOW;
 	if (CRender::PHASE_NORMAL == RImplementation.phase)
 	{
-		if (pVisual->shader->E[0]->flags.isLandscape)
+		if (xrRender_visual_shader(pVisual)->E[0]->flags.isLandscape)
 		{
 			float sec_dist = _sqrt(cdist_sq) - pVisual->vis.sphere.R;
 			id = (sec_dist < ps_ssfx_terrain_quality.x * 10) ? SE_R2_NORMAL_HQ : SE_R2_NORMAL_LQ;
@@ -98,7 +98,7 @@ ShaderElement* CRender::rimp_select_sh_static(iRender_Visual* pVisual, float cdi
 			id = ((_sqrt(cdist_sq) - pVisual->vis.sphere.R) < r_dtex_range) ? SE_R2_NORMAL_HQ : SE_R2_NORMAL_LQ;
 		}
 	}
-	return pVisual->shader->E[id]._get();
+	return xrRender_visual_shader(pVisual)->E[id]._get();
 }
 
 static class cl_parallax : public R_constant_setup
@@ -1057,11 +1057,7 @@ static HRESULT create_shader(
 	if (pTarget[0] == 'p')
 	{
 		SPS* sps_result = (SPS*)result;
-#ifdef USE_DX11
 		_result = HW.pDevice->CreatePixelShader(buffer, buffer_size, 0, &sps_result->ps);
-#else // #ifdef USE_DX11
-		_result			= HW.pDevice->CreatePixelShader(buffer, buffer_size, &sps_result->ps);
-#endif // #ifdef USE_DX11
 		if (!SUCCEEDED(_result))
 		{
 			Log("! PS: ", file_name);
@@ -1071,11 +1067,7 @@ static HRESULT create_shader(
 
 		ID3DShaderReflection* pReflection = 0;
 
-#ifdef USE_DX11
         _result = D3DReflect(buffer, buffer_size, IID_ID3D11ShaderReflection, (void**)&pReflection);
-#else
-		_result			= D3D10ReflectShader( buffer, buffer_size, &pReflection);
-#endif
 
 		//	Parse constant, texture, sampler binding
 		//	Store input signature blob
@@ -1095,11 +1087,7 @@ static HRESULT create_shader(
 	else if (pTarget[0] == 'v')
 	{
 		SVS* svs_result = (SVS*)result;
-#ifdef USE_DX11
 		_result = HW.pDevice->CreateVertexShader(buffer, buffer_size, 0, &svs_result->vs);
-#else // #ifdef USE_DX11
-		_result			= HW.pDevice->CreateVertexShader(buffer, buffer_size, &svs_result->vs);
-#endif // #ifdef USE_DX11
 
 		if (!SUCCEEDED(_result))
 		{
@@ -1109,11 +1097,7 @@ static HRESULT create_shader(
 		}
 
 		ID3DShaderReflection* pReflection = 0;
-#ifdef USE_DX11
         _result = D3DReflect(buffer, buffer_size, IID_ID3D11ShaderReflection, (void**)&pReflection);
-#else
-		_result			= D3D10ReflectShader( buffer, buffer_size, &pReflection);
-#endif
 
 		//	Parse constant, texture, sampler binding
 		//	Store input signature blob
@@ -1145,11 +1129,7 @@ static HRESULT create_shader(
 	else if (pTarget[0] == 'g')
 	{
 		SGS* sgs_result = (SGS*)result;
-#ifdef USE_DX11
 		_result = HW.pDevice->CreateGeometryShader(buffer, buffer_size, 0, &sgs_result->gs);
-#else // #ifdef USE_DX11
-		_result			= HW.pDevice->CreateGeometryShader(buffer, buffer_size, &sgs_result->gs);
-#endif // #ifdef USE_DX11
 		if (!SUCCEEDED(_result))
 		{
 			Log("! GS: ", file_name);
@@ -1159,11 +1139,7 @@ static HRESULT create_shader(
 
 		ID3DShaderReflection* pReflection = 0;
 
-#ifdef USE_DX11
         _result = D3DReflect(buffer, buffer_size, IID_ID3D11ShaderReflection, (void**)&pReflection);
-#else
-		_result			= D3D10ReflectShader( buffer, buffer_size, &pReflection);
-#endif
 
 		//	Parse constant, texture, sampler binding
 		//	Store input signature blob
@@ -1182,11 +1158,11 @@ static HRESULT create_shader(
 	}
 		//	else if (pTarget[0] == 'c') {
 		//		SCS* scs_result = (SCS*)result;
-		//#ifdef USE_DX11
+		//#ifdef R_R4
 		//		_result			= HW.pDevice->CreateComputeShader(buffer, buffer_size, 0, &scs_result->sh);
-		//#else // #ifdef USE_DX11
+		//#else // #ifdef R_R4
 		//		_result			= HW.pDevice->CreateComputeShader(buffer, buffer_size, &scs_result->sh);
-		//#endif // #ifdef USE_DX11
+		//#endif // #ifdef R_R4
 		//		if ( !SUCCEEDED(_result) ) {
 		//			Log			("! CS: ", file_name);
 		//			Msg			("! CreateComputeShaderhr == 0x%08x", _result);
@@ -1195,7 +1171,7 @@ static HRESULT create_shader(
 		//
 		//		ID3DShaderReflection *pReflection = 0;
 		//
-		//#ifdef USE_DX11
+		//#ifdef R_R4
 		//		_result			= D3DReflect( buffer, buffer_size, IID_ID3DShaderReflection, (void**)&pReflection);
 		//#else
 		//		_result			= D3D10ReflectShader( buffer, buffer_size, &pReflection);

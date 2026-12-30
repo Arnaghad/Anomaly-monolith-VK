@@ -147,6 +147,13 @@ void CGameTaskManager::SetTaskState(CGameTask* t, ETaskState state)
 		CurrentGameUI()->UpdatePda();
 }
 
+void CGameTaskManager::OnTaskDataChanged()
+{
+	m_flags.set(eChanged, TRUE);
+	if (CurrentGameUI())
+		CurrentGameUI()->UpdatePda();
+}
+
 void CGameTaskManager::SetTaskState(const shared_str& id, ETaskState state)
 {
 	CGameTask* t = HasGameTask(id, true);

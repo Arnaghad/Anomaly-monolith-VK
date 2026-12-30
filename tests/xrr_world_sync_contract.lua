@@ -483,4 +483,159 @@ assert(not apply_item_data(501, "invalid") and not apply_item_data(502, blob))
 assert(applied == 0 and storage.se_object[501].name == "host_item")
 assert(apply_item_data(501, blob) and applied == 1)
 
+-- Guest quest dialog/accept/skip/apply_task_update safety tests
+do
+    local prev_host, prev_guest = host_mode, guest_mode
+    local prev_is_host, prev_is_guest = xrrazom_lan.is_host, xrrazom_lan.is_guest
+    local prev_accept, prev_skip = xrrazom_lan.accept_quest, xrrazom_lan.skip_quest
+    local prev_active = xrrazom_lan.active_npc_id
+    local prev_tm_give = task_manager.CRandomTask and task_manager.CRandomTask.give_task
+    local g_accepts, g_skips = {}, {}
+    local job_descr_ran = false
+    local task_give_calls = 0
+
+    host_mode, guest_mode = false, true
+    xrrazom_lan.is_host = function() return false end
+    xrrazom_lan.is_guest = function() return true end
+    xrrazom_lan.active_npc_id = function() return 500 end
+    xrrazom_lan.accept_quest = function(npc_id, task_id) g_accepts[#g_accepts + 1] = {npc_id, task_id} end
+    xrrazom_lan.skip_quest = function(npc_id, task_id) g_skips[#g_skips + 1] = {npc_id, task_id} end
+
+    dialogs = {
+        who_is_npc = function() return fake_npc end,
+        last_task_id = "esc_story_1",
+        text_npc_has_task = function()
+            job_descr_ran = true
+            return "host_only"
+        end,
+        npc_give_task = function() error("must not run local give on guest") end,
+        npc_skip_task = function() error("must not run local skip on guest") end,
+        drx_sl_dont_has_npc_task = function()
+            local nil_giver = nil
+            return "drx_sl_task_giver_" .. nil_giver
+        end,
+        drx_sl_give_sl_task = function()
+            local nil_giver = nil
+            return "drx_sl_task_giver_" .. nil_giver
+        end,
+    }
+    task_manager.task_ini.r_string_ex = function(_, tid, key)
+        if tid == "esc_m_task_2" and key == "job_descr" then return "st_job_2" end
+        return nil
+    end
+    local prev_gt = game.translate_string
+    game.translate_string = function(id) return "tr:" .. tostring(id) end
+    local prev_alife = alife
+    alife = function() return { object = function() return nil end } end
+
+    local fake_engine_task = {
+        set_title = function(self, s) assert(type(s) == "string"); self.title = s end,
+        set_description = function(self, s) assert(type(s) == "string"); self.descr = s end,
+        remove_map_locations = function() end,
+        change_map_location = function() end,
+    }
+    local prev_after_first = db.actor.afterFirstUpdate
+    db.actor.afterFirstUpdate = true
+    local prev_get_task = db.actor.get_task
+    db.actor.get_task = function(_, id) return id == "esc_m_task_2" and fake_engine_task or nil end
+    task_objects.CGeneralTask = setmetatable({
+        give_task = function() task_give_calls = task_give_calls + 1 end,
+    }, {
+        __call = function(_, id)
+            return {
+                id = id,
+                title = "t_" .. id,
+                descr = "d_" .. id,
+                give_task = function() task_give_calls = task_give_calls + 1 end,
+            }
+        end,
+    })
+    local prev_tm_get = task_manager.get_task_manager
+    local g_task_info = {}
+    task_manager.get_task_manager = function()
+        return {
+            task_info = g_task_info,
+            give_task = function() task_give_calls = task_give_calls + 1 end,
+        }
+    end
+    task_manager.CRandomTask = { give_task = function() task_give_calls = task_give_calls + 1 end }
+    axr_task_manager.available_tasks[500] = {"esc_m_task_2", "esc_m_task_3"}
+
+    on_game_start()
+
+    -- text_npc_has_task skips on_job_descr on guest
+    assert(dialogs.text_npc_has_task(db.actor, fake_npc) == "tr:st_job_2")
+    assert(not job_descr_ran)
+    -- npc_give_task forwards accept_quest and pops offered task
+    dialogs.npc_give_task(db.actor, fake_npc)
+    assert(#g_accepts == 1 and g_accepts[1][1] == 500 and g_accepts[1][2] == "esc_m_task_2")
+    -- npc_skip_task forwards skip_quest
+    dialogs.npc_skip_task(db.actor, fake_npc)
+    assert(#g_skips == 1 and g_skips[1][1] == 500 and g_skips[1][2] == "esc_m_task_3")
+    -- drx_sl_dont_has_npc_task handles nil giver_id safely
+    assert(dialogs.drx_sl_dont_has_npc_task(db.actor, fake_npc) == true)
+    -- drx_sl_give_sl_task forwards last_task_id safely without crashing on nil alife object
+    dialogs.drx_sl_give_sl_task(db.actor, fake_npc)
+    assert(#g_accepts == 2 and g_accepts[2][2] == "esc_story_1" and dialogs.last_task_id == nil)
+    -- CRandomTask:give_task on guest forwards to host instead of dropping silently
+    task_manager.CRandomTask.give_task(task_manager.get_task_manager(), "esc_m_task_1", 500)
+    assert(#g_accepts == 3 and g_accepts[3][2] == "esc_m_task_1")
+    -- apply_task_update with existing engine_task does not call give_task() again and handles empty title
+    apply_task_update("esc_m_task_2", 1, 65535, 500, "", "")
+    assert(task_give_calls == 0 and g_task_info.esc_m_task_2 ~= nil and g_task_info.esc_m_task_2.t == fake_engine_task)
+
+    -- apply_task_update syncs icon, spot, descr, title, and remote target coords
+    local applied_icon, applied_loc, applied_target, applied_descr = nil, nil, nil, nil
+    local registered_loc = nil
+    xrrazom_lan.set_task_target_location = function(id, gvid, x, y, z)
+        registered_loc = {id, gvid, x, y, z}
+    end
+    fake_engine_task.set_icon_name = function(_, ic) applied_icon = ic end
+    fake_engine_task.set_description = function(_, d) applied_descr = d end
+    fake_engine_task.change_map_location = function(_, sp, tid) applied_loc = sp; applied_target = tid end
+    apply_task_update("esc_m_task_2", 2, 1234, 500, "st_t", "st_d", "ui_iconsTotal_mutant", "primary_task_location", 42, 10.0, 2.0, -5.0)
+    assert(registered_loc and registered_loc[1] == 1234 and registered_loc[2] == 42)
+    assert(applied_icon == "ui_iconsTotal_mutant" and applied_loc == "primary_task_location" and applied_target == 1234)
+    assert(applied_descr == "tr:st_d")
+    assert(g_task_info.esc_m_task_2.icon == "ui_iconsTotal_mutant" and g_task_info.esc_m_task_2.spot == "primary_task_location")
+    xrrazom_lan.set_task_target_location = nil
+
+    -- axr_task_manager.generate_available_tasks handles missing db.storage[npc:id()] safely
+    local prev_gen_avail = axr_task_manager.generate_available_tasks
+    local prev_gen_flag = axr_task_manager._xrr_gen_hook_installed
+    local prev_st_500 = db.storage[500]
+    local gen_rand_calls = 0
+    db.storage[500] = nil
+    axr_task_manager._xrr_gen_hook_installed = nil
+    axr_task_manager.generate_available_tasks = function(npc, is_sim)
+        local st = db.storage[npc:id()]
+        if is_sim and st.dyn_quest_rand == nil then
+            gen_rand_calls = gen_rand_calls + 1
+            st.dyn_quest_rand = "sim_t1"
+        end
+        axr_task_manager.available_tasks[npc:id()] = { st.dyn_quest_rand }
+    end
+    on_game_start()
+    axr_task_manager.generate_available_tasks(fake_npc, true)
+    assert(axr_task_manager.available_tasks[500][1] == "sim_t1" and gen_rand_calls == 1 and db.storage[500] == nil)
+    axr_task_manager.generate_available_tasks(fake_npc, true)
+    assert(axr_task_manager.available_tasks[500][1] == "sim_t1" and gen_rand_calls == 1 and db.storage[500] == nil)
+    axr_task_manager.generate_available_tasks = prev_gen_avail
+    axr_task_manager._xrr_gen_hook_installed = prev_gen_flag
+    db.storage[500] = prev_st_500
+
+    -- Restore globals
+    alife = prev_alife
+    game.translate_string = prev_gt
+    db.actor.get_task = prev_get_task
+    db.actor.afterFirstUpdate = prev_after_first
+    task_manager.get_task_manager = prev_tm_get
+    task_manager.CRandomTask = prev_tm_give and { give_task = prev_tm_give } or nil
+    dialogs = nil
+    xrrazom_lan.is_host, xrrazom_lan.is_guest = prev_is_host, prev_is_guest
+    xrrazom_lan.accept_quest, xrrazom_lan.skip_quest = prev_accept, prev_skip
+    xrrazom_lan.active_npc_id = prev_active
+    host_mode, guest_mode = prev_host, prev_guest
+end
+
 print("xrr_world_sync_contract PASS")

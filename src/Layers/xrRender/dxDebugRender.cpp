@@ -25,7 +25,7 @@ void dxDebugRender::Render()
 			std::vector<FVF::L>& vert_vec = m_vert.second;
 			auto& ind_vec = m_line_indices_hud.at(color);
 
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 			RCache.set_Shader(dxRenderDeviceRender::Instance().m_WireShader);
 			RCache.set_c("tfactor", float(color_get_R(color)) / 255.f, float(color_get_G(color)) / 255.f, float(color_get_B(color)) / 255.f, float(color_get_A(color)) / 255.f);
 #endif
@@ -51,7 +51,7 @@ void dxDebugRender::Render()
 		std::vector<FVF::L>& vert_vec = m_vert.second;
 		auto& ind_vec = m_line_indices.at(color);
 
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 		RCache.set_Shader(dxRenderDeviceRender::Instance().m_WireShader);
 		RCache.set_c("tfactor", float(color_get_R(color)) / 255.f, float(color_get_G(color)) / 255.f, float(color_get_B(color)) / 255.f, float(color_get_A(color)) / 255.f);
 #endif
@@ -107,7 +107,7 @@ void dxDebugRender::add_lines(Fvector const* vertices, u32 const& vertex_count, 
 void dxDebugRender::NextSceneMode()
 {
 //	This mode is not supported in DX10
-#if	!(defined(USE_DX10) || defined(USE_DX11))
+#if (RENDER < R_R3)
 	HW.Caps.SceneMode			= (HW.Caps.SceneMode+1)%3;
 #endif	//	USE_DX10
 }
@@ -139,7 +139,7 @@ void dxDebugRender::CacheSetCullMode(CullMode m)
 
 void dxDebugRender::SetAmbient(u32 colour)
 {
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	//	TODO: DX10: Check if need this for DX10
 	VERIFY(!"Not implemented for DX10");
 #else	//	USE_DX10

@@ -58,7 +58,7 @@ IBlender* CResourceManager::_GetBlender(LPCSTR Name)
 	if (I==m_blenders.end())	return 0;
 #else
 	//	TODO: DX10: When all shaders are ready switch to common path
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	if (I == m_blenders.end())
 	{
 		Msg("DX10: Shader '%s' not found in library.", Name);
@@ -184,7 +184,7 @@ Shader* CResourceManager::_cpp_Create(IBlender* B, LPCSTR s_shader, LPCSTR s_tex
 	C.bEditor = FALSE;
 	C.bDetail = FALSE;
 
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
 	C.HudElement = false;
 #endif
 
@@ -198,7 +198,7 @@ Shader* CResourceManager::_cpp_Create(IBlender* B, LPCSTR s_shader, LPCSTR s_tex
 	_ParseList(C.L_constants, s_constants);
 	_ParseList(C.L_matrices, s_matrices);
 
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
 	if (::Render->hud_loading && RImplementation.o.ssfx_core)
 	{
 		C.HudElement = true;
@@ -287,7 +287,7 @@ Shader* CResourceManager::_cpp_Create(LPCSTR s_shader, LPCSTR s_textures, LPCSTR
 #endif
 	{
 		//	TODO: DX10: When all shaders are ready switch to common path
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 		IBlender* pBlender = _GetBlender(s_shader ? s_shader : "null");
 		if (!pBlender) return NULL;
 		return _cpp_Create(pBlender, s_shader, s_textures, s_constants, s_matrices);
@@ -332,7 +332,7 @@ Shader* CResourceManager::Create(LPCSTR s_shader, LPCSTR s_textures, LPCSTR s_co
 #endif
 	{
 		//	TODO: DX10: When all shaders are ready switch to common path
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 		if (_lua_HasShader(s_shader))
 			return _lua_Create(s_shader, s_textures);
 		else
@@ -480,7 +480,7 @@ void CResourceManager::_DumpMemoryUsage()
 void CResourceManager::Evict()
 {
 	//	TODO: DX10: check if we really need this method
-#if !defined(USE_DX10) && !defined(USE_DX11)
+#if (RENDER < R_R3)
 	CHK_DX(HW.pDevice->EvictManagedResources());
 #endif	//	USE_DX10
 }

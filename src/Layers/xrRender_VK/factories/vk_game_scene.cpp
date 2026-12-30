@@ -959,6 +959,7 @@ void vk_game_scene::unload()
     for (auto& [name, model] : m_models)
         m_context.scene.destroy_ogf(model);
     m_models.clear();
+    m_bar_guard_door = nullptr;
     m_context.scene.destroy_level(m_level);
     m_context.clear_terrain_details();
     m_context.textures.evict_level_scoped();
@@ -983,6 +984,14 @@ void vk_game_scene::unload()
         m_context.taa.invalidate();
     }
     m_shadow_casters.clear();
+    m_shadow_casters_far.clear();
+    m_shadow_casters_far_dyn.clear();
+    if (m_context.initialized && m_sun_far_static_cache != RHI_INVALID_HANDLE)
+    {
+        m_context.backend.destroy_texture(m_sun_far_static_cache);
+        m_sun_far_static_cache = RHI_INVALID_HANDLE;
+        m_sun_far_static_cache_size = 0;
+    }
     m_sun_grid = {};
     m_sun_far_valid = false;
     m_sun_far_atlas = RHI_INVALID_HANDLE;
@@ -1030,7 +1039,7 @@ void vk_game_scene::set_level_details(grass_level_data&& details)
     m_has_grass = !m_grass_level.slots.empty() && m_context.grass.model_count() > 0;
 }
 
-u32 vk_game_scene::upload_level(level_data const& input)
+u32 vk_game_scene::upload_level(level_data const& input, shared_str const& level_name)
 {
     unload();
     {
@@ -1050,6 +1059,26 @@ u32 vk_game_scene::upload_level(level_data const& input)
                 details[id] = m_context.load_terrain_details(shader.terrain_details);
         }
         m_level = m_context.scene.upload_level(input, {}, details);
+
+        // Cache the variant for bar_dolg_guard_door0000 before the worker
+        // starts. The same OGF is also used by two green doors on Cordon.
+        managed_texture gate;
+        if (level_name == "l05_bar" && m_context.textures.find_cached("prop\\prop_door7", gate))
+        {
+            constexpr char door[] = "dynamics\\door\\door_old_wood_120x240_01";
+            ogf_model model;
+            if (vk_render_context::read_vfs_ogf(door, model) && match_bar_guard_door(model))
+            {
+                auto gpu = upload_ogf_with_preloaded_textures(model);
+                if (!gpu.submeshes.empty())
+                {
+                    m_models.emplace(door, std::move(gpu));
+                    m_enqueued_models.insert(door);
+                    m_known_uploaded_models.insert(door);
+                    m_bar_guard_door = door;
+                }
+            }
+        }
     }
     if (m_level.batches.empty())
         throw std::runtime_error("the level has no Vulkan geometry batches");
@@ -1182,6 +1211,10 @@ void vk_game_scene::submit(IRenderVisual& visual, Fmatrix const& world, float he
     {
         s.has_hemi_cube = true;
         std::copy_n(hemi_cube, 6, s.hemi_cube);
+        // The exterior jambs average 49/255 in lmap#12_2. Match only
+        // world +Z so the opening leaf still turns into the room's shade.
+        if (*m_bar_guard_door && visual.getDebugName() == m_bar_guard_door)
+            s.hemi_cube[4] = 49.f / 255.f;
     }
     m_world.submissions.push_back(s);
 }
@@ -1895,11 +1928,11 @@ void vk_game_scene::prepare_frame(CFrustum const& frustum, char const* sky0_name
             if (pose->CanCalculateBonesParallel())
             {
                 pose->PreCalculateBones_MainThread();
-                m_bone_parallel_tasks.push_back({pose, exact_bones});
+                m_bone_parallel_tasks.push_back({pose, exact_bones || (i < q.submissions.size() && q.submissions[i].visual && q.submissions[i].visual->flags.test(IRenderVisualFlags::eIgnoreOptimization))});
             }
             else
             {
-                m_bone_serial_tasks.push_back({pose, exact_bones});
+                m_bone_serial_tasks.push_back({pose, exact_bones || (i < q.submissions.size() && q.submissions[i].visual && q.submissions[i].visual->flags.test(IRenderVisualFlags::eIgnoreOptimization))});
             }
         }
     };
@@ -2125,11 +2158,11 @@ void vk_game_scene::capture_scene_snapshot(
             if (pose->CanCalculateBonesParallel())
             {
                 pose->PreCalculateBones_MainThread();
-                m_bone_parallel_tasks.push_back({pose, exact_bones});
+                m_bone_parallel_tasks.push_back({pose, exact_bones || (sub.visual && sub.visual->flags.test(IRenderVisualFlags::eIgnoreOptimization))});
             }
             else
             {
-                m_bone_serial_tasks.push_back({pose, exact_bones});
+                m_bone_serial_tasks.push_back({pose, exact_bones || (sub.visual && sub.visual->flags.test(IRenderVisualFlags::eIgnoreOptimization))});
             }
         }
     };
@@ -2547,8 +2580,10 @@ u32 vk_game_scene::render_sun_shadow(scene_camera const& camera, scene_lighting&
     }
     vk_shadow_tile tile1 = {};
     bool render_far = false;
+    bool use_far_static_cache = false;
     gpu_shadow_indirect_args gpu_cull1;
     m_shadow_casters_far.clear();
+    m_shadow_casters_far_dyn.clear();
     if (cascades.distance > 0.0f)
     {
         // A camera turn must not move the cached distant shadow footprint.
@@ -2562,6 +2597,21 @@ u32 vk_game_scene::render_sun_shadow(scene_camera const& camera, scene_lighting&
             tile1.uv_scale[0] *= 0.5f;
             tile1.uv_scale[1] *= 0.5f;
         }
+        if (m_sun_far_static_cache == RHI_INVALID_HANDLE || m_sun_far_static_cache_size != tile1.size)
+        {
+            if (m_sun_far_static_cache != RHI_INVALID_HANDLE)
+                m_context.backend.destroy_texture(m_sun_far_static_cache);
+            rhi::texture_desc cache_desc;
+            cache_desc.width = tile1.size;
+            cache_desc.height = tile1.size;
+            cache_desc.pixel_format = rhi::format::d32_float;
+            cache_desc.usage = rhi::texture_usage::depth_stencil;
+            m_sun_far_static_cache = m_context.backend.create_texture(cache_desc, {});
+            m_sun_far_static_cache_size = (m_sun_far_static_cache != RHI_INVALID_HANDLE) ? tile1.size : 0u;
+            m_sun_far_valid = false;
+        }
+        use_far_static_cache = (m_sun_far_static_cache != RHI_INVALID_HANDLE && m_sun_far_static_cache_size == tile1.size);
+
         auto const now = std::chrono::steady_clock::now();
         double const far_age_ms = m_sun_far_valid
             ? std::chrono::duration<double, std::milli>(now - m_sun_far_updated_at).count()
@@ -2582,11 +2632,14 @@ u32 vk_game_scene::render_sun_shadow(scene_camera const& camera, scene_lighting&
         render_far = !same_far;
         if (render_far)
         {
+            static std::vector<ogf_instance> const k_empty_instances;
             if (use_gpu_cull)
                 gpu_cull1 = m_context.scene.dispatch_gpu_shadow_cull(m_level, light_view1, far_half, far_depth, 1u, true);
-            m_context.scene.collect_shadow_casters(&m_level, m_world.instances,
+            m_context.scene.collect_shadow_casters(&m_level, k_empty_instances,
                 center1, far_half * 1.5f, m_shadow_casters_far, cascades.far_small_aref, light_view1, far_half, far_depth,
-                true, actor_ignore, nullptr, &m_shadow_only.instances, gpu_cull1.valid());
+                true, actor_ignore, nullptr, nullptr, gpu_cull1.valid());
+            std::memcpy(m_sun_far_view1, light_view1, sizeof(m_sun_far_view1));
+            std::memcpy(m_sun_far_proj1, light_proj1, sizeof(m_sun_far_proj1));
             vk_taa_renderer::mul_mat4(light_proj1, light_view1, m_sun_far_vp1);
             m_sun_far_valid = true;
             m_sun_far_atlas = atlas_tex;
@@ -2600,6 +2653,11 @@ u32 vk_game_scene::render_sun_shadow(scene_camera const& camera, scene_lighting&
             m_sun_far_dir[2] = sz;
             m_sun_far_updated_at = now;
         }
+        // Always collect dynamic casters (birds, NPCs, props) into the far cascade
+        // using the exact light view/proj baked into the static cache so shadows move smoothly every frame.
+        m_context.scene.collect_shadow_casters(nullptr, m_world.instances,
+            m_sun_far_center, m_sun_far_half * 1.5f, m_shadow_casters_far_dyn, cascades.far_small_aref,
+            m_sun_far_view1, m_sun_far_half, far_depth, true, actor_ignore, nullptr, &m_shadow_only.instances, false);
     }
     else
     {
@@ -2622,17 +2680,49 @@ u32 vk_game_scene::render_sun_shadow(scene_camera const& camera, scene_lighting&
     {
         if (gpu_cull1.valid())
         {
-            m_context.shadow_atlas.render_tile_indirect_opaque(tile1, light_view1, light_proj1,
+            m_context.shadow_atlas.render_tile_indirect_opaque(tile1, m_sun_far_view1, m_sun_far_proj1,
                 gpu_cull1.vb, gpu_cull1.ib, gpu_cull1.vertex_stride, gpu_cull1.position_offset,
                 gpu_cull1.indirect_buf, gpu_cull1.count_buf, gpu_cull1.max_draw_count, true);
-            m_context.shadow_atlas.render_tile_casters(tile1, light_view1, light_proj1, m_shadow_casters_far, false);
+            m_context.shadow_atlas.render_tile_casters(tile1, m_sun_far_view1, m_sun_far_proj1, m_shadow_casters_far, false);
         }
         else
         {
-            m_context.shadow_atlas.render_tile_casters(tile1, light_view1, light_proj1, m_shadow_casters_far, true);
+            m_context.shadow_atlas.render_tile_casters(tile1, m_sun_far_view1, m_sun_far_proj1, m_shadow_casters_far, true);
         }
     }
     m_context.shadow_atlas.end_shadow_atlas_pass();
+
+    if (cascades.distance > 0.0f && use_far_static_cache)
+    {
+        if (render_far)
+        {
+            m_context.backend.copy_depth_tile(atlas_tex, tile1.x, tile1.y,
+                m_sun_far_static_cache, 0, 0, tile1.size, tile1.size);
+        }
+        else
+        {
+            m_context.backend.copy_depth_tile(m_sun_far_static_cache, 0, 0,
+                atlas_tex, tile1.x, tile1.y, tile1.size, tile1.size);
+        }
+        if (!m_shadow_casters_far_dyn.empty())
+        {
+            m_context.shadow_atlas.begin_shadow_atlas_pass(k_atlas_extent, false);
+            m_context.shadow_atlas.render_tile_casters(tile1, m_sun_far_view1, m_sun_far_proj1,
+                m_shadow_casters_far_dyn, false);
+            m_context.shadow_atlas.end_shadow_atlas_pass();
+        }
+        else
+        {
+            m_context.shadow_atlas.ensure_atlas_depth_read(k_atlas_extent);
+        }
+    }
+    else if (cascades.distance > 0.0f && !m_shadow_casters_far_dyn.empty())
+    {
+        m_context.shadow_atlas.begin_shadow_atlas_pass(k_atlas_extent, false);
+        m_context.shadow_atlas.render_tile_casters(tile1, m_sun_far_view1, m_sun_far_proj1,
+            m_shadow_casters_far_dyn, !render_far);
+        m_context.shadow_atlas.end_shadow_atlas_pass();
+    }
 
     lighting.shadow_atlas_tex = atlas_tex;
     lighting.shadow_atlas_sampler = m_context.shadow_atlas.comparison_sampler();
@@ -2650,7 +2740,7 @@ u32 vk_game_scene::render_sun_shadow(scene_camera const& camera, scene_lighting&
         lighting.sun_shadow_params1[2] = tile1.uv_scale[0];
         lighting.sun_shadow_params1[3] = 1.0f / cascades.distance;
     }
-    return static_cast<u32>(m_shadow_casters.size() + m_shadow_casters_far.size());
+    return static_cast<u32>(m_shadow_casters.size() + m_shadow_casters_far.size() + m_shadow_casters_far_dyn.size());
 }
 
 u32 vk_game_scene::render_local_shadows(scene_lighting& lighting, IRenderable const* actor_ignore)

@@ -1753,6 +1753,11 @@ public:
     void on_peer_disconnected(std::uint64_t peer_id) { last_seen_rev_.erase(peer_id); }
 
     bool has(std::uint16_t squad_id) const { return squads_.contains(squad_id); }
+    const SquadEntry* find(std::uint16_t squad_id) const
+    {
+        const auto it = squads_.find(squad_id);
+        return it != squads_.end() ? &it->second : nullptr;
+    }
     std::size_t size() const { return squads_.size(); }
     std::uint32_t revision() const { return revision_; }
 

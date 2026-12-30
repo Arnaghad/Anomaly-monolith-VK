@@ -18,7 +18,7 @@ void dx103DFluidVolume::Load(LPCSTR N, IReader* data, u32 dwFlags)
 
 	//	Create shader for correct sort while rendering
 	//	shader name can't start from a digit
-	shader.create("fluid3d_stub", "water\\water_ryaska1");
+	xrRender_visual_create_shader(this, "fluid3d_stub", "water\\water_ryaska1");
 
 	//	Create debug geom
 	m_Geom.create(FVF::F_LIT, RCache.Vertex.Buffer(), RCache.QuadIB);

@@ -17,7 +17,7 @@
 #include "R_Backend_tree.h"
 #include "../../xrEngine/shader_bus.h"
 
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 #	include "../xrRenderPC_R4/R_Backend_LOD.h"
 #endif
 
@@ -83,14 +83,14 @@ public:
 class ECORE_API CBackend
 {
 public:
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	enum MaxTextures
 	{
 		//	Actually these values are 128
 		mtMaxPixelShaderTextures = 16,
 		mtMaxVertexShaderTextures = 4,
 		mtMaxGeometryShaderTextures = 16,
-#	ifdef USE_DX11
+#	if (RENDER == R_R4)
 		mtMaxHullShaderTextures = 16,
 		mtMaxDomainShaderTextures = 16,
 		mtMaxComputeShaderTextures = 16,
@@ -121,15 +121,15 @@ public:
 	R_hemi hemi;
 	R_bus_object bus_object;
 	R_tree tree;
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 	R_LOD LOD;
 #endif
 
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	ref_cbuffer m_aVertexConstants[MaxCBuffers];
 	ref_cbuffer m_aPixelConstants[MaxCBuffers];
 	ref_cbuffer m_aGeometryConstants[MaxCBuffers];
-#	ifdef USE_DX11
+#	if (RENDER == R_R4)
 	ref_cbuffer m_aHullConstants[MaxCBuffers];
 	ref_cbuffer m_aDomainConstants[MaxCBuffers];
 	ref_cbuffer m_aComputeConstants[MaxCBuffers];
@@ -146,7 +146,7 @@ private:
 	ID3DDepthStencilView* pZB;
 
 	// Vertices/Indices/etc
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	SDeclaration* decl;
 #else	//	USE_DX10
 	IDirect3DVertexDeclaration9* decl;
@@ -163,9 +163,9 @@ private:
 	ID3DState* state;
 	ID3DPixelShader* ps;
 	ID3DVertexShader* vs;
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	ID3DGeometryShader* gs;
-#	ifdef USE_DX11
+#	if (RENDER == R_R4)
 	ID3D11HullShader* hs;
 	ID3D11DomainShader* ds;
 	ID3D11ComputeShader* cs;
@@ -175,9 +175,9 @@ private:
 #ifdef DEBUG
 	LPCSTR							ps_name;
 	LPCSTR							vs_name;
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	LPCSTR							gs_name;
-#	ifdef USE_DX11
+#	if (RENDER == R_R4)
 	LPCSTR							hs_name;
 	LPCSTR							ds_name;
 	LPCSTR							cs_name;
@@ -208,9 +208,9 @@ private:
 	CTexture* textures_ps [mtMaxPixelShaderTextures]; // stages
 	//CTexture*						textures_vs	[5	];	// dmap + 4 vs
 	CTexture* textures_vs [mtMaxVertexShaderTextures]; // 4 vs
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	CTexture* textures_gs [mtMaxGeometryShaderTextures]; // 4 vs
-#	ifdef USE_DX11
+#	if (RENDER == R_R4)
 	CTexture* textures_hs [mtMaxHullShaderTextures]; // 4 vs
 	CTexture* textures_ds [mtMaxDomainShaderTextures]; // 4 vs
 	CTexture* textures_cs [mtMaxComputeShaderTextures]; // 4 vs
@@ -250,9 +250,9 @@ public:
 	{
 		if (stage < CTexture::rstVertex) return textures_ps[stage];
 		else if (stage < CTexture::rstGeometry) return textures_vs[stage - CTexture::rstVertex];
-#ifdef USE_DX10
+#if (RENDER == R_R3)
 		else return textures_gs[stage - CTexture::rstGeometry];
-#elif USE_DX11
+#elif (RENDER == R_R4)
 		else if (stage < CTexture::rstHull) return textures_gs[stage - CTexture::rstGeometry];
 		else if (stage < CTexture::rstDomain) return textures_hs[stage - CTexture::rstHull];
 		else if (stage < CTexture::rstCompute) return textures_ds[stage - CTexture::rstDomain];
@@ -268,7 +268,7 @@ public:
 #endif	//	USE_DX10
 	}
 
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	IC void get_ConstantDirect(shared_str& n, u32 DataSize, void** pVData, void** pGData, void** pPData);
 #else	//USE_DX10
 	IC R_constant_array& get_ConstantCache_Vertex() { return constants.a_vertex; }
@@ -314,7 +314,7 @@ public:
 	ICF void set_States(ID3DState* _state);
 	ICF void set_States(ref_state& _state) { set_States(_state->state); }
 
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	ICF void set_Format(SDeclaration* _decl);
 #else	//	USE_DX10
 	ICF void set_Format(IDirect3DVertexDeclaration9* _decl);
@@ -323,11 +323,11 @@ public:
 	ICF void set_PS(ID3DPixelShader* _ps, LPCSTR _n = 0);
 	ICF void set_PS(ref_ps& _ps) { set_PS(_ps->ps, _ps->cName.c_str()); }
 
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	ICF void set_GS(ID3DGeometryShader* _gs, LPCSTR _n = 0);
 	ICF void set_GS(ref_gs& _gs) { set_GS(_gs->gs, _gs->cName.c_str()); }
 
-#	ifdef USE_DX11
+#	if (RENDER == R_R4)
 	ICF void set_HS(ID3D11HullShader* _hs, LPCSTR _n = 0);
 	ICF void set_HS(ref_hs& _hs) { set_HS(_hs->sh, _hs->cName.c_str()); }
 
@@ -340,19 +340,19 @@ public:
 
 #endif	//	USE_DX10
 
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 	ICF bool is_TessEnabled();
 #else
 	ICF bool is_TessEnabled() { return false; }
 #endif
 
 	ICF void set_VS(ref_vs& _vs);
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	ICF void set_VS(SVS* _vs);
 protected: //	In DX10 we need input shader signature which is stored in ref_vs
 #endif	//	USE_DX10
 	ICF void set_VS(ID3DVertexShader* _vs, LPCSTR _n = 0);
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 public:
 #endif	//	USE_DX10
 
@@ -399,7 +399,7 @@ public:
 	{
 		if (C) constants.seta(C, e, x, y, z, w);
 	}
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	ICF void set_c(R_constant* C, float A) { if (C) constants.set(C, A); }
 	ICF void set_c(R_constant* C, int A) { if (C) constants.set(C, A); }
 	ICF void set_c_bytes(R_constant* C, const void* data, u32 bytes) { if (C) constants.set_bytes(C, data, bytes); }
@@ -416,7 +416,7 @@ public:
 	{
 		if (ctable) set_ca(ctable->get(n), e, x, y, z, w);
 	}
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	ICF void set_c(LPCSTR n, float A) { if (ctable) set_c(ctable->get(n), A); }
 	ICF void set_c(LPCSTR n, int A) { if (ctable) set_c(ctable->get(n), A); }
 #endif	//	USE_DX10
@@ -435,7 +435,7 @@ public:
 	{
 		if (ctable) set_ca(ctable->get(n), e, x, y, z, w);
 	}
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	ICF void set_c(shared_str& n, float A) { if (ctable) set_c(ctable->get(n), A); }
 	ICF void set_c(shared_str& n, int A) { if (ctable) set_c(ctable->get(n), A); }
 #endif	//	USE_DX10
@@ -443,7 +443,7 @@ public:
 	ICF void Render(D3DPRIMITIVETYPE T, u32 baseV, u32 startV, u32 countV, u32 startI, u32 PC);
 	ICF void Render(D3DPRIMITIVETYPE T, u32 startV, u32 PC);
 
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 	ICF void Compute(UINT ThreadGroupCountX, UINT ThreadGroupCountY, UINT ThreadGroupCountZ);
 #endif
 
@@ -458,7 +458,7 @@ public:
 	// Debug render
 	void dbg_DP(D3DPRIMITIVETYPE pt, ref_geom geom, u32 vBase, u32 pc);
 	void dbg_DIP(D3DPRIMITIVETYPE pt, ref_geom geom, u32 baseV, u32 startV, u32 countV, u32 startI, u32 PC);
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	//	TODO: DX10: Implement this.
 	IC void dbg_SetRS(D3DRENDERSTATETYPE p1, u32 p2)
 	{
@@ -498,12 +498,12 @@ private:
 	void DestroyDebugDraw();
 
 	// DX9 doesn't need this
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	ref_geom vs_L;
 	ref_geom vs_TL;
 #endif
 
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 private:
 	//	DirectX 10 internal functionality
 	//void CreateConstantBuffers();

@@ -16,7 +16,7 @@
 //	SVS
 SVS::SVS() :
 	vs(0)
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 //	,signature(0)
 #endif	//	USE_DX10
 {
@@ -27,7 +27,7 @@ SVS::SVS() :
 SVS::~SVS()
 {
 	DEV->_DeleteVS(this);
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	//_RELEASE(signature);
 	//	Now it is release automatically
 #endif	//	USE_DX10
@@ -43,7 +43,7 @@ SPS::~SPS()
 	DEV->_DeletePS(this);
 }
 
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 ///////////////////////////////////////////////////////////////////////
 //	SGS
 SGS::~SGS()
@@ -52,7 +52,7 @@ SGS::~SGS()
 	DEV->_DeleteGS(this);
 }
 
-#	ifdef USE_DX11
+#	if (RENDER == R_R4)
 SHS::~SHS()
 {
 	_RELEASE(sh);
@@ -101,7 +101,7 @@ SState::~SState()
 SDeclaration::~SDeclaration()
 {
 	DEV->_DeleteDecl(this);
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	xr_map<ID3DBlob*, ID3DInputLayout*>::iterator iLayout;
 	iLayout = vs_to_layout.begin();
 	for (; iLayout != vs_to_layout.end(); ++iLayout)

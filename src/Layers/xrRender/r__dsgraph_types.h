@@ -98,18 +98,18 @@ namespace R_dsgraph
 #ifdef USE_RESOURCE_DEBUGGER
 	typedef	ref_vs						vs_type;
 	typedef	ref_ps						ps_type;
-#	if defined(USE_DX10) || defined(USE_DX11)
+#	if (RENDER >= R_R3)
 		typedef	ref_gs						gs_type;
-#		ifdef USE_DX11
+#		if (RENDER == R_R4)
 		typedef	ref_hs						hs_type;
 		typedef	ref_ds						ds_type;
 #		endif
 #	endif	//	USE_DX10
 #else
-#if defined(USE_DX10) || defined(USE_DX11)	//	DX10 needs shader signature to propperly bind deometry to shader
+#if (RENDER >= R_R3)	//	DX10 needs shader signature to propperly bind deometry to shader
 		typedef	SVS*					vs_type;
 		typedef	ID3DGeometryShader*		gs_type;
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 			typedef	ID3D11HullShader*		hs_type;
 			typedef	ID3D11DomainShader*		ds_type;
 #endif
@@ -141,7 +141,7 @@ namespace R_dsgraph
 	{
 		float ssa;
 	};
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 	struct	mapNormalAdvStages
 	{
 		hs_type		hs;
@@ -154,8 +154,8 @@ namespace R_dsgraph
 	{
 		float ssa;
 	};
-#endif	//	USE_DX11
-#if defined(USE_DX10) || defined(USE_DX11)
+#endif	//	R_R4
+#if (RENDER >= R_R3)
 	struct	mapNormalGS			: public	FixedMAP<gs_type, mapNormalPS,render_allocator>						{	float	ssa;	};
 	struct	mapNormalVS			: public	FixedMAP<vs_type, mapNormalGS,render_allocator>						{	};
 #else	//	USE_DX10
@@ -188,7 +188,7 @@ namespace R_dsgraph
 	{
 		float ssa;
 	};
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 	struct	mapMatrixAdvStages
 	{
 		hs_type		hs;
@@ -201,8 +201,8 @@ namespace R_dsgraph
 	{
 		float ssa;
 	};
-#endif	//	USE_DX11
-#if defined(USE_DX10) || defined(USE_DX11)
+#endif	//	R_R4
+#if (RENDER >= R_R3)
 	struct	mapMatrixGS			: public	FixedMAP<gs_type, mapMatrixPS,render_allocator>						{	float	ssa;	};
 	struct	mapMatrixVS			: public	FixedMAP<vs_type, mapMatrixGS,render_allocator>						{	};
 #else	//	USE_DX10
@@ -220,7 +220,7 @@ namespace R_dsgraph
 	typedef FixedMAP<float, _MatrixItemS, render_allocator> mapHUD_T;
 	typedef mapHUD_T::TNode mapHUD_Node;
 
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
 	typedef FixedMAP<float, _MatrixItemS, render_allocator> mapScopeHUD_T; // Redotix99: for 3D Shader Based Scopes
 	typedef mapScopeHUD_T::TNode mapScopeHUD_T_Node;
 #endif

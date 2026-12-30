@@ -6,6 +6,10 @@
 
 ## Key Features
 
+### Monolith Launcher for Linux and Windows
+
+The [Rust launcher](launcher/README.md) supports Ukrainian and English, light and dark themes, and the system appearance. It manages display and startup settings, mod profiles, ZIP and folder imports, priority ordering and file conflicts. It launches the selected profile through X-Ray's `-fsltx` option and leaves the installed `gamedata/` intact. Use **Create shortcut** or `--shortcut` to add a desktop shortcut with the Anomaly icon.
+
 ### Vulkan 1.4 Renderer (`-r5`)
 - **Pure Vulkan 1.4 RHI (`src/Layers/xrRender_VK/`):** Built on `synchronization2`, `dynamicRendering`, bindless 2D textures (`MAX_BINDLESS_2D = 8192`, Set 3), a 32/16 MiB slab GPU memory suballocator, and submit-serial deferred resource cleanup — with zero DX11/DXVK device creation when running `-r5`.
 - **Pipelined Dedicated Render Thread:** `r5_render_thread 1` (enabled by default; disable with `-no-render-thread`) overlaps `Main Thread (Sim N+1)` with a P-core-pinned `Render Thread (Frame N)` via a double-buffered `vk_world_frame_snapshot` and deferred `vk_ui_command_list`.
@@ -21,8 +25,9 @@
 
 ### Windows x64 R1–R5 Builds & Custom Launcher
 - **MinGW-w64 GCC + CMake + Full LTO:** Cross-compiles cleanly from Linux to Windows x64 (`-march=x86-64-v3` with GCC PR 54412 unaligned vector-move safety, plus baseline x64 presets).
-- **Full Renderer Matrix (`XRAY_BUILD_LEGACY_R1_R3=ON`):** Builds `xrEngine.exe` (Vulkan R5 + DX11 R4) alongside standalone `xrEngine_R1.exe` (DX8), `xrEngine_R2.exe` (DX9), and `xrEngine_R3.exe` (DX10).
-- **Custom Win32 Launcher (`AnomalyLauncher.exe`):** Supports Vulkan (R5), DirectX 8–11, AVX selection, and Render Thread configuration.
+- **Full Renderer Matrix (`XRAY_BUILD_LEGACY_R1_R3=ON`):** Builds pure-DX11 `xrEngine.exe` (R4) and standalone `xrEngine_R5.exe` (Vulkan R5) alongside standalone `xrEngine_R1.exe` (DX8), `xrEngine_R2.exe` (DX9), and `xrEngine_R3.exe` (DX10).
+- **Unified R4+R5 Executable (`XRAY_BUILD_COMBINED_R4_R5=ON`, default on Windows MinGW):** Builds a single Windows `xrEngine.exe` sharing the neutral `xrRender_common` ABI with DX11 (`-r4`) and delay-loaded Vulkan 1.4 (`-r5`) — zero Vulkan loader calls in `-r4` mode and no duplicate `xrEngine_R5.exe`. Standalone R5-only (`windows-x64-cross-r5-release`), R4-only (`XRAY_BUILD_VULKAN_RHI=OFF`), and separate rollback (`-DXRAY_BUILD_COMBINED_R4_R5=OFF`) builds remain available.
+- **Monolith Launcher (`monolith-launcher.exe`)** selects Vulkan (R5) or an installed DirectX 8–11 renderer and manages mod profiles.
 
 ### Co-op Multiplayer (xrRazom)
 - **Single Unified Executable with Runtime Toggles (`src/xrGame/xrRazom/`):** Co-op architecture, wire protocol, and gameplay synchronization ported from **[Riabkov/xray-monolith-xrRazom](https://github.com/Riabkov/xray-monolith-xrRazom)** (`da09260697f879a6cd72e34c168e12fcc55a18cd`). Configure via in-game **Options → Co-op** or console (`xrr_online`, `xrr_steam`, `xrr_host_steam`, `xrr_max_players` 2–8, `xrr_lan_port`, HUD toggles); zero sockets are opened when online mode is off.
@@ -43,13 +48,15 @@
 | :--- | :--- |
 | `src/xrCore/pal/` | Cross-platform PAL (Linux/Windows clock, sync, mmap, case-insensitive paths, diagnostics) |
 | `src/xrEngine/` | Engine loop, SDL3 window/input backend, renderer selection, console & profiling |
+| `src/Layers/xrRender_common/` | Neutral static library shared by R4 and R5 (visuals, skeletons, particles, HOM, console) |
 | `src/Layers/xrRender_VK/` | Standalone Vulkan 1.4 RHI, scene/OGF/level renderer, shadows, materials, effects, post-process, UI |
-| `src/Layers/xrRender_R5/` | Vulkan integration (`IRender_interface` for `-r5`), native Linux renderer and Windows bridge |
+| `src/Layers/xrRender_R5/` | Standalone Vulkan integration (`IRender_interface` for `-r5`) on both Linux and Windows |
 | `src/Layers/xrRenderPC_R4/` | Direct3D 11 renderer for `-r4` |
 | `src/Layers/xrRenderPC_R1..R3/` | Legacy DX8/DX9/DX10 renderers ported to CMake/MinGW |
 | `src/xrPhysics/bullet/` | Bullet3 physics world, material matrix, and BVH integration |
 | `src/xrGame/xrRazom/` | Co-op multiplayer module ported from `Riabkov/xray-monolith-xrRazom` (GNS LAN, dynamic Steamworks, sync, avatars) |
-| `src/launcher/` | Native Windows (`AnomalyLauncher.exe`) and Linux (`AnomalyVK`) launchers |
+| `src/launcher/` | Linux wrapper (`AnomalyVK`), launcher resources and legacy Win32 source |
+| `launcher/` | Cross-platform Rust GUI, profile storage and mod organizer |
 | `gamedata/` | Engine overlay scripts, configs (`eng`/`ukr`), and shaders required by the modded engine |
 | `tests/` | Contract and smoke tests (H0–H5 PAL, Vulkan RHI, skinning, shadows, physics, LuaJIT GC64, launcher) |
 | `tools/` | Staging script (`stage_anomaly_dir.sh`) and Ukrainian localization integrator (`integrate_ua_localization.py`) |
@@ -62,6 +69,7 @@
 ### Prerequisites
 - **Linux host:** GCC (C++23), CMake ≥ 3.28, Ninja, Vulkan headers/loader, SDL3, ICU, OpenAL Soft, libvorbis/libogg, libjpeg, and `libdxcompiler.so` (DXC).
 - **Windows cross-compilation from Linux:** `mingw64-gcc-c++` toolchain (`/usr/share/mingw/toolchain-mingw64.cmake`) and MinGW-w64 libraries (`SDL3`, `icu`, `libvorbis`, `libogg`, `libjpeg`, plus `dxcompiler.dll` at runtime).
+- **Monolith Launcher** requires Rust 1.89 or newer and Cargo. Install the `x86_64-pc-windows-gnu` target for the Windows packaging script.
 
 ### CMake Presets
 
@@ -69,9 +77,9 @@
 | :--- | :--- | :--- |
 | `linux-x64-release` | Linux x64 | Full native engine (`xrEngine`, `AnomalyVK`) with Vulkan 1.4 (`-r5`) and LTO |
 | `linux-x64-pal-release` / `linux-x64-pal-debug` | Linux x64 | PAL, Vulkan RHI, Bullet3, and LuaJIT contract test suite |
-| `windows-x64-cross-release` | Windows x64 | Cross-compiled R4 (DX11) + R5 (Vulkan) `xrEngine.exe` (`x86-64-v3`, LTO) |
-| `windows-x64-cross-r5-release` | Windows x64 | Standalone Vulkan R5 `xrEngine.exe` |
-| `windows-x64-cross-legacy-release` | Windows x64 | Full R1–R5 `x86-64-v3` + Vulkan + `AnomalyLauncher.exe` |
+| `windows-x64-cross-release` | Windows x64 | Unified `xrEngine.exe` (DX11 R4 + delay-loaded Vulkan 1.4 R5, `x86-64-v3`, LTO) |
+| `windows-x64-cross-r5-release` | Windows x64 | Standalone Vulkan R5 `xrEngine_R5.exe` only |
+| `windows-x64-cross-legacy-release` | Windows x64 | Full R1–R5 `x86-64-v3` + Vulkan |
 | `windows-x64-cross-legacy-baseline` | Windows x64 | Baseline x64 R1–R4 (no AVX2/V3, no Vulkan) |
 | `windows-x64-release` / `windows-x64-debug` | Windows x64 | Native Windows MinGW-w64 GCC + Ninja builds |
 | `windows-x64-xrrazom-release` | Windows x64 | Native R4/R5 build with xrRazom and loopback transport tests |
@@ -106,9 +114,9 @@ cmake --preset linux-x64-pal-release
 cmake --build --preset linux-x64-pal-release
 ctest --preset linux-x64-pal-release --output-on-failure
 
-# Cross-compile Windows x64 (R1–R5 AVX2/V3 + Launcher)
+# Cross-compile Windows x64 (R1–R5 AVX2/V3)
 cmake --preset windows-x64-cross-legacy-release
-cmake --build --preset windows-x64-cross-legacy-release --target xrEngine xrEngine_R1 xrEngine_R2 xrEngine_R3 AnomalyLauncher
+cmake --build --preset windows-x64-cross-legacy-release --target xrEngine xrEngine_R5 xrEngine_R1 xrEngine_R2 xrEngine_R3
 
 # Cross-compile Windows x64 baseline (R1–R4 non-AVX)
 cmake --preset windows-x64-cross-legacy-baseline
@@ -129,7 +137,8 @@ Use `tools/stage_anomaly_dir.sh` to assemble or update a playable directory:
 # Stage native Linux build
 ./tools/stage_anomaly_dir.sh --platform linux --target /path/to/Anomaly-Monolith-VK-Linux --source-anomaly /path/to/Anomaly
 
-# Stage Windows R4/R5 with the original DX8–10 binaries and AnomalyLauncher.exe
+# Stage Windows R4/R5 with the original DX8–10 binaries and the Rust launcher
+./tools/build_monolith_launcher.sh windows
 ./tools/stage_anomaly_dir.sh --platform windows --target /path/to/Anomaly-Monolith-VK-Windows --source-anomaly /path/to/Anomaly
 
 # Native MSYS2 example using an explicit build directory
@@ -138,12 +147,13 @@ bash tools/stage_anomaly_dir.sh --platform windows --win-bin-dir build/windows-x
 ```
 
 ### Launching
+- **Mod organizer (Linux and Windows)** — Windows staging installs the Rust launcher by default and removes the old Win32 executable. Use `--rust-launcher <path>` to override the Windows binary or include the optional Linux GUI. See the [launcher guide](launcher/README.md).
 - **Linux (native Vulkan R5):**
   ```bash
   ./AnomalyVK
   ```
 - **Windows / Wine / Proton:**
-  Run `AnomalyLauncher.exe` and select **Vulkan (R5)** or **DirectX 8–11**, or launch `bin/AnomalyVK.exe -r5` directly.
+  Run `monolith-launcher.exe` and select **Vulkan (R5)** or **DirectX 8–11**, or launch `bin/AnomalyVK.exe -r5` directly.
 
 ### Useful CLI Flags & Console Variables
 - `-r5` / `renderer renderer_r5` — Select the native Vulkan 1.4 renderer
@@ -154,6 +164,7 @@ bash tools/stage_anomaly_dir.sh --platform windows --win-bin-dir build/windows-x
 
 ## Documentation
 
+- [Shared R4/R5 ABI & Delay-Loaded Vulkan Plan](docs/r4_r5_shared_abi_plan.md)
 - [R5 Performance Architecture & Benchmark Log](docs/r5_performance_architecture_plan.md)
 - [xrRazom Co-op Integration Plan](docs/xrrazom_integration_plan.md)
 - [Vulkan R5 Fixes & Parity Notes](docs/vk_r5_fixes_plan.md)

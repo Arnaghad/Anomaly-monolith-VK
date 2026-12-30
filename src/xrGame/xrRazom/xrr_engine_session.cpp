@@ -202,6 +202,15 @@ std::unordered_map<std::uint64_t, std::size_t> stage7_palette_slots;
 std::vector<std::uint64_t> stage7_shown_focus_owners;
 std::unordered_map<std::uint64_t, std::pair<std::uint16_t, std::string>> stage7_entity_ping_spots;
 
+struct RemoteTaskTarget
+{
+    std::uint16_t gvid = 0xffff;
+    float x = 0.0f;
+    float y = 0.0f;
+    float z = 0.0f;
+};
+std::unordered_map<std::uint16_t, RemoteTaskTarget> remote_task_targets;
+
 struct RemoteMapSpotGuard
 {
     bool prev = false;
@@ -366,6 +375,7 @@ void reset_stage7_state()
     stage7_ping_arrows_dirty = false;
     stage7_focus_dirty = false;
     applying_remote_map_spot = false;
+    remote_task_targets.clear();
 }
 
 // =========================================================================
@@ -2149,6 +2159,12 @@ bool host_world_load_pending = false;
 bool peer_preserving_session = false;
 bool peer_awaiting_transition_boot = false;
 bool peer_start_dispatched = false;
+bool host_transition_barrier_active = false;
+std::optional<std::chrono::steady_clock::time_point> host_transition_barrier_deadline;
+bool peer_transition_barrier_active = false;
+std::optional<std::chrono::steady_clock::time_point> peer_transition_barrier_deadline;
+bool suppress_keypress_for_transition = false;
+constexpr auto transition_barrier_timeout = std::chrono::seconds(45);
 std::uint32_t join_generation = 0;
 std::string last_host_saved_name;
 bool lease_exhausted_warned = false;
@@ -2159,6 +2175,7 @@ struct HostPeerRuntime
     std::string nickname;
     std::string faction;
     std::uint16_t avatar_id = no_entity_id;
+    bool avatar_identity_dirty = false;
     bool join_sent = false;
     bool saw_client_ready = false;
     bool join_bulk_sent = false;
@@ -2178,9 +2195,17 @@ struct GuestRemotePlayer
     std::string faction;
     bool is_host = false;
     std::uint16_t avatar_id = no_entity_id;
+    bool avatar_identity_dirty = false;
     std::optional<PlayerState> deferred_state;
     std::vector<PlayerAction> deferred_actions;
 };
+
+std::string_view desired_avatar_community(std::uint64_t player_id, std::string_view fallback_faction)
+{
+    if (const std::string_view eff = disguise_book.effective_community(player_id); !eff.empty())
+        return eff;
+    return fallback_faction;
+}
 
 std::unordered_map<std::uint64_t, HostPeerRuntime> host_peers;
 
@@ -2230,7 +2255,7 @@ std::uint32_t creature_state_accum_ms = 0;
 std::uint32_t creature_weapon_accum_ms = 0;
 std::uint32_t weather_poll_accum_ms = 0;
 std::uint16_t creature_state_seq = 0;
-constexpr std::uint32_t player_state_period_ms = 60;
+constexpr std::uint32_t player_state_period_ms = 25;
 constexpr std::uint32_t creature_state_period_ms = 50;
 constexpr std::uint32_t creature_weapon_period_ms = 250;
 constexpr std::uint32_t weather_poll_period_ms = 250;
@@ -2991,18 +3016,11 @@ void respawn_peer_avatar_at(std::uint64_t player_id, const Vec3& pos, u32 lvid, 
         it->second.deferred_avatar_state.reset();
         it->second.last_state.reset();
         it->second.last_equipped.reset();
-        const u16 new_av = spawn_peer_avatar(pos, lvid, gvid, "", nick);
+        const std::string_view eff = desired_avatar_community(player_id, fac);
+        const u16 new_av = spawn_peer_avatar(pos, lvid, gvid, "", nick, eff);
         it->second.avatar_id = new_av;
-        if (new_av != no_entity_id && g_pGameLevel)
-        {
-            if (auto* av = smart_cast<CXrrPeerAvatar*>(Level().Objects.net_Find(new_av)))
-                av->set_xrr_player_id(player_id);
-            std::string_view eff = disguise_book.effective_community(player_id);
-            if (eff.empty())
-                eff = fac;
-            if (!eff.empty())
-                apply_peer_avatar_community(new_av, eff);
-        }
+        it->second.avatar_identity_dirty =
+            (new_av != no_entity_id) && !sync_peer_avatar_identity(new_av, player_id, nick, eff);
     }
     else
     {
@@ -3014,20 +3032,13 @@ void respawn_peer_avatar_at(std::uint64_t player_id, const Vec3& pos, u32 lvid, 
         fac = it->second.faction;
         if (old_av != no_entity_id)
             despawn_peer_avatar(old_av);
-        const u16 new_av = spawn_peer_avatar(pos, lvid, gvid, "", nick);
+        const std::string_view eff = desired_avatar_community(player_id, fac);
+        const u16 new_av = spawn_peer_avatar(pos, lvid, gvid, "", nick, eff);
         it->second.avatar_id = new_av;
         it->second.deferred_state.reset();
         it->second.deferred_actions.clear();
-        if (new_av != no_entity_id && g_pGameLevel)
-        {
-            if (auto* av = smart_cast<CXrrPeerAvatar*>(Level().Objects.net_Find(new_av)))
-                av->set_xrr_player_id(player_id);
-            std::string_view eff = disguise_book.effective_community(player_id);
-            if (eff.empty())
-                eff = fac;
-            if (!eff.empty())
-                apply_peer_avatar_community(new_av, eff);
-        }
+        it->second.avatar_identity_dirty =
+            (new_av != no_entity_id) && !sync_peer_avatar_identity(new_av, player_id, nick, eff);
     }
 }
 
@@ -3611,6 +3622,13 @@ void reset_join_state()
     peer_preserving_session = false;
     peer_awaiting_transition_boot = false;
     peer_start_dispatched = false;
+    host_transition_barrier_active = false;
+    host_transition_barrier_deadline.reset();
+    peer_transition_barrier_active = false;
+    peer_transition_barrier_deadline.reset();
+    suppress_keypress_for_transition = false;
+    if (pApp)
+        pApp->ReleaseTransitionLoadScreen();
     last_host_saved_name.clear();
     lease_exhausted_warned = false;
     built_row_count = 0;
@@ -3732,6 +3750,9 @@ void sync_world_join()
         reset_level_life_state();
         peer_preserving_session = true;
         peer_awaiting_transition_boot = true;
+        peer_transition_barrier_active = true;
+        peer_transition_barrier_deadline = std::chrono::steady_clock::now() + transition_barrier_timeout;
+        suppress_keypress_for_transition = true;
         if (g_pGameLevel && !Engine.Event.Peek("KERNEL:disconnect"))
             Engine.Event.Defer("KERNEL:disconnect");
     }
@@ -3741,6 +3762,8 @@ void sync_world_join()
         Msg("[xrRazom] LOAD_LEVEL received: %s (gvid=%u, lvid=%u)",
             load_level->level_name.c_str(), load_level->gvid, load_level->lvid);
         last_target_level = load_level->level_name;
+        if (pApp && !load_level->level_name.empty())
+            pApp->SetTransitionLevelLogo(load_level->level_name.c_str());
         pending_load_level = std::move(*load_level);
         peer_boot_active = true;
         peer_world_built = false;
@@ -3805,8 +3828,10 @@ void sync_world_join()
     {
         auto& peer = host_peers[snap.peer_id];
         peer.peer_id = snap.peer_id;
-        peer.nickname = snap.nickname;
-        peer.faction = snap.faction;
+        if (!snap.nickname.empty())
+            peer.nickname = snap.nickname;
+        if (!snap.faction.empty() && !peer.saw_client_ready)
+            peer.faction = snap.faction;
 
         if (snap.character_state != LanSession::CharacterState::selected ||
             snap.world_rows_state != LanSession::WorldRowsState::waiting)
@@ -5048,15 +5073,21 @@ int lua_notify_logic_section(lua_State* lua)
 
 int lua_notify_task_update(lua_State* lua)
 {
-    std::size_t id_len = 0, title_len = 0, descr_len = 0;
+    std::size_t id_len = 0, title_len = 0, descr_len = 0, icon_len = 0, spot_len = 0;
     const char* task_id = luaL_checklstring(lua, 1, &id_len);
     const auto stage = luaL_checkinteger(lua, 2);
     const auto target_id = luaL_checkinteger(lua, 3);
     const auto giver_id = luaL_checkinteger(lua, 4);
     const char* title = luaL_optlstring(lua, 5, "", &title_len);
     const char* descr = luaL_optlstring(lua, 6, "", &descr_len);
+    const char* icon = luaL_optlstring(lua, 7, "", &icon_len);
+    const char* spot = luaL_optlstring(lua, 8, "", &spot_len);
+    const auto target_gvid = luaL_optinteger(lua, 9, no_entity_id);
+    const double target_x = luaL_optnumber(lua, 10, 0.0);
+    const double target_y = luaL_optnumber(lua, 11, 0.0);
+    const double target_z = luaL_optnumber(lua, 12, 0.0);
     if (id_len > 0 && stage >= 0 && stage <= 0xffff && target_id >= 0 && target_id <= 0xffff &&
-        giver_id >= 0 && giver_id <= 0xffff)
+        giver_id >= 0 && giver_id <= 0xffff && target_gvid >= 0 && target_gvid <= 0xffff)
     {
         queue_local_task_update({
             std::string(task_id, id_len),
@@ -5065,7 +5096,33 @@ int lua_notify_task_update(lua_State* lua)
             static_cast<std::uint16_t>(giver_id),
             std::string(title, title_len),
             std::string(descr, descr_len),
+            std::string(icon, icon_len),
+            std::string(spot, spot_len),
+            static_cast<std::uint16_t>(target_gvid),
+            std::isfinite(target_x) ? static_cast<float>(target_x) : 0.0f,
+            std::isfinite(target_y) ? static_cast<float>(target_y) : 0.0f,
+            std::isfinite(target_z) ? static_cast<float>(target_z) : 0.0f,
         });
+    }
+    return 0;
+}
+
+int lua_set_task_target_location(lua_State* lua)
+{
+    const auto id = luaL_checkinteger(lua, 1);
+    const auto gvid = luaL_checkinteger(lua, 2);
+    const double x = luaL_optnumber(lua, 3, 0.0);
+    const double y = luaL_optnumber(lua, 4, 0.0);
+    const double z = luaL_optnumber(lua, 5, 0.0);
+    if (id >= 0 && id < no_entity_id && gvid >= 0 && gvid < no_entity_id &&
+        std::isfinite(x) && std::isfinite(y) && std::isfinite(z))
+    {
+        register_remote_task_target(
+            static_cast<std::uint16_t>(id),
+            static_cast<std::uint16_t>(gvid),
+            static_cast<float>(x),
+            static_cast<float>(y),
+            static_cast<float>(z));
     }
     return 0;
 }
@@ -6485,6 +6542,8 @@ void tick_npc_locks()
 
 bool allow_npc_interaction(CInventoryOwner* partner, bool trade)
 {
+    if (partner && smart_cast<const CXrrPeerAvatar*>(partner))
+        return false;
     if (session.state() != LanSession::State::connected || !partner)
         return true;
     const auto id = partner->object_id();
@@ -6853,7 +6912,11 @@ int lua_expose_disguise(lua_State* lua)
         }
         else
         {
-            apply_peer_avatar_community(find_avatar_id_for_player(target_id), eff);
+            if (auto it = host_peers.find(target_id); it != host_peers.end() && it->second.avatar_id != no_entity_id)
+            {
+                if (!apply_peer_avatar_community(it->second.avatar_id, eff))
+                    it->second.avatar_identity_dirty = true;
+            }
             session.send_disguise_expose_to(target_id, {target_id, spotter_id});
         }
         session.send_disguise_mirror({target_id, {}, false}, target_id);
@@ -7946,6 +8009,7 @@ void register_lan_lua(lua_State* lua)
         {"touch_world_mdata", lua_touch_world_mdata},
         {"notify_logic_section", lua_notify_logic_section},
         {"notify_task_update", lua_notify_task_update},
+        {"set_task_target_location", lua_set_task_target_location},
         {"notify_forced_task", lua_notify_forced_task},
         {"nickname", lua_nickname},
         {"set_nickname", lua_set_nickname},
@@ -8316,6 +8380,13 @@ void apply_world_create()
     peer_preserving_session = false;
     peer_awaiting_transition_boot = false;
     peer_start_dispatched = false;
+    host_transition_barrier_active = false;
+    host_transition_barrier_deadline.reset();
+    peer_transition_barrier_active = false;
+    peer_transition_barrier_deadline.reset();
+    suppress_keypress_for_transition = false;
+    if (pApp)
+        pApp->ReleaseTransitionLoadScreen();
 }
 
 void peer_build_begin(xr_vector<u16>& spawns)
@@ -8368,6 +8439,65 @@ bool is_preserving_session_across_unload()
 {
     return session.is_host() ? host_preserving_session :
         (session.state() == LanSession::State::connected && peer_preserving_session);
+}
+
+bool is_transition_load_screen_active()
+{
+    return !session.is_host() && session.state() == LanSession::State::connected &&
+        (peer_preserving_session || peer_awaiting_transition_boot);
+}
+
+bool is_host_transition_barrier_active()
+{
+    return session.is_host() && host_transition_barrier_active &&
+        session.state() == LanSession::State::connected;
+}
+
+bool is_awaiting_transition_barrier()
+{
+    const auto now = std::chrono::steady_clock::now();
+    if (session.is_host())
+    {
+        if (!host_transition_barrier_active)
+            return false;
+        const auto snaps = session.connected_peers();
+        if (session.state() != LanSession::State::connected || snaps.empty() ||
+            (host_transition_barrier_deadline && now >= *host_transition_barrier_deadline))
+        {
+            host_transition_barrier_active = false;
+            host_transition_barrier_deadline.reset();
+            return false;
+        }
+        for (const auto& snap : snaps)
+        {
+            const auto it = host_peers.find(snap.peer_id);
+            if (it == host_peers.end() || !it->second.saw_peer_live)
+                return true;
+        }
+        host_transition_barrier_active = false;
+        host_transition_barrier_deadline.reset();
+        return false;
+    }
+
+    if (!peer_transition_barrier_active)
+        return false;
+    if (session.state() != LanSession::State::connected || peer_live_sent ||
+        (peer_transition_barrier_deadline && now >= *peer_transition_barrier_deadline))
+    {
+        peer_transition_barrier_active = false;
+        peer_transition_barrier_deadline.reset();
+        return false;
+    }
+    return true;
+}
+
+bool suppress_transition_keypress_prompt()
+{
+    if (!suppress_keypress_for_transition)
+        return false;
+    if (Device.dwPrecacheFrame <= 2)
+        suppress_keypress_for_transition = false;
+    return true;
 }
 
 void on_local_weapon_reload(const CWeapon& weapon, WeaponStateEdge edge)
@@ -8739,6 +8869,9 @@ void on_host_npc_community_change(std::uint16_t npc_id, const char* community)
     if (!session.is_host() || session.state() != LanSession::State::connected ||
         !is_leasable_id(npc_id) || !community || !*community)
         return;
+    for (const auto& [pid, p] : host_peers)
+        if (p.avatar_id == npc_id)
+            return;
     const std::string_view comm(community);
     if (!valid_npc_text(comm, max_npc_text_len, false))
         return;
@@ -8812,7 +8945,14 @@ void tick_level()
         if (!host_camp_entry_loaded)
             load_host_camp_and_entry_from_mdata();
         for (const auto& [sender, shots] : session.take_actor_shots())
+        {
+            if (const auto it = host_peers.find(sender);
+                it != host_peers.end() && it->second.avatar_id != no_entity_id)
+            {
+                apply_peer_avatar_shot(it->second.avatar_id, shots);
+            }
             session.send_actor_shots(shots, sender);
+        }
         for (const auto& [sender, grenade] : session.take_player_grenade_throws())
         {
             if (combat_grenade_dedupe.claim(sender, grenade.event_id))
@@ -8939,13 +9079,12 @@ void tick_level()
         {
             if (disguise_book.set_disguise(sender, disg.active, disg.community))
             {
-                std::string_view eff = disguise_book.effective_community(sender);
-                if (eff.empty())
+                if (auto it = host_peers.find(sender); it != host_peers.end() && it->second.avatar_id != no_entity_id)
                 {
-                    if (const auto it = host_peers.find(sender); it != host_peers.end() && !it->second.faction.empty())
-                        eff = it->second.faction;
+                    const std::string_view eff = desired_avatar_community(sender, it->second.faction);
+                    if (!apply_peer_avatar_community(it->second.avatar_id, eff))
+                        it->second.avatar_identity_dirty = true;
                 }
-                apply_peer_avatar_community(find_avatar_id_for_player(sender), eff);
                 session.send_disguise_mirror(disg, sender);
             }
         }
@@ -8956,7 +9095,9 @@ void tick_level()
             if (auto it = host_peers.find(sender); it != host_peers.end())
             {
                 it->second.faction = fac.faction;
-                apply_peer_avatar_community(it->second.avatar_id, fac.faction);
+                if (it->second.avatar_id != no_entity_id &&
+                    !apply_peer_avatar_community(it->second.avatar_id, fac.faction))
+                    it->second.avatar_identity_dirty = true;
             }
             if (auto* rec = host_peer_db.find_for_peer(sender, {}))
                 rec->faction = fac.faction;
@@ -9282,7 +9423,14 @@ void tick_level()
     else
     {
         for (const auto& [from, shots] : session.take_actor_shots())
-            (void)from, (void)shots;
+        {
+            (void)from;
+            if (const auto it = remote_players.find(shots.player_id);
+                it != remote_players.end() && it->second.avatar_id != no_entity_id)
+            {
+                apply_peer_avatar_shot(it->second.avatar_id, shots);
+            }
+        }
         for (const auto& [from, grenade] : session.take_player_grenade_throws())
             combat_grenade_dedupe.claim(from, grenade.event_id);
         for (const auto& [from, hit] : session.take_peer_actor_hits())
@@ -9435,26 +9583,24 @@ void tick_level()
         for (const auto& mirror : session.take_disguise_mirrors())
         {
             disguise_book.set_disguise(mirror.player_id, mirror.active, mirror.community);
-            std::string_view eff = disguise_book.effective_community(mirror.player_id);
-            if (eff.empty())
+            if (auto it = remote_players.find(mirror.player_id);
+                it != remote_players.end() && it->second.avatar_id != no_entity_id)
             {
-                if (const auto it = remote_players.find(mirror.player_id);
-                    it != remote_players.end() && !it->second.faction.empty())
-                    eff = it->second.faction;
+                const std::string_view eff = desired_avatar_community(mirror.player_id, it->second.faction);
+                if (!apply_peer_avatar_community(it->second.avatar_id, eff))
+                    it->second.avatar_identity_dirty = true;
             }
-            apply_peer_avatar_community(find_avatar_id_for_player(mirror.player_id), eff);
         }
         for (const auto& expose : session.take_disguise_exposes())
         {
             disguise_book.expose(expose.target_player_id);
-            std::string_view eff = disguise_book.effective_community(expose.target_player_id);
-            if (eff.empty())
+            if (auto it = remote_players.find(expose.target_player_id);
+                it != remote_players.end() && it->second.avatar_id != no_entity_id)
             {
-                if (const auto it = remote_players.find(expose.target_player_id);
-                    it != remote_players.end() && !it->second.faction.empty())
-                    eff = it->second.faction;
+                const std::string_view eff = desired_avatar_community(expose.target_player_id, it->second.faction);
+                if (!apply_peer_avatar_community(it->second.avatar_id, eff))
+                    it->second.avatar_identity_dirty = true;
             }
-            apply_peer_avatar_community(find_avatar_id_for_player(expose.target_player_id), eff);
             if (expose.target_player_id == session.local_player_id())
             {
                 Msg("[xrRazom] GUEST: Disguise exposed by NPC id=%u", unsigned(expose.spotter_npc_id));
@@ -9836,13 +9982,28 @@ void tick_level()
                     continue;
                 active_remote_ids.insert(entry.player_id);
                 auto& rp = remote_players[entry.player_id];
+                const bool nick_changed = rp.nickname != entry.nickname;
                 const bool faction_changed = rp.faction != entry.faction;
                 rp.player_id = entry.player_id;
                 rp.nickname = entry.nickname;
                 rp.faction = entry.faction;
                 rp.is_host = entry.is_host;
-                if (faction_changed && peer_avatar_online(rp.avatar_id))
-                    apply_peer_avatar_community(rp.avatar_id, disguise_book.effective_community(entry.player_id));
+                if (rp.avatar_id != no_entity_id && (nick_changed || faction_changed))
+                {
+                    const std::string_view comm = desired_avatar_community(entry.player_id, rp.faction);
+                    if (!sync_peer_avatar_identity(rp.avatar_id, entry.player_id, rp.nickname, comm))
+                    {
+                        if (nick_changed)
+                            apply_peer_avatar_name(rp.avatar_id, rp.nickname);
+                        if (faction_changed)
+                            apply_peer_avatar_community(rp.avatar_id, comm);
+                        rp.avatar_identity_dirty = true;
+                    }
+                    else
+                    {
+                        rp.avatar_identity_dirty = false;
+                    }
+                }
             }
             for (auto it = remote_players.begin(); it != remote_players.end();)
             {
@@ -9948,28 +10109,31 @@ void tick_level()
                         return snap.returning_peer;
                 return false;
             }();
-            peer.avatar_id = spawn_peer_avatar(ready.pos, ready.lvid, ready.gvid, ready.visual, peer_nick);
-            if (peer.avatar_id != no_entity_id && g_pGameLevel)
-                if (auto* av = smart_cast<CXrrPeerAvatar*>(Level().Objects.net_Find(peer.avatar_id)))
-                    av->set_xrr_player_id(ready.player_id);
-            const std::string peer_fac = !ready.faction.empty()
-                ? ready.faction
-                : (!peer.faction.empty() ? peer.faction : std::string("stalker"));
+            PeerRecord* rec = host_peer_db.find_for_peer(ready.player_id, peer_nick);
+            const std::string peer_fac = (is_ret && rec && !rec->faction.empty())
+                ? rec->faction
+                : (!ready.faction.empty()
+                    ? ready.faction
+                    : (!peer.faction.empty() ? peer.faction : std::string("stalker")));
             peer.faction = peer_fac;
             disguise_book.seed_base_faction(ready.player_id, peer_fac);
             if (host_local_faction.empty())
                 host_local_faction = local_actor_base_faction();
             disguise_book.seed_base_faction(session.local_player_id(), host_local_faction);
+            const std::string_view avatar_comm = desired_avatar_community(ready.player_id, peer_fac);
+            peer.avatar_id = spawn_peer_avatar(ready.pos, ready.lvid, ready.gvid, ready.visual, peer_nick, avatar_comm);
+            peer.avatar_identity_dirty =
+                (peer.avatar_id != no_entity_id) &&
+                !sync_peer_avatar_identity(peer.avatar_id, ready.player_id, peer_nick, avatar_comm);
             Msg("[xrRazom] HOST: CLIENT_READY received id=%llu nick=%s avatar_id=%u returning=%d",
                 static_cast<unsigned long long>(ready.player_id), peer_nick.c_str(), u32(peer.avatar_id), int(is_ret));
 
-            PeerRecord* rec = host_peer_db.find_for_peer(ready.player_id, peer_nick);
             if (!rec)
             {
                 PeerRecord created{
                     .nickname = peer_nick,
                     .last_player_id = ready.player_id,
-                    .faction = ready.faction.empty() ? peer.faction : ready.faction,
+                    .faction = peer_fac,
                     .visual = ready.visual,
                     .level_name = current_level_name_str(),
                     .lvid = ready.lvid,
@@ -10183,11 +10347,12 @@ void tick_level()
             }
             if (rp.avatar_id == no_entity_id)
             {
+                const std::string_view avatar_comm = desired_avatar_community(state.player_id, rp.faction);
                 rp.avatar_id = spawn_peer_avatar(state.pos, static_cast<std::uint32_t>(-1),
-                                                 current_local_gvid(), "", rp.nickname);
-                if (rp.avatar_id != no_entity_id && g_pGameLevel)
-                    if (auto* av = smart_cast<CXrrPeerAvatar*>(Level().Objects.net_Find(rp.avatar_id)))
-                        av->set_xrr_player_id(state.player_id);
+                                                 current_local_gvid(), "", rp.nickname, avatar_comm);
+                rp.avatar_identity_dirty =
+                    (rp.avatar_id != no_entity_id) &&
+                    !sync_peer_avatar_identity(rp.avatar_id, state.player_id, rp.nickname, avatar_comm);
             }
             if (rp.avatar_id != no_entity_id && !apply_peer_avatar_state(rp.avatar_id, state))
                 rp.deferred_state = state;
@@ -10198,6 +10363,10 @@ void tick_level()
     {
         for (auto& [pid, peer] : host_peers)
         {
+            if (peer.avatar_identity_dirty && peer.avatar_id != no_entity_id &&
+                sync_peer_avatar_identity(peer.avatar_id, pid, peer.nickname,
+                                          desired_avatar_community(pid, peer.faction)))
+                peer.avatar_identity_dirty = false;
             if (peer.deferred_avatar_state && peer.avatar_id != no_entity_id &&
                 apply_peer_avatar_state(peer.avatar_id, *peer.deferred_avatar_state))
                 peer.deferred_avatar_state.reset();
@@ -10235,6 +10404,10 @@ void tick_level()
     {
         for (auto& [pid, rp] : remote_players)
         {
+            if (rp.avatar_identity_dirty && rp.avatar_id != no_entity_id &&
+                sync_peer_avatar_identity(rp.avatar_id, pid, rp.nickname,
+                                          desired_avatar_community(pid, rp.faction)))
+                rp.avatar_identity_dirty = false;
             if (rp.deferred_state && rp.avatar_id != no_entity_id &&
                 apply_peer_avatar_state(rp.avatar_id, *rp.deferred_state))
                 rp.deferred_state.reset();
@@ -10423,6 +10596,9 @@ void tick_level()
                 {
                     session.set_peer_nickname(entry.peer_id, change.name);
                     it->second.nickname = change.name;
+                    if (it->second.avatar_id != no_entity_id &&
+                        !apply_peer_avatar_name(it->second.avatar_id, change.name))
+                        it->second.avatar_identity_dirty = true;
                     session.send_player_name_change_to(entry.peer_id, {NameChangeKind::notify, change.name});
                     broadcast_player_roster();
                     Msg("[xrRazom] HOST: Renamed peer '%s' -> '%s'", old_nick.c_str(), change.name.c_str());
@@ -10669,6 +10845,18 @@ void on_host_change_level(u16 dest_gvid, u32 dest_lvid, const Fvector& dest_pos,
     }
     host_preserving_session = true;
     host_world_load_pending = true;
+    if (!snaps.empty())
+    {
+        host_transition_barrier_active = true;
+        host_transition_barrier_deadline = std::chrono::steady_clock::now() + transition_barrier_timeout;
+        suppress_keypress_for_transition = true;
+        for (auto& [_, peer] : host_peers)
+        {
+            peer.saw_peer_live = false;
+            peer.saw_client_ready = false;
+            peer.join_sent = false;
+        }
+    }
     on_level_unload();
     for (const auto& snap : snaps)
         session.set_returning_peer(snap.peer_id, host_peer_db.find_for_peer(snap.peer_id, snap.nickname) != nullptr);
@@ -10683,6 +10871,18 @@ void on_host_load_game()
         return;
     host_preserving_session = true;
     host_world_load_pending = true;
+    if (!session.connected_peers().empty())
+    {
+        host_transition_barrier_active = true;
+        host_transition_barrier_deadline = std::chrono::steady_clock::now() + transition_barrier_timeout;
+        suppress_keypress_for_transition = true;
+        for (auto& [_, peer] : host_peers)
+        {
+            peer.saw_peer_live = false;
+            peer.saw_client_ready = false;
+            peer.join_sent = false;
+        }
+    }
     on_level_unload();
     session.send_session_reset(SessionResetKind::save_load);
     Msg("[xrRazom] HOST: Loading save, SESSION_RESET sent");
@@ -10694,6 +10894,18 @@ void on_host_quick_load_begin()
         return;
     host_preserving_session = true;
     host_world_load_pending = true;
+    if (!session.connected_peers().empty())
+    {
+        host_transition_barrier_active = true;
+        host_transition_barrier_deadline = std::chrono::steady_clock::now() + transition_barrier_timeout;
+        suppress_keypress_for_transition = true;
+        for (auto& [_, peer] : host_peers)
+        {
+            peer.saw_peer_live = false;
+            peer.saw_client_ready = false;
+            peer.join_sent = false;
+        }
+    }
     on_level_unload();
     session.send_session_reset(SessionResetKind::save_load);
     Msg("[xrRazom] HOST: Quick-loading save, SESSION_RESET sent");
@@ -10933,6 +11145,42 @@ void on_lua_map_all_spots_removed(std::uint16_t id)
     if (session.state() != LanSession::State::connected)
         return;
     stage7_map_spots.remove_all_for_entity(id);
+}
+
+void register_remote_task_target(std::uint16_t id, std::uint16_t gvid, float x, float y, float z)
+{
+    if (id == no_entity_id || gvid == no_entity_id ||
+        !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z))
+        return;
+    remote_task_targets[id] = RemoteTaskTarget{gvid, x, y, z};
+}
+
+void clear_remote_task_targets()
+{
+    remote_task_targets.clear();
+}
+
+bool lookup_remote_map_location(std::uint16_t id, std::uint16_t& out_gvid, float& out_x, float& out_y, float& out_z)
+{
+    if (id == no_entity_id)
+        return false;
+    if (const auto it = remote_task_targets.find(id); it != remote_task_targets.end())
+    {
+        out_gvid = it->second.gvid;
+        out_x = it->second.x;
+        out_y = it->second.y;
+        out_z = it->second.z;
+        return true;
+    }
+    if (const SquadEntry* sq = stage7_squads.find(id); sq && sq->gvid != no_entity_id)
+    {
+        out_gvid = sq->gvid;
+        out_x = sq->pos.x;
+        out_y = sq->pos.y;
+        out_z = sq->pos.z;
+        return true;
+    }
+    return false;
 }
 
 // Stage 8 bridge implementations (xrr_bridge_physics.h).

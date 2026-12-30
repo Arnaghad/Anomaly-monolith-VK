@@ -2,11 +2,13 @@
 #include "../../Level.h"
 #include "../../ZoneCampfire.h"
 #include "../../ai_space.h"
+#include "../bridge/xrr_bridge_pda.h"
 #include "../bridge/xrr_bridge_world_sync.h"
 #include "../core/xrr_id_space.h"
 #include "xrServerEntities/script_engine.h"
 #include "xrr_world_sync.h"
 
+#include <cmath>
 #include <deque>
 #include <string>
 
@@ -86,6 +88,35 @@ std::uint16_t read_lua_field_u16(lua_State* L, int idx, const char* field, std::
     return out;
 }
 
+float read_lua_field_f32(lua_State* L, int idx, const char* field, float fallback = 0.0f)
+{
+    lua_getfield(L, idx, field);
+    float out = fallback;
+    if (lua_isnumber(L, -1))
+    {
+        const double val = lua_tonumber(L, -1);
+        if (std::isfinite(val))
+            out = static_cast<float>(val);
+    }
+    lua_pop(L, 1);
+    return out;
+}
+
+void truncate_utf8(std::string& s, std::size_t max_len)
+{
+    if (s.size() <= max_len)
+        return;
+    std::size_t cut = max_len;
+    while (cut > 0 && (static_cast<unsigned char>(s[cut]) & 0xC0) == 0x80)
+        --cut;
+    s.resize(cut);
+}
+
+std::size_t estimate_task_entry_bytes(const TaskSnapshotEntry& e)
+{
+    return 18 + e.task_id.size() + e.title.size() + e.descr.size() + e.icon.size() + e.spot.size() + 16;
+}
+
 bool valid_text(std::string_view text, std::size_t max_len, bool allow_empty)
 {
     if (!allow_empty && text.empty())
@@ -115,8 +146,16 @@ void apply_task_update_lua(const TaskSnapshotEntry& task)
         !valid_task_entity_id(task.target_id) ||
         !valid_task_entity_id(task.giver_id) ||
         !valid_text(task.title, max_task_text_len, true) ||
-        !valid_text(task.descr, max_task_text_len, true))
+        !valid_text(task.descr, max_task_text_len, true) ||
+        !valid_text(task.icon, max_task_icon_len, true) ||
+        !valid_text(task.spot, max_task_spot_len, true) ||
+        !std::isfinite(task.target_x) ||
+        !std::isfinite(task.target_y) ||
+        !std::isfinite(task.target_z))
         return;
+
+    if (task.target_id != no_entity_id && task.target_gvid != no_entity_id)
+        register_remote_task_target(task.target_id, task.target_gvid, task.target_x, task.target_y, task.target_z);
 
     int top = 0;
     lua_State* L = push_world_sync_fn("apply_task_update", top);
@@ -128,7 +167,13 @@ void apply_task_update_lua(const TaskSnapshotEntry& task)
     lua_pushinteger(L, task.giver_id);
     lua_pushlstring(L, task.title.data(), task.title.size());
     lua_pushlstring(L, task.descr.data(), task.descr.size());
-    if (lua_pcall(L, 6, 0, 0) != 0)
+    lua_pushlstring(L, task.icon.data(), task.icon.size());
+    lua_pushlstring(L, task.spot.data(), task.spot.size());
+    lua_pushinteger(L, task.target_gvid);
+    lua_pushnumber(L, task.target_x);
+    lua_pushnumber(L, task.target_y);
+    lua_pushnumber(L, task.target_z);
+    if (lua_pcall(L, 12, 0, 0) != 0)
         Msg("![xrRazom] xrr_world_sync.apply_task_update error: %s", lua_tostring(L, -1));
     lua_settop(L, top);
 }
@@ -299,10 +344,17 @@ void queue_local_task_update(TaskSnapshotEntry entry)
         !valid_task_entity_id(entry.target_id) ||
         !valid_task_entity_id(entry.giver_id))
         return;
-    if (entry.title.size() > max_task_text_len)
-        entry.title.resize(max_task_text_len);
-    if (entry.descr.size() > max_task_text_len)
-        entry.descr.resize(max_task_text_len);
+    truncate_utf8(entry.title, max_task_text_len);
+    truncate_utf8(entry.descr, max_task_text_len);
+    truncate_utf8(entry.icon, max_task_icon_len);
+    truncate_utf8(entry.spot, max_task_spot_len);
+    if (!std::isfinite(entry.target_x) || !std::isfinite(entry.target_y) || !std::isfinite(entry.target_z))
+    {
+        entry.target_gvid = no_entity_id;
+        entry.target_x = 0.0f;
+        entry.target_y = 0.0f;
+        entry.target_z = 0.0f;
+    }
     pending_local_tasks.emplace_back(TaskUpdate{std::move(entry)});
 }
 
@@ -331,6 +383,8 @@ std::vector<JoinTaskBulk> capture_host_task_bulks()
     if (lua_istable(L, -1))
     {
         JoinTaskBulk current;
+        std::size_t current_bytes = 0;
+        constexpr std::size_t max_task_bulk_bytes = 384 * 1024;
         const int count = static_cast<int>(lua_objlen(L, -1));
         for (int i = 1; i <= count; ++i)
         {
@@ -345,20 +399,30 @@ std::vector<JoinTaskBulk> capture_host_task_bulks()
                 entry.giver_id = read_lua_field_u16(L, tbl, "giver_id", no_entity_id);
                 entry.title = read_lua_field_str(L, tbl, "title");
                 entry.descr = read_lua_field_str(L, tbl, "descr");
-                if (entry.title.size() > max_task_text_len)
-                    entry.title.resize(max_task_text_len);
-                if (entry.descr.size() > max_task_text_len)
-                    entry.descr.resize(max_task_text_len);
+                entry.icon = read_lua_field_str(L, tbl, "icon");
+                entry.spot = read_lua_field_str(L, tbl, "spot");
+                entry.target_gvid = read_lua_field_u16(L, tbl, "target_gvid", no_entity_id);
+                entry.target_x = read_lua_field_f32(L, tbl, "target_x", 0.0f);
+                entry.target_y = read_lua_field_f32(L, tbl, "target_y", 0.0f);
+                entry.target_z = read_lua_field_f32(L, tbl, "target_z", 0.0f);
+                truncate_utf8(entry.title, max_task_text_len);
+                truncate_utf8(entry.descr, max_task_text_len);
+                truncate_utf8(entry.icon, max_task_icon_len);
+                truncate_utf8(entry.spot, max_task_spot_len);
                 if (valid_text(entry.task_id, max_task_id_len, false) &&
                     valid_task_entity_id(entry.target_id) &&
                     valid_task_entity_id(entry.giver_id))
                 {
-                    current.tasks.push_back(std::move(entry));
-                    if (current.tasks.size() >= max_tasks_per_bulk)
+                    const std::size_t entry_bytes = estimate_task_entry_bytes(entry);
+                    if (!current.tasks.empty() &&
+                        (current.tasks.size() >= max_tasks_per_bulk || current_bytes + entry_bytes > max_task_bulk_bytes))
                     {
                         bulks.push_back(std::move(current));
                         current = {};
+                        current_bytes = 0;
                     }
+                    current_bytes += entry_bytes;
+                    current.tasks.push_back(std::move(entry));
                 }
             }
             lua_pop(L, 1);

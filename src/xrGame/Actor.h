@@ -840,7 +840,7 @@ public:
 
 	void set_inventory_disabled(bool is_disabled) { m_inventory_disabled = is_disabled; }
 	bool inventory_disabled() const { return m_inventory_disabled; }
-private:
+protected:
 	void set_state_box(u32 mstate);
 private:
 	bool m_disabled_hitmarks;

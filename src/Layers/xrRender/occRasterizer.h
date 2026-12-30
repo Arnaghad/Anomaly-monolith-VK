@@ -1,5 +1,7 @@
 // occRasterizer.h: interface for the occRasterizer class.
 //////////////////////////////////////////////////////////////////////
+#ifndef occRasterizerH
+#define occRasterizerH
 #pragma once
 
 const int occ_dim_0 = 64;
@@ -80,3 +82,4 @@ public:
 };
 
 extern occRasterizer Raster;
+#endif

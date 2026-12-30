@@ -18,7 +18,7 @@ void _VertexStream::Create()
 	DEV->Evict();
 
 	mSize = rsDVB_Size * 1024;
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	D3D_BUFFER_DESC bufferDesc;
 	bufferDesc.ByteWidth = mSize;
 	bufferDesc.Usage = D3D_USAGE_DYNAMIC;
@@ -50,7 +50,7 @@ void _VertexStream::Destroy()
 
 void* _VertexStream::Lock(u32 vl_Count, u32 Stride, u32& vOffset)
 {
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 	D3D11_MAPPED_SUBRESOURCE MappedSubRes;
 #endif
 
@@ -78,7 +78,7 @@ void* _VertexStream::Lock(u32 vl_Count, u32 Stride, u32& vOffset)
 		vOffset = 0;
 		mDiscardID ++;
 
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
 		HW.pContext->Map(pVB, 0, D3D_MAP_WRITE_DISCARD, 0, &MappedSubRes);
 		pData = (BYTE*)MappedSubRes.pData;
 		pData += vOffset;
@@ -100,7 +100,7 @@ void* _VertexStream::Lock(u32 vl_Count, u32 Stride, u32& vOffset)
 		mPosition = vl_mPosition * Stride;
 		vOffset = vl_mPosition;
 
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
 		HW.pContext->Map(pVB, 0, D3D_MAP_WRITE_NO_OVERWRITE, 0, &MappedSubRes);
 		pData = (BYTE*)MappedSubRes.pData;
 		pData += vOffset * Stride;
@@ -132,7 +132,7 @@ void _VertexStream::Unlock(u32 Count, u32 Stride)
 
 	VERIFY(pVB);
 
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
 	HW.pContext->Unmap(pVB, 0);
 #elif defined(USE_DX10)
 	pVB->Unmap();
@@ -177,7 +177,7 @@ void _IndexStream::Create()
 
 	mSize = rsDIB_Size * 1024;
 
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	D3D_BUFFER_DESC bufferDesc;
 	bufferDesc.ByteWidth = mSize;
 	bufferDesc.Usage = D3D_USAGE_DYNAMIC;
@@ -209,7 +209,7 @@ void _IndexStream::Destroy()
 
 u16* _IndexStream::Lock(u32 Count, u32& vOffset)
 {
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 	D3D11_MAPPED_SUBRESOURCE MappedSubRes;
 #endif
 	PGO(Msg("PGO:IB_LOCK:%d",Count));
@@ -229,7 +229,7 @@ u16* _IndexStream::Lock(u32 Count, u32& vOffset)
 		dwFlags = LOCKFLAGS_FLUSH; // discard it's contens
 		mDiscardID ++;
 	}
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
 	D3D_MAP MapMode = (dwFlags == LOCKFLAGS_APPEND) ? D3D_MAP_WRITE_NO_OVERWRITE : D3D_MAP_WRITE_DISCARD;
 	HW.pContext->Map(pIB, 0, MapMode, 0, &MappedSubRes);
 	pLockedData = (BYTE*)MappedSubRes.pData;
@@ -254,7 +254,7 @@ void _IndexStream::Unlock(u32 RealCount)
 	PGO(Msg("PGO:IB_UNLOCK:%d",RealCount));
 	mPosition += RealCount;
 	VERIFY(pIB);
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
 	HW.pContext->Unmap(pIB, 0);
 #elif defined(USE_DX10)
 	pIB->Unmap();

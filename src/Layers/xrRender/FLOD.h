@@ -1,3 +1,5 @@
+#ifndef FLODH
+#define FLODH
 #pragma once
 #include "FHierrarhyVisual.h"
 
@@ -42,3 +44,8 @@ public:
 	virtual void Load(LPCSTR N, IReader* data, u32 dwFlags);
 	virtual void Copy(iRender_Visual* pFrom);
 };
+
+#ifndef XRAY_NATIVE_R5
+IC ref_geom& xrRender_lod_geom(FLOD* L) { return L->geom; }
+#endif
+#endif

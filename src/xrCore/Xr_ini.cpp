@@ -49,7 +49,7 @@ XRCORE_API BOOL _parse(LPSTR dest, LPCSTR src)
 					*dest++ = *src++;
 					continue;
 				}
-				while (*src && isspace(*src))
+				while (*src && isspace((u8)*src))
 				{
 					++src;
 				}
@@ -254,6 +254,8 @@ void CInifile::insert_item(Sect* tgt, Item& I)
 
 IC BOOL is_empty_line_now(IReader* F)
 {
+	if (F->tell() < 4)
+		return FALSE;
 	char* a0 = (char*)F->pointer() - 4;
 	char* a1 = (char*)(F->pointer()) - 3;
 	char* a2 = (char*)F->pointer() - 2;
@@ -823,26 +825,46 @@ void CInifile::LTXLoad (
 				bInsideSTR = _parse(str2, value_raw);
 				if (bInsideSTR)
 				{
+					const int saved_pos = F->tell();
+					const char* sect_name = CurrentBase ? CurrentBase->Name.c_str()
+					                                    : (CurrentOverride ? CurrentOverride->Name.c_str() : "unknown");
+					const char* file_label = currentFileName[0] ? currentFileName : "<memory>";
+					auto recover_unclosed_quote = [&](const char* reason)
+					{
+						Msg("! [LTX] Unclosed quote in [%s] section[%s], variable[%s] (%s); keeping single-line value",
+						    file_label, sect_name, name, reason);
+						F->seek(saved_pos);
+						_parse(str2, t);
+						bInsideSTR = FALSE;
+					};
+
 					while (bInsideSTR)
 					{
-						xr_strcat(value_raw, value_raw.GetSize(), "\r\n");
+						if (F->eof())
+						{
+							recover_unclosed_quote("reached EOF");
+							break;
+						}
 						MezzStringBuffer str_add_raw;
 						F->r_string(str_add_raw, str_add_raw.GetSize());
-						R_ASSERT2(
-							xr_strlen(value_raw) + xr_strlen(str_add_raw) < value_raw.GetSize(),
-							make_string(
-								"Incorrect inifile format: section[%s], variable[%s]. Odd number of quotes (\") found, but should be even."
-								,
-								(CurrentBase ? CurrentBase->Name.c_str() : (CurrentOverride ? CurrentOverride->Name.c_str() : "unknown")),
-								name
-							)
-						);
+						const size_t cur_len = xr_strlen(value_raw);
+						const size_t add_len = xr_strlen(str_add_raw);
+						if (cur_len + 2 + add_len >= value_raw.GetSize())
+						{
+							recover_unclosed_quote("exceeded buffer limit");
+							break;
+						}
+						xr_strcat(value_raw, value_raw.GetSize(), "\r\n");
 						xr_strcat(value_raw, value_raw.GetSize(), str_add_raw);
 						bInsideSTR = _parse(str2, value_raw);
-						if (bInsideSTR)
+						if (bInsideSTR && is_empty_line_now(F))
 						{
-							if (is_empty_line_now(F))
-								xr_strcat(value_raw, value_raw.GetSize(), "\r\n");
+							if (xr_strlen(value_raw) + 2 >= value_raw.GetSize())
+							{
+								recover_unclosed_quote("exceeded buffer limit");
+								break;
+							}
+							xr_strcat(value_raw, value_raw.GetSize(), "\r\n");
 						}
 					}
 				}

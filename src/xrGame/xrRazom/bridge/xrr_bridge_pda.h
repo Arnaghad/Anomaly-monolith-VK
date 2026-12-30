@@ -15,4 +15,8 @@ void on_lua_map_spot_added(std::uint16_t id, const char* spot_type, const char* 
 void on_lua_map_spot_removed(std::uint16_t id, const char* spot_type);
 void on_lua_map_spot_hint_changed(std::uint16_t id, const char* spot_type, const char* hint);
 void on_lua_map_all_spots_removed(std::uint16_t id);
+
+void register_remote_task_target(std::uint16_t id, std::uint16_t gvid, float x, float y, float z);
+void clear_remote_task_targets();
+bool lookup_remote_map_location(std::uint16_t id, std::uint16_t& out_gvid, float& out_x, float& out_y, float& out_z);
 } // namespace xrr

@@ -1,9 +1,78 @@
 // xrRender_R2.cpp : Defines the entry point for the DLL application.
 //
 #include "stdafx.h"
+#include "../../Include/xrRender/RendererBackend.h"
 #include "../xrRender/dxRenderFactory.h"
 #include "../xrRender/dxUIRender.h"
 #include "../xrRender/dxDebugRender.h"
+
+extern BOOL xrRender_test_hw();
+
+extern "C" {
+bool /*_declspec(dllexport)*/ SupportsBaseR2Rendering();
+bool /*_declspec(dllexport)*/ SupportsAdvancedRendering();
+};
+
+namespace
+{
+const char* const kR2Tokens[] = {"renderer_r2a", "renderer_r2", "renderer_r2.5", nullptr};
+
+bool r2_probe_available()
+{
+	return SupportsBaseR2Rendering();
+}
+
+bool r2_probe_token(const char* token)
+{
+	if (token && xr_strcmp(token, "renderer_r2.5") == 0)
+		return SupportsAdvancedRendering();
+	return SupportsBaseR2Rendering();
+}
+
+IRenderFactory* r2_get_factory()
+{
+	return &RenderFactoryImpl;
+}
+
+bool r2_connect(xray::render::BackendInterfaces& out)
+{
+	out.render = &RImplementation;
+	out.factory = &RenderFactoryImpl;
+	out.du = &DUImpl;
+	out.ui_render = &UIRenderImpl;
+	out.debug_render = &DebugRenderImpl;
+	out.visual_ops = nullptr;
+	return true;
+}
+
+void r2_register_console()
+{
+	xrRender_initconsole();
+}
+
+void r2_disconnect()
+{
+}
+
+const xray::render::BackendDescriptor kR2BackendDescriptor = {
+	xray::render::BackendId::R2,
+	"xrRender_R2",
+	"Direct3D 9 (Deferred)",
+	kR2Tokens,
+	&r2_probe_available,
+	&r2_probe_token,
+	&r2_get_factory,
+	&r2_connect,
+	&r2_register_console,
+	&r2_disconnect,
+	true,
+};
+} // namespace
+
+const xray::render::BackendDescriptor& xrRender_R2_GetBackendDescriptor()
+{
+	return kR2BackendDescriptor;
+}
 
 //#pragma comment(lib,"xrEngine.lib")
 
@@ -13,28 +82,26 @@ BOOL DllMainXrRenderR2(HANDLE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
 	switch (ul_reason_for_call)
 	{
 	case DLL_PROCESS_ATTACH:
-		::Render = &RImplementation;
-		::RenderFactory = &RenderFactoryImpl;
-		::DU = &DUImpl;
-		//::vid_mode_token			= inited by HW;
-		UIRender = &UIRenderImpl;
-		DRender	= &DebugRenderImpl;
-		xrRender_initconsole();
+		{
+			xray::render::BackendInterfaces ifaces{};
+			r2_connect(ifaces);
+			xray::render::LockRendererFactory(ifaces.factory, xray::render::BackendId::R2);
+			::Render = ifaces.render;
+			::RenderFactory = ifaces.factory;
+			::DU = ifaces.du;
+			UIRender = ifaces.ui_render;
+			DRender = ifaces.debug_render;
+			r2_register_console();
+		}
 		break ;
 	case DLL_THREAD_ATTACH:
 	case DLL_THREAD_DETACH:
 	case DLL_PROCESS_DETACH:
+		r2_disconnect();
 		break;
 	}
 	return TRUE;
 }
-
-extern BOOL xrRender_test_hw();
-
-extern "C" {
-bool /*_declspec(dllexport)*/ SupportsBaseR2Rendering();
-bool /*_declspec(dllexport)*/ SupportsAdvancedRendering();
-};
 
 bool /*_declspec(dllexport)*/ SupportsBaseR2Rendering()
 {

@@ -1,7 +1,4 @@
-include(../xrRender/engine_visual_sources.cmake)
-
 add_library(xrRender_R4 STATIC
-    ${XR_RENDER_ENGINE_VISUAL_SOURCES}
     ../xrRenderDX10/3DFluid/dx103DFluidBlenders.cpp
     ../xrRenderDX10/3DFluid/dx103DFluidData.cpp
     ../xrRenderDX10/3DFluid/dx103DFluidEmitters.cpp
@@ -169,6 +166,7 @@ add_library(xrRender_R4 STATIC
     r2_sector_detect.cpp
     r2_test_hw.cpp
     r4.cpp
+    r4_backend_ops.cpp
     r4_loader.cpp
     r4_rendertarget.cpp
     r4_rendertarget_accum_direct.cpp
@@ -206,8 +204,10 @@ add_library(xrRender_R4 STATIC
     xrRender_R4.cpp
 )
 
+target_compile_features(xrRender_R4 PRIVATE cxx_std_23)
+
 target_include_directories(xrRender_R4
-    PUBLIC
+    PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}"
         "${MONOLITH_SRC_ROOT}/Layers/xrRender"
         "${MONOLITH_SRC_ROOT}/Layers/xrRenderDX10"
@@ -222,11 +222,11 @@ target_include_directories(xrRender_R4 SYSTEM AFTER PRIVATE
 )
 
 target_compile_definitions(xrRender_R4 PRIVATE
-    USE_DX11
     XRRENDER_R4_EXPORTS
 )
 
 target_link_libraries(xrRender_R4 PUBLIC
+    xrRender_common
     xrCore
     xrAPI
     xrCDB

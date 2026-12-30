@@ -14,18 +14,18 @@
 #pragma warning( 4 : 4244 )
 #pragma warning(disable:4237)
 
+#define		R_R1	1
+#define		R_R2	2
+#define		R_R3	3
+#define		R_R4	4
+#define		RENDER	R_R2
+
 #include "../xrRender/xrD3DDefs.h"
 
 #include "../xrRender/HW.h"
 #include "../xrRender/Shader.h"
 #include "../xrRender/R_Backend.h"
 #include "../xrRender/R_Backend_Runtime.h"
-
-#define		R_R1	1
-#define		R_R2	2
-#define		R_R3	3
-#define		R_R4	4
-#define		RENDER	R_R2
 
 #include "../xrRender/ResourceManager.h"
 

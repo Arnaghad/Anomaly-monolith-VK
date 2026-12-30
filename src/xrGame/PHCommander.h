@@ -59,11 +59,14 @@ class CPHCall
 {
 	CPHAction* m_action;
 	CPHCondition* m_condition;
+	bool m_removed = false;
 public:
 	CPHCall(CPHCondition* condition, CPHAction* action);
 	~CPHCall();
 	void check();
 	bool obsolete();
+	bool is_removed() const { return m_removed; }
+	void mark_removed() { m_removed = true; }
 	bool equal(CPHReqComparerV* cmp_condition, CPHReqComparerV* cmp_action);
 	bool is_any(CPHReqComparerV* v);
 #ifdef DEBUG
@@ -81,6 +84,7 @@ class CPHCommander :
 	PHCALL_STORAGE m_calls;
 	PHCALL_STORAGE m_calls_as_add_buffer;
 	PHCALL_STORAGE m_calls_as_remove_buffer;
+	u32 m_update_depth = 0;
 public:
 	~CPHCommander();
 
@@ -122,6 +126,7 @@ private:
 	IC PHCALL_I find_call(CPHReqComparerV* cmp_condition, CPHReqComparerV* cmp_action, PHCALL_STORAGE& cs);
 	IC void remove_call(CPHReqComparerV* cmp_condition, CPHReqComparerV* cmp_action, PHCALL_STORAGE& cs);
 	IC void remove_calls(CPHReqComparerV* cmp_object, PHCALL_STORAGE& cs);
+	void compact_removed_calls();
 private:
 	virtual void update_step() { update_threadsafety(); }
 	virtual void phys_shell_relcase(CPhysicsShell* sh);

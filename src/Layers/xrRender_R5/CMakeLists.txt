@@ -1,37 +1,17 @@
-if(WIN32 AND NOT XRAY_BUILD_WINDOWS_R5_ONLY)
-    # The host provides the shared model pool, particles, HOM and render console.
-    add_library(xrRender_R5_bridge STATIC r5_vulkan_render.cpp r5_level_materials.cpp)
-    target_compile_features(xrRender_R5_bridge PRIVATE cxx_std_23)
-    target_compile_definitions(xrRender_R5_bridge PRIVATE USE_DX11)
-    target_include_directories(xrRender_R5_bridge PRIVATE
-        "${MONOLITH_SRC_ROOT}/Include"
-        "${MONOLITH_SRC_ROOT}/Layers/xrRender"
-        "${MONOLITH_SDK_ROOT}/include"
-    )
-    target_include_directories(xrRender_R5_bridge SYSTEM AFTER PRIVATE "${MONOLITH_SDK_ROOT}/include/dxsdk")
-    target_link_libraries(xrRender_R5_bridge PRIVATE xrRender_VK_factories xrCDB xrParticles xrAPI)
-    return()
-endif()
-
-include(../xrRender/engine_visual_sources.cmake)
-
 add_library(xrRender_R5 STATIC
     r5_vulkan_render.cpp
     r5_level_materials.cpp
-    ${XR_RENDER_ENGINE_VISUAL_SOURCES}
 )
 
 target_compile_features(xrRender_R5 PRIVATE cxx_std_23)
-target_compile_definitions(xrRender_R5 PRIVATE XRAY_NATIVE_R5)
 target_include_directories(xrRender_R5 PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}"
     "${MONOLITH_SRC_ROOT}"
     "${MONOLITH_SRC_ROOT}/Include"
-    "${MONOLITH_SRC_ROOT}/Layers/xrRender"
     "${MONOLITH_SDK_ROOT}/include"
 )
 target_precompile_headers(xrRender_R5 PRIVATE stdafx.h)
-target_link_libraries(xrRender_R5 PUBLIC xrRender_VK_factories xrCDB xrParticles xrAPI xrCPU_Pipe)
+target_link_libraries(xrRender_R5 PUBLIC xrRender_common xrRender_VK_factories xrCDB xrParticles xrAPI xrCPU_Pipe)
 
 if(XRAY_ENABLE_TESTS)
     if(WIN32)
@@ -46,6 +26,7 @@ if(XRAY_ENABLE_TESTS)
         "${MONOLITH_SRC_ROOT}/xrEngine/defines.cpp"
         "${MONOLITH_SRC_ROOT}/xrEngine/GameFont.cpp"
         "${MONOLITH_SRC_ROOT}/xrEngine/GameMtlLib.cpp"
+        "${MONOLITH_SRC_ROOT}/xrEngine/GameMtlLib_Engine.cpp"
         "${MONOLITH_SRC_ROOT}/xrEngine/IRender.cpp"
         "${MONOLITH_SRC_ROOT}/xrEngine/IRenderable.cpp"
         "${MONOLITH_SRC_ROOT}/xrEngine/MbHelpers.cpp"
@@ -63,4 +44,9 @@ if(XRAY_ENABLE_TESTS)
     target_link_libraries(${_r5_smoke} PRIVATE xrRender_R5 xrSound theora)
     add_test(NAME ${_r5_smoke} COMMAND ${_r5_smoke})
     set_tests_properties(${_r5_smoke} PROPERTIES ENVIRONMENT "XRAY_NO_DIALOGS=1" TIMEOUT 60)
+    add_test(NAME h2_vk_resize_contract COMMAND ${_r5_smoke} --resize)
+    set_tests_properties(h2_vk_resize_contract PROPERTIES ENVIRONMENT "XRAY_NO_DIALOGS=1" TIMEOUT 60)
+    if(NOT CMAKE_CROSSCOMPILING AND EXISTS "${MONOLITH_DXC_LIBRARY}")
+        set_property(TEST h2_vk_resize_contract APPEND PROPERTY ENVIRONMENT "XRAY_DXC_PATH=${MONOLITH_DXC_LIBRARY}")
+    endif()
 endif()

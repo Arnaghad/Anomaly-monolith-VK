@@ -1,6 +1,8 @@
 // HOM.h: interface for the CHOM class.
 //
 //////////////////////////////////////////////////////////////////////
+#ifndef HOMH
+#define HOMH
 #pragma once
 
 #include <atomic>
@@ -71,3 +73,4 @@ public:
 			void			stats		();
 #endif
 };
+#endif

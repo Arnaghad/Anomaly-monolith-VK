@@ -16,8 +16,6 @@
 #define MMNOMIXER
 #define MMNOJOY
 #include <mmsystem.h>
-// d3dx9.h
-#include <d3dx9.h>
 #pragma warning(default:4995)
 #endif
 
@@ -48,8 +46,6 @@ extern bool xr_poll_posix_quit_signal();
 #include "IGame_Persistent.h"
 #include "shader_bus.h"
 #include "../xrCore/pal/os.h"
-
-#pragma comment( lib, "d3dx9.lib" )
 
 ENGINE_API CRenderDevice Device;
 ENGINE_API CLoadScreenRenderer load_screen_renderer;
@@ -666,9 +662,6 @@ void CRenderDevice::on_idle()
 
 	//RCache.set_xform_view ( mView );
 	//RCache.set_xform_project ( mProject );
-#if defined(_WIN32) && !defined(XRAY_NATIVE_R5)
-	D3DXMatrixInverse((D3DXMATRIX*)&mInvFullTransform, 0, (D3DXMATRIX*)&mFullTransform);
-#else
 	{
 		const float* m = &mFullTransform._11;
 		float inv[16]{};
@@ -697,7 +690,6 @@ void CRenderDevice::on_idle()
 				dst[i] = inv[i] * inv_det;
 		}
 	}
-#endif
 
 	vCameraPosition_saved = vCameraPosition;
 	mFullTransform_saved = mFullTransform;

@@ -20,19 +20,19 @@
 #include <D3DX11core.h>
 #include <d3dcompiler.h>
 
-#include "../xrRender/xrD3DDefs.h"
-
-#include "../xrRenderDX10/dx10EventWrapper.h"
-
 #define		R_R1	1
 #define		R_R2	2
 #define		R_R3	3
 #define		R_R4	4
 #define		RENDER	R_R4
 
+#include "dx11_d3d_defs.h"
+
+#include "../xrRenderDX10/dx10EventWrapper.h"
+
 #include "../../xrParticles/psystem.h"
 
-#include "../xrRender/HW.h"
+#include "dx11_HW.h"
 #include "../xrRender/Shader.h"
 #include "../xrRender/R_Backend.h"
 #include "../xrRender/R_Backend_Runtime.h"
@@ -45,7 +45,30 @@
 #include "../../xrEngine/IGame_Level.h"
 #include "../xrRender/blenders/Blender.h"
 #include "../xrRender/blenders/Blender_CLSID.h"
-#include "../xrRender/xrRender_console.h"
+#include "../../xrCDB/ISpatial.h"
+#include "../../xrEngine/Fmesh.h"
+#include "../xrRender_common/xrRender_backend_ops.h"
+#include "../xrRender_common/xrRender_console.h"
+#include "../xrRender_common/occRasterizer.h"
+#include "../xrRender_common/HOM.h"
+#include "../xrRender_common/Animation.h"
+#include "../xrRender_common/FBasicVisual.h"
+#include "../xrRender_common/FHierrarhyVisual.h"
+#include "../xrRender_common/FVisual.h"
+#include "../xrRender_common/FProgressive.h"
+#include "../xrRender_common/FTreeVisual.h"
+#include "../xrRender_common/FLOD.h"
+#include "../xrRender_common/SkeletonCustom.h"
+#include "../xrRender_common/SkeletonAnimated.h"
+#include "../xrRender_common/SkeletonX.h"
+#include "../xrRender_common/FSkinned.h"
+#include "../xrRender_common/iParticleCustom.h"
+#include "../xrRender_common/ParticleEffectDef.h"
+#include "../xrRender_common/ParticleEffect.h"
+#include "../xrRender_common/ParticleGroup.h"
+#include "../xrRender_common/PSLibrary.h"
+#include "../xrRender_common/ModelPool.h"
+#include "r4_backend_ops.h"
 #include "r4.h"
 
 IC void jitter(CBlender_Compile& C)

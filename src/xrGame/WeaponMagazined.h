@@ -91,8 +91,11 @@ public:
 #ifdef XRAY_ENABLE_XRRAZOM
 	void xrr_play_remote_shot()
 	{
+		UpdateFireDependencies();
 		PlaySoundShot();
 		StartFlameParticles();
+		ForceUpdateFireParticles();
+		StartSmokeParticles(get_LastFP(), Fvector().set(0.f, 0.f, 0.f));
 	}
 #endif
 

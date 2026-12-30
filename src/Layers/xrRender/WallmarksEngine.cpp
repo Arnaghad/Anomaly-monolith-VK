@@ -10,8 +10,8 @@
 #include "../../xrEngine/GameFont.h"
 #include "SkeletonCustom.h"
 
-float wallmark_range_static = 100.f;
-float wallmark_range_skeleton = 50.f;
+extern float wallmark_range_static;
+extern float wallmark_range_skeleton;
 
 namespace WallmarksEngine
 {
@@ -338,7 +338,7 @@ void CWallmarksEngine::AddSkeletonWallmark(const Fmatrix* xf, CKinematics* obj, 
 
 	VERIFY(obj&&xf&&(size>EPS_L));
 	lock.Enter();
-	obj->AddWallmark(xf, start, dir, sh, size, ttl);
+	xrRender_kinematics_add_wallmark(obj, xf, start, dir, sh, size, ttl);
 	lock.Leave();
 }
 
@@ -350,8 +350,8 @@ void CWallmarksEngine::AddSkeletonWallmark(intrusive_ptr<CSkeletonWallmark> wm)
 	{
 		lock.Enter();
 		// search if similar wallmark exists
-		wm_slot* slot = FindSlot(wm->Shader());
-		if (0 == slot) slot = AppendSlot(wm->Shader());
+		wm_slot* slot = FindSlot(xrRender_wallmark_shader(&*wm));
+		if (0 == slot) slot = AppendSlot(xrRender_wallmark_shader(&*wm));
 		// no similar - register _new_
 		slot->skeleton_items.push_back(wm);
 #ifdef	DEBUG
@@ -504,7 +504,7 @@ void CWallmarksEngine::Render()
 				FVF::LIT* w_save = w_verts;
 				try
 				{
-					W->Parent()->RenderWallmark(W, w_verts, first / 3, count / 3);
+					xrRender_kinematics_render_wallmark(W->Parent(), W, w_verts, first / 3, count / 3);
 				}
 				catch (...)
 				{

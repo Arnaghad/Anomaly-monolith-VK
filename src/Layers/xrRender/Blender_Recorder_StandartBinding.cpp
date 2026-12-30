@@ -74,7 +74,7 @@ class cl_texgen : public R_constant_setup
 	{
 		Fmatrix mTexgen;
 
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 		Fmatrix mTexelAdjust =
 		{
 			0.5f, 0.0f, 0.0f, 0.0f,
@@ -110,7 +110,7 @@ class cl_VPtexgen : public R_constant_setup
 	{
 		Fmatrix mTexgen;
 
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 		Fmatrix mTexelAdjust =
 		{
 			0.5f, 0.0f, 0.0f, 0.0f,
@@ -1177,7 +1177,7 @@ static class ssfx_jitter : public R_constant_setup
 		float JitterX = 0;
 		float JitterY = 0;
 
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
 		if (ps_ssfx_taa.x > 0 && RImplementation.o.ssfx_taa)
 		{
 			static Fvector2 TAA_Offset[4] = 
@@ -1410,7 +1410,7 @@ public:
 
 static xr_vector<bus_object_binder*> bus_object_binders;
 
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 // copies every bound row, the setter zeroes declared rows past the last one set
 class bus_row_binder : public R_constant_setup
 {
@@ -1668,7 +1668,7 @@ void CBlender_Compile::SetMapping()
 			ShaderBus::refuse(cname, "is past the 16 object lanes one pass binds");
 			continue;
 		}
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 		if (rows > ShaderBus::max_rows)
 		{
 			ShaderBus::refuse(cname, "is larger than the 4096 rows a lane allows");
@@ -1699,7 +1699,7 @@ void CBlender_Compile::SetMapping()
 			continue;
 		}
 
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 		if (!fits)
 		{
 			if (bus_row_binders.size() <= lane->index)

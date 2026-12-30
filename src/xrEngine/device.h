@@ -188,6 +188,9 @@ private:
 	void _Create(LPCSTR shName);
 	void _Destroy(BOOL bKeepTextures);
 	void _SetupStates();
+#ifdef _WIN32
+	void ApplyWindowMode();
+#endif
 public:
 	// HWND m_hWnd;
 	LRESULT MsgProc(HWND, UINT, WPARAM, LPARAM);
@@ -211,6 +214,8 @@ public:
 	//ref_shader m_SelectionShader;
 
 	IRenderDeviceRender* m_pRender;
+	IRenderFactory* m_pRenderFactory;
+	char m_last_create_error[512];
 
 	BOOL m_bNearer;
 
@@ -287,7 +292,8 @@ public:
 
 	CRenderDevice()
 		:
-		m_pRender(0)
+		m_pRender(0),
+		m_pRenderFactory(0)
 #ifdef INGAME_EDITOR
         , m_editor_module(0),
         m_editor_initialize(0),
@@ -302,6 +308,7 @@ public:
 	{
 		m_hWnd = NULL;
 		m_surface = {};
+		m_last_create_error[0] = '\0';
 		b_is_Active = FALSE;
 		b_is_Ready = FALSE;
 		b_hide_cursor = FALSE;
@@ -338,6 +345,7 @@ public:
 	// Creation & Destroying
 	void ConnectToRender();
 	void Create(void);
+	const char* GetLastCreateError() const { return m_last_create_error[0] ? m_last_create_error : nullptr; }
 	void Run(void);
 	void Destroy(void);
 	void Reset(bool precache = true);

@@ -10,6 +10,8 @@
 #include "../../Include/xrRender/Kinematics.h"
 
 #include "factories/vk_render_context.h"
+#include "vulkan/vulkan_diagnostics.h"
+#include "vulkan/vulkan_runtime_probe.h"
 
 #include <algorithm>
 #include <array>
@@ -79,8 +81,15 @@ vk_render_context& vk_render_context::instance()
 bool vk_render_context::initialize(pal::native_surface_handle surface)
 {
     shutdown();
-    if (!backend.initialize(surface))
+    last_init_error.clear();
+    if (!acquire_vulkan_loader(last_init_error))
         return false;
+    if (!backend.initialize(surface))
+    {
+        auto const diag = diagnostics();
+        last_init_error = diag.last_error[0] ? diag.last_error : "Vulkan backend initialization failed";
+        return false;
+    }
     if (xr_FS && FS.path_exist("$app_data_root$"))
     {
         string_path cache_path;
@@ -91,13 +100,24 @@ bool vk_render_context::initialize(pal::native_surface_handle surface)
         backend.load_pipeline_cache(std::filesystem::path(xr_posix_resolve_create_path(cache_path)));
 #endif
     }
-    if (!textures.initialize(backend) || !ui.initialize(backend, textures, compiler)
-        || !scene.initialize(backend, textures, compiler, [this](auto const& name) { return load_vfs_sequence(name); })
-        || !secondary_recorder.initialize(backend)
-        || !materials.initialize(backend, compiler) || !advanced_shading.initialize(backend, textures, compiler)
-        || !grass.initialize(backend, textures, compiler) || !effects.initialize(backend, textures, compiler)
-        || !soft_particles.initialize(backend, textures, compiler) || !postprocess.initialize(backend, textures, compiler)
-        || !taa.initialize(backend, textures, compiler) || !shadow_atlas.initialize(backend, textures, compiler))
+    auto const init_sub = [this](char const* name, bool ok) -> bool
+    {
+        if (!ok)
+            last_init_error = std::string("Vulkan subsystem initialization failed: ") + name;
+        return ok;
+    };
+    if (!init_sub("textures", textures.initialize(backend))
+        || !init_sub("ui", ui.initialize(backend, textures, compiler))
+        || !init_sub("scene", scene.initialize(backend, textures, compiler, [this](auto const& name) { return load_vfs_sequence(name); }))
+        || !init_sub("secondary_recorder", secondary_recorder.initialize(backend))
+        || !init_sub("materials", materials.initialize(backend, compiler))
+        || !init_sub("advanced_shading", advanced_shading.initialize(backend, textures, compiler))
+        || !init_sub("grass", grass.initialize(backend, textures, compiler))
+        || !init_sub("effects", effects.initialize(backend, textures, compiler))
+        || !init_sub("soft_particles", soft_particles.initialize(backend, textures, compiler))
+        || !init_sub("postprocess", postprocess.initialize(backend, textures, compiler))
+        || !init_sub("taa", taa.initialize(backend, textures, compiler))
+        || !init_sub("shadow_atlas", shadow_atlas.initialize(backend, textures, compiler)))
     {
         shutdown();
         return false;
@@ -123,6 +143,17 @@ bool vk_render_context::initialize(pal::native_surface_handle surface)
     initialized = true;
     in_frame = false;
     async_capture_active = false;
+    {
+        auto const diag = diagnostics();
+        Msg("* R5: GPU: %s (Vulkan %u.%u.%u, VRAM %llu MiB, max MSAA %ux)",
+            diag.gpu_name[0] ? diag.gpu_name : "unknown",
+            VK_API_VERSION_MAJOR(diag.api_version),
+            VK_API_VERSION_MINOR(diag.api_version),
+            VK_API_VERSION_PATCH(diag.api_version),
+            static_cast<unsigned long long>(backend.device_local_memory_bytes() / (1024ull * 1024ull)),
+            backend.max_msaa_samples());
+        FlushLog();
+    }
     render_thread.start(backend);
     return true;
 }
@@ -164,10 +195,10 @@ void vk_render_context::shutdown() noexcept
 
 void vk_render_context::reset(pal::native_surface_handle surface, u32 w, u32 h)
 {
-    width = std::max(1u, w);
-    height = std::max(1u, h);
     if (!initialized)
     {
+        width = std::max(1u, w);
+        height = std::max(1u, h);
         initialize(surface);
         return;
     }
@@ -180,15 +211,12 @@ void vk_render_context::reset(pal::native_surface_handle surface, u32 w, u32 h)
     }
     render_thread.wait_idle();
     backend.wait_idle();
+    // resize_swapchain only marks the output dirty. Until begin_frame recreates
+    // it, swapchain_extent still describes the previous frame. Publish the new
+    // drawable size now so the engine's resolution callbacks update the HUD.
+    width = std::max(1u, w);
+    height = std::max(1u, h);
     backend.resize_swapchain(width, height);
-    if (auto out = backend.output())
-    {
-        if (out->swapchain_extent.width > 0 && out->swapchain_extent.height > 0)
-        {
-            width = out->swapchain_extent.width;
-            height = out->swapchain_extent.height;
-        }
-    }
     ui.set_viewport_size(width, height);
     committed_width.store(width, std::memory_order_release);
     committed_height.store(height, std::memory_order_release);
@@ -286,9 +314,20 @@ bool vk_render_context::end_frame_and_present()
         else
             m_loading_screen.destroy();
     }
-    backend.end_frame();
-    in_frame.store(false, std::memory_order_release);
-    bool const ok = backend.present();
+    bool ok = false;
+    try
+    {
+        backend.end_frame();
+        in_frame.store(false, std::memory_order_release);
+        ok = backend.present();
+    }
+    catch (std::exception const& e)
+    {
+        in_frame.store(false, std::memory_order_release);
+        Msg("! R5: Vulkan frame submit/present error: %s", e.what());
+        FlushLog();
+        return false;
+    }
     if (auto out = backend.output(); out && out->swapchain_dirty)
         swapchain_needs_reset.store(true, std::memory_order_release);
     auto const t1 = std::chrono::steady_clock::now();
@@ -669,23 +708,22 @@ void vk_render_context::clear_terrain_details() noexcept
     terrain_detail_arrays.clear();
 }
 
+bool vk_render_context::read_vfs_ogf(char const* name, ogf_model& model)
+{
+    string_path filename;
+    if (!resolve_render_model_path(filename, name))
+        return false;
+    vfs_reader reader(FS.r_open(filename));
+    return reader && reader->length() > 0
+        && parse_ogf_v4(static_cast<u8 const*>(reader->pointer()), static_cast<size_t>(reader->length()), model);
+}
+
 vk_render_context::decoded_vfs_ogf vk_render_context::decode_vfs_ogf(
     char const* name, std::unordered_set<std::string>* skip_texture_keys)
 {
     decoded_vfs_ogf result;
-    if (!initialized || !name || !*name)
+    if (!initialized || !read_vfs_ogf(name, result.model))
         return result;
-
-    string_path filename;
-    if (!resolve_render_model_path(filename, name))
-        return result;
-
-    {
-        vfs_reader reader(FS.r_open(filename));
-        if (!reader || reader->length() <= 0
-            || !parse_ogf_v4(static_cast<u8 const*>(reader->pointer()), static_cast<size_t>(reader->length()), result.model))
-            return result;
-    }
 
     auto try_decode = [&](std::string const& tex_name, bool is_bump)
     {
@@ -739,20 +777,9 @@ gpu_ogf_model vk_render_context::upload_decoded_ogf(decoded_vfs_ogf const& decod
 
 gpu_ogf_model vk_render_context::upload_vfs_ogf(char const* name)
 {
-    if (!initialized)
-        return {};
-
-    string_path filename;
-    if (!resolve_render_model_path(filename, name))
-        return {};
-
     ogf_model model;
-    {
-        vfs_reader reader(FS.r_open(filename));
-        if (!reader || reader->length() <= 0
-            || !parse_ogf_v4(static_cast<u8 const*>(reader->pointer()), static_cast<size_t>(reader->length()), model))
-            return {};
-    }
+    if (!initialized || !read_vfs_ogf(name, model))
+        return {};
 
     for (auto const& mesh : model.meshes)
     {

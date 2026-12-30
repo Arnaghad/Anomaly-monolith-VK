@@ -66,7 +66,7 @@ def check_compile_commands_if_present() -> None:
     for entry in entries:
         src = Path(entry["file"]).name
         cmd = entry["command"]
-        defs = re.findall(r"-D(STATIC_RENDERER_R[1-4])\b", cmd)
+        defs = re.findall(r"-D(STATIC_RENDERER_R[1-4]|XRAY_NATIVE_R5)\b", cmd)
         if len(defs) > 1:
             raise AssertionError(f"Multiple STATIC_RENDERER_RN on {entry['file']}: {defs}")
         if "xrEngine_lib" in cmd or "/xrGame.dir/" in cmd:
@@ -110,9 +110,10 @@ def check_staging_contract() -> None:
         ]
         for dll in dlls:
             (win_v3 / dll).write_bytes(b"DLL_" + dll.encode())
-        (win_v3 / "AnomalyLauncher.exe").write_bytes(b"LAUNCHER")
-        (win_v3 / "xrEngine.exe").write_bytes(b"V3_R45")
-        (win_base / "xrEngine.exe").write_bytes(b"BASE_R45")
+        launcher = root / "monolith-launcher.exe"
+        launcher.write_bytes(b"RUST_LAUNCHER")
+        (win_v3 / "xrEngine.exe").write_bytes(b"V3_COMBINED")
+        (win_base / "xrEngine.exe").write_bytes(b"BASE_R4")
         for r in [1, 2, 3]:
             (win_v3 / f"xrEngine_R{r}.exe").write_bytes(f"V3_R{r}".encode())
             (win_base / f"xrEngine_R{r}.exe").write_bytes(f"BASE_R{r}".encode())
@@ -148,12 +149,16 @@ def check_staging_contract() -> None:
                 "--no-saves",
                 "--legacy-source", "monolith",
                 "--win-bin-dir", win_v3.as_posix(),
+                "--rust-launcher", str(launcher),
                 "--legacy-baseline-bin-dir", str(win_base),
             ],
             check=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
         )
+        assert (target / launcher.name).read_bytes() == launcher.read_bytes()
+        assert not (target / "AnomalyLauncher.exe").exists()
+        assert not (target / "AnomalyLauncher.cfg").exists()
         for r in [1, 2, 3]:
             dx = r + 7
             assert (target / "bin" / f"AnomalyDX{dx}.exe").read_bytes() == f"BASE_R{r}".encode()
@@ -161,11 +166,21 @@ def check_staging_contract() -> None:
         assert not (target / "bin" / "icudt65.dll").exists()
         assert not (target / "bin" / "tbb.dll").exists()
         assert (target / "bin" / "staging_manifest.txt").exists()
-        assert (target / "bin" / "AnomalyVK.exe").read_bytes() == b"V3_R45"
+        assert (target / "bin" / "AnomalyVK.exe").read_bytes() == b"V3_COMBINED"
+        assert (target / "bin" / "AnomalyDX11AVX.exe").read_bytes() == b"V3_COMBINED"
+        assert (target / "bin" / "AnomalyDX11.exe").read_bytes() == b"BASE_R4"
+        assert (target / "commandline.txt").read_bytes() == b"-smap4096\r\n"
+        first_manifest = (target / "bin" / "staging_manifest.txt").read_text()
+        assert any(
+            line.startswith("AnomalyVK.exe target=xrEngine ") and line.endswith("src=xrEngine.exe")
+            for line in first_manifest.splitlines()
+        )
         for dll in dlls:
             assert (target / "bin" / dll).read_bytes() == (win_v3 / dll).read_bytes()
 
         # Exercise the native MSYS2 import names on the sync-only pass.
+        (target / "AnomalyLauncher.exe").write_bytes(b"LEGACY")
+        launcher.write_bytes(b"RUST_UPDATE")
         native_dlls = ["libicuuc78.dll", "libicudt78.dll", "libjpeg-8.dll", "libiconv-2.dll"]
         for dll in ["icuuc78.dll", "icudata78.dll", "libjpeg-62.dll"]:
             (win_v3 / dll).unlink()
@@ -186,6 +201,10 @@ def check_staging_contract() -> None:
         standalone_r5.write_bytes(b"MZ\0src/xrGame/foo.cpp\0./build/xrr-deps/sources/example.cpp\0")
         assert not has_build_path(standalone_r5)
         standalone_r5.write_bytes(b"V3_R5")
+        custom_cmd = b"-smap2048 -dbg\r\n"
+        custom_user = b"renderer renderer_r4\r\nrs_v_sync on\r\n"
+        (target / "commandline.txt").write_bytes(custom_cmd)
+        (target / "appdata" / "user.ltx").write_bytes(custom_user)
         subprocess.run(
             [
                 "bash", str(stage_script),
@@ -195,6 +214,7 @@ def check_staging_contract() -> None:
                 "--source-anomaly", str(src_anom),
                 "--sync-only",
                 "--win-bin-dir", str(win_v3),
+                "--rust-launcher", str(launcher),
                 "--legacy-baseline-bin-dir", str(win_base),
                 "--win-r5-exe", str(standalone_r5),
             ],
@@ -202,15 +222,21 @@ def check_staging_contract() -> None:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
         )
+        assert (target / "commandline.txt").read_bytes() == custom_cmd
+        assert (target / "appdata" / "user.ltx").read_bytes() == custom_user
+        assert (target / launcher.name).read_bytes() == b"RUST_UPDATE"
+        assert not (target / "AnomalyLauncher.exe").exists()
         assert (target / "bin" / "AnomalyVK.exe").read_bytes() == b"V3_R5"
         for dll in native_dlls:
             assert (target / "bin" / dll).read_bytes() == (win_v3 / dll).read_bytes()
-        assert (target / "bin" / "AnomalyDX11AVX.exe").read_bytes() == b"V3_R45"
+        assert (target / "bin" / "AnomalyDX11AVX.exe").read_bytes() == b"V3_COMBINED"
         manifest = (target / "bin" / "staging_manifest.txt").read_text()
         assert "dxcompiler_src=dxcompiler.dll" in manifest
         assert "/" not in manifest and "\\" not in manifest
-        assert any(line.startswith("AnomalyVK.exe ") and line.endswith(f"src={standalone_r5.name}")
-                   for line in manifest.splitlines())
+        assert any(
+            line.startswith("AnomalyVK.exe target=xrEngine_R5 ") and line.endswith(f"src={standalone_r5.name}")
+            for line in manifest.splitlines()
+        )
 
         for lang, (_, label, _) in menus.items():
             path = target / "gamedata/configs/text" / lang / "ui_st_mm.xml"
@@ -231,9 +257,34 @@ def check_staging_contract() -> None:
         assert (target / "gamedata/scripts/ui_inventory.script").read_bytes() == (
             b'local section = "roubles"\nreturn amount .. " K"')
 
-        # Negative test under --sync-only: remove one baseline exe and place a marker in target/bin
+        # Negative test under --sync-only: missing xrEngine.exe fails before touching target/bin
         marker = target / "bin" / "MARKER_KEEP"
         marker.write_text("untouched", encoding="utf-8")
+        combined_bin = win_v3 / "xrEngine.exe"
+        combined_bin.unlink()
+        proc_r5 = subprocess.run(
+            [
+                "bash", str(stage_script),
+                "--platform", "windows",
+                "--target", str(target),
+                "--repo", str(REPO),
+                "--source-anomaly", str(src_anom),
+                "--sync-only",
+                "--legacy-source", "monolith",
+                "--win-bin-dir", str(win_v3),
+                "--rust-launcher", str(launcher),
+                "--legacy-baseline-bin-dir", str(win_base),
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        assert proc_r5.returncode != 0, "Expected staging to fail when xrEngine.exe is missing"
+        assert "xrEngine.exe" in proc_r5.stderr, f"Expected missing file name in stderr: {proc_r5.stderr}"
+        assert marker.exists() and marker.read_text(encoding="utf-8") == "untouched"
+        combined_bin.write_bytes(b"V3_COMBINED")
+
+        # Negative test under --sync-only: remove one baseline exe and place a marker in target/bin
         (win_base / "xrEngine_R2.exe").unlink()
 
         proc = subprocess.run(
@@ -246,6 +297,7 @@ def check_staging_contract() -> None:
                 "--sync-only",
                 "--legacy-source", "monolith",
                 "--win-bin-dir", str(win_v3),
+                "--rust-launcher", str(launcher),
                 "--legacy-baseline-bin-dir", str(win_base),
             ],
             stdout=subprocess.PIPE,
@@ -257,8 +309,128 @@ def check_staging_contract() -> None:
         assert marker.exists() and marker.read_text(encoding="utf-8") == "untouched"
 
 
+def check_linux_staging_contract() -> None:
+    if not sys.platform.startswith("linux") or not shutil.which("gcc"):
+        return
+    stage_script = REPO / "tools" / "stage_anomaly_dir.sh"
+    with tempfile.TemporaryDirectory(prefix="monolith_linux_stage_test_") as td:
+        root = Path(td)
+        src_anom = root / "src_anomaly"
+        linux_bin = root / "linux_bin"
+        ext_libs = root / "ext_libs"
+        target = root / "target"
+
+        for d in [src_anom / "db", src_anom / "appdata", linux_bin, ext_libs]:
+            d.mkdir(parents=True, exist_ok=True)
+        for rf in ["fsgame.ltx", "default-44100.mhr", "default-48000.mhr"]:
+            (src_anom / rf).write_text("stub\n", encoding="utf-8")
+
+        sub_c = root / "sub.c"
+        dep_c = root / "dep.c"
+        main_c = root / "main.c"
+        sub_c.write_text("int xrr_stage_sub(void) { return 40; }\n", encoding="utf-8")
+        dep_c.write_text(
+            "int xrr_stage_sub(void);\nint xrr_stage_dep(void) { return xrr_stage_sub() + 2; }\n",
+            encoding="utf-8",
+        )
+        main_c.write_text(
+            "int xrr_stage_dep(void);\nint main(void) { return xrr_stage_dep() == 42 ? 0 : 1; }\n",
+            encoding="utf-8",
+        )
+
+        subprocess.run(
+            [
+                "gcc", "-shared", "-fPIC", "-s",
+                "-Wl,-soname,libxrr_stage_sub.so.0",
+                "-o", str(ext_libs / "libxrr_stage_sub.so.0"),
+                str(sub_c),
+            ],
+            check=True,
+        )
+        subprocess.run(
+            [
+                "gcc", "-shared", "-fPIC", "-s",
+                "-Wl,-soname,libxrr_stage_dep.so.0",
+                "-Wl,--no-as-needed",
+                f"-L{ext_libs}", "-l:libxrr_stage_sub.so.0",
+                "-o", str(ext_libs / "libxrr_stage_dep.so.0"),
+                str(dep_c),
+            ],
+            check=True,
+        )
+        subprocess.run(
+            [
+                "gcc", "-s",
+                "-Wl,--disable-new-dtags", "-Wl,-rpath,$ORIGIN",
+                "-Wl,--no-as-needed",
+                f"-L{ext_libs}", "-l:libxrr_stage_dep.so.0",
+                "-o", str(linux_bin / "xrEngine"),
+                str(main_c),
+            ],
+            check=True,
+        )
+        (linux_bin / "AnomalyVK").write_bytes(b"LAUNCHER")
+        (linux_bin / "libdxcompiler.so").write_bytes(b"DXC")
+
+        env_with_ext = dict(os.environ, LD_LIBRARY_PATH=str(ext_libs))
+        subprocess.run(
+            [
+                "bash", str(stage_script),
+                "--platform", "linux",
+                "--edition", "solo",
+                "--target", str(target),
+                "--repo", str(REPO),
+                "--source-anomaly", str(src_anom),
+                "--no-saves",
+                "--linux-bin-dir", str(linux_bin),
+            ],
+            check=True,
+            env=env_with_ext,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+
+        assert (target / "bin" / "libxrr_stage_dep.so.0").is_file()
+        assert (target / "bin" / "libxrr_stage_sub.so.0").is_file()
+        assert not (target / "bin" / "libc.so.6").exists()
+        manifest = (target / "bin" / "staging_manifest.txt").read_text(encoding="utf-8")
+        assert "runtime_libs=libxrr_stage_dep.so.0 libxrr_stage_sub.so.0" in manifest
+        assert "/" not in manifest and "\\" not in manifest
+
+        # Remove source libraries and execute without LD_LIBRARY_PATH to prove DT_RPATH=$ORIGIN works transitively.
+        shutil.rmtree(ext_libs)
+        env_no_ld = dict(os.environ)
+        env_no_ld.pop("LD_LIBRARY_PATH", None)
+        run_proc = subprocess.run([str(target / "bin" / "xrEngine")], env=env_no_ld)
+        assert run_proc.returncode == 0, f"Staged xrEngine failed without LD_LIBRARY_PATH: rc={run_proc.returncode}"
+
+        # Negative --sync-only test: missing runtime dependency must fail before touching target/bin.
+        marker = target / "bin" / "MARKER_KEEP"
+        marker.write_text("untouched", encoding="utf-8")
+        neg_proc = subprocess.run(
+            [
+                "bash", str(stage_script),
+                "--platform", "linux",
+                "--edition", "solo",
+                "--sync-only",
+                "--target", str(target),
+                "--repo", str(REPO),
+                "--source-anomaly", str(src_anom),
+                "--linux-bin-dir", str(linux_bin),
+            ],
+            env=env_no_ld,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        assert neg_proc.returncode != 0, "Expected Linux staging to fail when runtime library is missing"
+        assert "libxrr_stage_dep.so.0" in neg_proc.stderr, f"Expected missing lib name in stderr: {neg_proc.stderr}"
+        assert marker.exists() and marker.read_text(encoding="utf-8") == "untouched"
+
+
 if __name__ == "__main__":
     check_source_sets()
     check_compile_commands_if_present()
     check_staging_contract()
+    check_linux_staging_contract()
     print("[PASS] r1_r2_r3_cmake_contract")

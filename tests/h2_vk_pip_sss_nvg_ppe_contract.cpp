@@ -412,6 +412,62 @@ int main()
         lum_rt.destroy();
     }
 
+    // Pre-combine2 HUD overlay pass with cleared external depth must receive transition fade and injury PPE tint.
+    {
+        vulkan::vk_render_target_pair hdr_rt;
+        check(hdr_rt.create(backend, 256, 256, false, rhi::format::r16g16b16a16_float), "create HDR RT for HUD PPE test");
+        rhi::texture_desc ddesc;
+        ddesc.type = rhi::texture_type::type_2d;
+        ddesc.width = 256;
+        ddesc.height = 256;
+        ddesc.pixel_format = rhi::format::d32_float;
+        ddesc.usage = rhi::texture_usage::depth_stencil;
+        ddesc.samples = 1;
+        auto const hud_depth = backend.create_texture(ddesc, {});
+        check(hud_depth != RHI_INVALID_HANDLE, "create external HUD depth texture");
+
+        auto render_hud_with_ppe = [&](vulkan::vk_ppe_params const& ppe)
+        {
+            check(backend.begin_frame(), "begin HUD PPE frame");
+            backend.end_render_pass();
+            // Simulate finished world HDR frame (neutral grey).
+            hdr_rt.begin_pass(0.2f, 0.2f, 0.2f, 1.0f);
+            hdr_rt.end_pass_for_sampling();
+            // Re-open preserving world HDR color with a cleared external HUD depth buffer,
+            // then draw a neutral-grey HUD quad (same path as vkRender::execute_world_snapshot).
+            hdr_rt.begin_pass_with_cleared_depth(hud_depth, true);
+            ui.draw_quad(RHI_INVALID_HANDLE, 64, 64, 192, 192, 0, 0, 1, 1, 0xff808080u, vulkan::ui_blend_mode::opaque);
+            hdr_rt.end_pass_for_sampling();
+            backend.begin_presentation_pass();
+            vulkan::vk_r4_combine2_params c2;
+            c2.bloom_scale = 0.0f;
+            c2.distort_scale = 0.0f;
+            c2.apply_ppe = true;
+            c2.ppe = ppe;
+            pp.render_r4_combine2(hdr_rt.color_handle(), RHI_INVALID_HANDLE, c2, 256, 256);
+            check(backend.end_frame() && backend.present(), "present HUD PPE frame");
+            return backend.capture_frame();
+        };
+
+        // Transition fade to black must darken the HUD quad identically to the world.
+        vulkan::vk_ppe_params fade_black;
+        fade_black.color_base[0] = fade_black.color_base[1] = fade_black.color_base[2] = 0.0f;
+        auto const fade_frame = render_hud_with_ppe(fade_black);
+        read_rgb(fade_frame, 128, 128, r, g, b);
+        check(r < 10 && g < 10 && b < 10, "HUD drawn pre-combine2 fades to black during level transition");
+
+        // Injury red tint must color the neutral-grey HUD quad strongly red.
+        vulkan::vk_ppe_params hit_red;
+        hit_red.color_base[0] = 1.0f; hit_red.color_base[1] = 0.25f; hit_red.color_base[2] = 0.25f;
+        hit_red.color_add[0] = 0.35f; hit_red.color_add[1] = 0.0f; hit_red.color_add[2] = 0.0f;
+        auto const hit_frame = render_hud_with_ppe(hit_red);
+        read_rgb(hit_frame, 128, 128, r, g, b);
+        check(r > g + 70 && r > b + 70, "HUD drawn pre-combine2 receives injury red PPE tint");
+
+        backend.destroy_texture(hud_depth);
+        hdr_rt.destroy();
+    }
+
     ppe_rt.destroy();
     sss_rt.destroy();
     ao_rt.destroy();

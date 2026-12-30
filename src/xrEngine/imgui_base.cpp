@@ -51,15 +51,23 @@ namespace xr_imgui
 
     void ide::OnDeviceCreate()
     {
-        m_render = RenderFactory->CreateImGuiRender();
+        IRenderFactory* factory = ::RenderFactory ? ::RenderFactory : xrRender_DefaultFactory();
+        R_ASSERT2(factory != nullptr, "xr_imgui::ide::OnDeviceCreate called before renderer backend selection");
+        m_render_factory = factory;
+        m_render = factory->CreateImGuiRender();
         m_render->OnDeviceCreate(m_context);
     }
 
     void ide::OnDeviceDestroy()
     {
+        if (!m_render)
+            return;
         m_render->OnDeviceDestroy();
-        RenderFactory->DestroyImGuiRender(m_render);
+        IRenderFactory* factory = m_render_factory ? m_render_factory : ::RenderFactory;
+        R_ASSERT2(factory != nullptr, "xr_imgui::ide::OnDeviceDestroy called without an owning render factory");
+        factory->DestroyImGuiRender(m_render);
         m_render = nullptr;
+        m_render_factory = nullptr;
     }
 
     void ide::OnDeviceResetBegin() const

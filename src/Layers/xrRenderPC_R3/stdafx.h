@@ -19,16 +19,15 @@
 #include <D3DX10core.h>
 #include <d3dcompiler.h>
 
-#include "../xrRender/xrD3DDefs.h"
-
-#include "../xrRender/Debug/dxPixEventWrapper.h"
-
 #define		R_R1	1
 #define		R_R2	2
 #define		R_R3	3
 #define		R_R4	4
 #define		RENDER	R_R3
 
+#include "../xrRender/xrD3DDefs.h"
+
+#include "../xrRender/Debug/dxPixEventWrapper.h"
 
 #include "../../xrParticles/psystem.h"
 

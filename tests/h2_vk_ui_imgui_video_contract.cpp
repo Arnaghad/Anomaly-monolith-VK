@@ -91,6 +91,9 @@ int main()
     std::vector<u8> font_rgba(16 * 16 * 4, 255);
     auto font_tex = textures.create_rgba8_2d("test_font_atlas", 16, 16, font_rgba.data(), false);
     check(font_tex.handle != RHI_INVALID_HANDLE, "create font atlas texture");
+    u8 const edge_pixels[] = {0, 0, 0, 255, 255, 255, 255, 255};
+    auto edge = textures.create_rgba8_2d("test_ui_edge", 2, 1, edge_pixels, false);
+    check(edge.handle != RHI_INVALID_HANDLE, "create UI edge texture");
 
     vulkan::vk_video_surface video;
     video.create(textures, 32, 32);
@@ -140,6 +143,8 @@ int main()
     ui.set_linearize_colors(true);
     ui.draw_quad(font_tex.handle, 100.0f, 70.0f, 150.0f, 130.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0xff606060u,
         vulkan::ui_blend_mode::opaque);
+    ui.draw_quad(edge.handle, 160, 80, 164, 82, 0, 0, 1, 1);
+    ui.draw_quad(edge.handle, 160, 84, 162, 85, 0, 0, 1, 1);
     ui.set_linearize_colors(false);
 
     check(ui.frame_stats().draw_calls >= 5, "UI renderer submitted >= 5 draw calls");
@@ -164,6 +169,13 @@ int main()
     check(g > 200 && b > 200 && r < 40, "loading bar rendered cyan");
     read_rgb(f1, 125, 100, r, g, b);
     check(std::abs(int(r) - 96) <= 1 && g == r && b == r, "sRGB UI colors round-trip through the sRGB swapchain");
+    // At 2x, keep the transition smoother than nearest and narrower than bilinear (64/191).
+    read_rgb(f1, 161, 80, r, g, b);
+    check(r > 30 && r < 60, "enlarged UI edge preserves a dark transition");
+    read_rgb(f1, 162, 80, r, g, b);
+    check(r > 195 && r < 225, "enlarged UI edge preserves a light transition");
+    read_rgb(f1, 161, 84, r, g, b);
+    check(r == 255, "native UI texel remains unchanged");
 
     // Frame #2: update YUV420 video frame to strong green (Y=149, U=43, V=21 -> ~R=0,G=255,B=0)
     std::fill(y_plane.begin(), y_plane.end(), 149);

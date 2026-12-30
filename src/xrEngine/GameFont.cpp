@@ -2,6 +2,7 @@
 #pragma hdrstop
 
 #include "GameFont.h"
+#include "FontAtlas.h"
 #ifndef _EDITOR
 #include "IRender.h"
 #endif
@@ -65,6 +66,61 @@ static void resolve_font_texture(LPCSTR base, string_path& out)
 		xr_strcpy(out, sizeof(out), base);
 }
 
+LPCSTR FontAtlas::select(LPCSTR texture, string_path& resolved)
+{
+	glyphs.clear();
+	height = 0.f;
+	if (!texture || Device.dwHeight < 1440)
+		return texture;
+
+	// Match the complete localized name so custom and multibyte fonts keep their own UVs.
+	static constexpr struct { LPCSTR base, qhd, uhd; } variants[] = {
+		{"ui\\ui_font_graff_19_1600", "ui\\ui_font_graff_32_1600", "ui\\ui_font_graff_40_1600"},
+		{"ui\\ui_font_graff_22_1600", "ui\\ui_font_graff_32_1600", "ui\\ui_font_graff_40_1600"},
+		{"ui\\ui_font_graff_32_1600", "ui\\ui_font_graff_40_1600", "ui\\ui_font_graff_50_1600"},
+		{"ui\\ui_font_letter_16_1600", "ui\\ui_font_letter_25_1600", "ui\\ui_font_letter_25_1600"},
+		{"ui\\ui_font_letter_18_1600", "ui\\ui_font_letter_25_1600", "ui\\ui_font_letter_25_1600"},
+		{"ui\\ui_font_arial_14_1600", "ui\\ui_font_arial_21_1600", "ui\\ui_font_arial_21_1600"},
+	};
+	for (const auto& variant : variants)
+	{
+		resolve_font_texture(variant.base, resolved);
+		if (xr_strcmp(texture, resolved) != 0)
+			continue;
+
+		resolve_font_texture(Device.dwHeight >= 1800 ? variant.uhd : variant.qhd, resolved);
+		string_path path;
+		if (!FS.exist(path, "$game_textures$", resolved, ".dds") ||
+			!FS.exist(path, "$game_textures$", resolved, ".ini"))
+			return texture;
+
+		CInifile* ini = CInifile::Create(path);
+		constexpr LPCSTR section = "symbol_coords";
+		if (ini->section_exist(section) && ini->line_exist(section, "height"))
+		{
+			height = ini->r_float(section, "height");
+			for (u32 i = 0; i < 256; ++i)
+			{
+				string16 key;
+				xr_sprintf(key, sizeof(key), "%03u", i);
+				if (!ini->line_exist(section, key))
+					break;
+				Fvector rect = ini->r_fvector3(section, key);
+				if (rect.x < 0.f || rect.y < 0.f || rect.z < rect.x)
+					break;
+				rect.z -= rect.x;
+				glyphs.push_back(rect);
+			}
+		}
+		CInifile::Destroy(ini);
+		if (glyphs.size() == 256 && height > 0.f)
+			return resolved;
+		glyphs.clear();
+		return texture;
+	}
+	return texture;
+}
+
 static bool font_atlas_exists(LPCSTR base)
 {
 	string_path resolved, buf, fn;
@@ -113,7 +169,7 @@ IC bool candidate_better(const FontCandidate& a, const FontCandidate& b)
 	return a.authored > b.authored;
 }
 
-ENGINE_API LPCSTR GetFontTextureName(LPCSTR section)
+ENGINE_API LPCSTR GetFontTextureName(LPCSTR section, u32* out_authored_height)
 {
 	const u32 h = Device.dwHeight ? Device.dwHeight : 1;
 
@@ -148,20 +204,39 @@ ENGINE_API LPCSTR GetFontTextureName(LPCSTR section)
 		LPCSTR tex = pSettings->r_string(section, cands[best].key);
 		if (font_atlas_exists(tex))
 		{
-			Msg("* [font] h=%u [%s] %s = %s (authored %u, %+.1f%%)", h, section, cands[best].key, tex,
-			    cands[best].authored, 100.f * (float(cands[best].authored) / float(h) - 1.f));
+			if (out_authored_height)
+				*out_authored_height = cands[best].authored;
+			if (h > cands[best].authored)
+				Msg("* [font] h=%u [%s] %s = %s (authored %u, scale %.2fx)", h, section, cands[best].key, tex,
+				    cands[best].authored, float(h) / float(cands[best].authored));
+			else
+				Msg("* [font] h=%u [%s] %s = %s (authored %u, %+.1f%%)", h, section, cands[best].key, tex,
+				    cands[best].authored, 100.f * (float(cands[best].authored) / float(h) - 1.f));
 			return tex;
 		}
 		Msg("~[font] h=%u [%s] %s -> %s has no atlas, skipped", h, section, cands[best].key, tex);
 	}
 
 	Msg("~[font] h=%u [%s] no usable rung, forcing %s", h, section, s_legacy_rungs[LEGACY_DEFAULT_IDX].key);
+	if (out_authored_height)
+		*out_authored_height = s_legacy_rungs[LEGACY_DEFAULT_IDX].authored;
 	return pSettings->r_string(section, s_legacy_rungs[LEGACY_DEFAULT_IDX].key);
+}
+
+void CGameFont::ApplyResolutionScale(u32 authored_height)
+{
+	if ((uFlags & fsDeviceIndependent) != 0 || authored_height == 0 || Device.dwHeight <= authored_height)
+		return;
+	const float scale = float(Device.dwHeight) / float(authored_height);
+	fCurrentHeight = fHeight * scale;
 }
 
 CGameFont::CGameFont(LPCSTR section, u32 flags)
 {
-	pFontRender = RenderFactory->CreateFontRender();
+	IRenderFactory* factory = ::RenderFactory ? ::RenderFactory : xrRender_DefaultFactory();
+	R_ASSERT2(factory != nullptr, "CGameFont constructed before renderer backend selection");
+	pFontRenderFactory = factory;
+	pFontRender = factory->CreateFontRender();
 	fCurrentHeight = 0.0f;
 	fXStep = 0.0f;
 	fYStep = 0.0f;
@@ -169,7 +244,10 @@ CGameFont::CGameFont(LPCSTR section, u32 flags)
 	nNumChars = 0x100;
 	TCMap = NULL;
 
-	Initialize(pSettings->r_string(section, "shader"), GetFontTextureName(section));
+	u32 authored_height = 0;
+	LPCSTR font_tex = GetFontTextureName(section, &authored_height);
+	Initialize(pSettings->r_string(section, "shader"), font_tex);
+	ApplyResolutionScale(authored_height);
 	if (pSettings->line_exist(section, "size"))
 	{
 		float sz = pSettings->r_float(section, "size");
@@ -182,7 +260,10 @@ CGameFont::CGameFont(LPCSTR section, u32 flags)
 
 CGameFont::CGameFont(LPCSTR shader, LPCSTR texture, u32 flags)
 {
-	pFontRender = RenderFactory->CreateFontRender();
+	IRenderFactory* factory = ::RenderFactory ? ::RenderFactory : xrRender_DefaultFactory();
+	R_ASSERT2(factory != nullptr, "CGameFont constructed before renderer backend selection");
+	pFontRenderFactory = factory;
+	pFontRender = factory->CreateFontRender();
 	fCurrentHeight = 0.0f;
 	fXStep = 0.0f;
 	fYStep = 0.0f;
@@ -317,7 +398,14 @@ CGameFont::~CGameFont()
 		xr_free(TCMap);
 
 	// Shading
-	RenderFactory->DestroyFontRender(pFontRender);
+	if (pFontRender)
+	{
+		IRenderFactory* factory = pFontRenderFactory ? pFontRenderFactory : ::RenderFactory;
+		R_ASSERT2(factory != nullptr, "CGameFont destroyed without an owning render factory");
+		factory->DestroyFontRender(pFontRender);
+		pFontRender = nullptr;
+		pFontRenderFactory = nullptr;
+	}
 }
 
 #define DI2PX(x) float(iFloor((x+1)*float(::Render->getTarget()->get_width())*0.5f))
@@ -357,10 +445,10 @@ u16 CGameFont::GetCutLengthPos(float fTargetWidth, const char* pszText)
 
 	for (; i <= len; i++)
 	{
-		fDelta = GetCharTC(wsStr[i]).z - 2;
+		fDelta = (GetCharTC(wsStr[i]).z - 2) * WidthScale();
 
 		if (IsNeedSpaceCharacter(wsStr[i]))
-			fDelta += fXStep;
+			fDelta += fXStep * WidthScale();
 
 		if ((fCurWidth + fDelta) > fTargetWidth)
 			break;
@@ -383,10 +471,10 @@ u16 CGameFont::SplitByWidth(u16* puBuffer, u16 uBufferSize, float fTargetWidth, 
 
 	for (u16 i = 1; i <= len; i++)
 	{
-		fDelta = GetCharTC(wsStr[i]).z - 2;
+		fDelta = (GetCharTC(wsStr[i]).z - 2) * WidthScale();
 
 		if (IsNeedSpaceCharacter(wsStr[i]))
-			fDelta += fXStep;
+			fDelta += fXStep * WidthScale();
 
 		if (
 			((fCurWidth + fDelta) > fTargetWidth) && // overlength

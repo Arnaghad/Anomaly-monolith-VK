@@ -161,6 +161,7 @@ XRAY_RENDER_VK_API bool parse_level_file_bytes(u8 const* data, size_t size, leve
 XRAY_RENDER_VK_API bool parse_level_geom_bytes(u8 const* data, size_t size, level_geometry& out);
 XRAY_RENDER_VK_API bool parse_level_hom_bytes(u8 const* data, size_t size, std::vector<level_hom_triangle>& out);
 XRAY_RENDER_VK_API void correct_cordon_fence_lightmaps(level_data& level);
+XRAY_RENDER_VK_API void lift_recessed_floor_decals(level_data& level);
 XRAY_RENDER_VK_API bool load_level_directory(std::filesystem::path const& level_dir, level_data& out);
 XRAY_RENDER_VK_API std::vector<u32> compute_visible_sectors(level_data const& level, u32 start_sector = 0);
 

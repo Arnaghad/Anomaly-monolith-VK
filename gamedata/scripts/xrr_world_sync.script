@@ -23,19 +23,87 @@ local function clamp_u16_id(val)
     return math.floor(n)
 end
 
+local function resolve_task_target_coords(target_id)
+    if not target_id or target_id == 65535 then
+        return 65535, 0, 0, 0
+    end
+    local gvid, x, y, z = 65535, 0, 0, 0
+    if alife and type(alife) == "function" then
+        local sim = alife()
+        local se = sim and type(sim.object) == "function" and sim:object(target_id, true) or nil
+        if se then
+            if type(se.m_game_vertex_id) == "number" and se.m_game_vertex_id >= 0 and se.m_game_vertex_id < 65535 then
+                gvid = math.floor(se.m_game_vertex_id)
+            end
+            local p = se.position
+            if p then
+                x = tonumber(p.x) or 0
+                y = tonumber(p.y) or 0
+                z = tonumber(p.z) or 0
+            end
+            return gvid, x, y, z
+        end
+    end
+    if level and type(level.object_by_id) == "function" then
+        local obj = level.object_by_id(target_id)
+        if obj and type(obj.position) == "function" then
+            local p = obj:position()
+            if p then
+                x = tonumber(p.x) or 0
+                y = tonumber(p.y) or 0
+                z = tonumber(p.z) or 0
+            end
+        end
+        if obj and type(obj.game_vertex_id) == "function" then
+            local og = obj:game_vertex_id()
+            if type(og) == "number" and og >= 0 and og < 65535 then
+                gvid = math.floor(og)
+            end
+        end
+    end
+    return gvid, x, y, z
+end
+
 local function make_task_entry(task_id, tsk)
+    local eng = tsk.t or (db and db.actor and type(db.actor.get_task) == "function" and db.actor:get_task(task_id, true)) or nil
+    local title = tostring(tsk.current_title or "")
+    local descr = tostring(tsk.current_descr or "")
+    local icon = tostring(tsk.icon or "")
+    local spot = tostring(tsk.spot or "")
+    if eng then
+        if title == "" and type(eng.get_title) == "function" then
+            title = tostring(eng:get_title() or "")
+        end
+        if icon == "" and type(eng.get_icon_name) == "function" then
+            icon = tostring(eng:get_icon_name() or "")
+        end
+        if spot == "" and type(eng.get_map_location) == "function" then
+            spot = tostring(eng:get_map_location() or "")
+        end
+    end
+    local target_id = clamp_u16_id(tsk.current_target)
+    local gvid, tx, ty, tz = resolve_task_target_coords(target_id)
     return {
         task_id = tostring(task_id),
         stage = math.max(0, math.min(65535, math.floor(tonumber(tsk.stage) or 0))),
-        target_id = clamp_u16_id(tsk.current_target),
+        target_id = target_id,
         giver_id = clamp_u16_id(tsk.task_giver_id),
-        title = tostring(tsk.current_title or ""),
-        descr = tostring(tsk.current_descr or ""),
+        title = title,
+        descr = descr,
+        icon = icon,
+        spot = spot,
+        target_gvid = gvid,
+        target_x = tx,
+        target_y = ty,
+        target_z = tz,
     }
 end
 
 local function task_sig(entry)
-    return string.format("%d|%d|%d|%s|%s", entry.stage, entry.target_id, entry.giver_id, entry.title, entry.descr)
+    return string.format("%d|%d|%d|%s|%s|%s|%s|%d|%.1f|%.1f|%.1f",
+        entry.stage, entry.target_id, entry.giver_id, entry.title, entry.descr,
+        entry.icon or "", entry.spot or "", entry.target_gvid or 65535,
+        entry.target_x or 0, entry.target_y or 0, entry.target_z or 0)
 end
 
 local function emit_task_update(task_id, tsk, force)
@@ -48,7 +116,9 @@ local function emit_task_update(task_id, tsk, force)
         return
     end
     last_task_sig[task_id] = sig
-    xrrazom_lan.notify_task_update(entry.task_id, entry.stage, entry.target_id, entry.giver_id, entry.title, entry.descr)
+    xrrazom_lan.notify_task_update(entry.task_id, entry.stage, entry.target_id, entry.giver_id,
+        entry.title, entry.descr, entry.icon, entry.spot, entry.target_gvid,
+        entry.target_x, entry.target_y, entry.target_z)
 end
 
 function capture_logic_sections()
@@ -109,12 +179,16 @@ function capture_active_tasks()
     return out
 end
 
-function apply_task_update(task_id, stage, target_id, giver_id, title, descr)
+function apply_task_update(task_id, stage, target_id, giver_id, title, descr, icon, spot, target_gvid, target_x, target_y, target_z)
     if not (xrrazom_lan and xrrazom_lan.is_guest()) then
         return
     end
     if not (db and db.actor and db.actor.afterFirstUpdate) then
-        pending_task_updates[#pending_task_updates + 1] = { task_id, stage, target_id, giver_id, title, descr }
+        pending_task_updates[#pending_task_updates + 1] = {
+            task_id, stage, target_id, giver_id, title, descr,
+            icon or "", spot or "", target_gvid or 65535,
+            target_x or 0, target_y or 0, target_z or 0,
+        }
         return
     end
     if not (task_manager and task_manager.get_task_manager and task_objects and task_objects.CGeneralTask) then
@@ -126,49 +200,79 @@ function apply_task_update(task_id, stage, target_id, giver_id, title, descr)
     end
 
     local tm = task_manager.get_task_manager()
+    local has_remote_loc = target_id and target_id ~= 65535 and target_gvid and target_gvid ~= 65535
+    if has_remote_loc and xrrazom_lan.set_task_target_location then
+        xrrazom_lan.set_task_target_location(target_id, target_gvid, target_x or 0, target_y or 0, target_z or 0)
+    end
     local valid_target = nil
-    if target_id and target_id ~= 65535 and (target_id == 0 or (alife and alife():object(target_id, true) ~= nil)) then
+    if target_id and target_id ~= 65535 and (target_id == 0 or has_remote_loc or (alife and alife():object(target_id, true) ~= nil)) then
         valid_target = target_id
     end
     local valid_giver = (giver_id and giver_id ~= 65535) and giver_id or nil
+    local eff_icon = (type(icon) == "string" and icon ~= "") and icon or nil
+    local eff_spot = (type(spot) == "string" and spot ~= "") and spot or nil
 
     local prev = applying_remote_task
     applying_remote_task = true
     local ok, err = pcall(function()
         local tsk = tm.task_info[task_id]
         local engine_task = db.actor:get_task(task_id, true)
-        if not tsk or engine_task == nil then
-            tsk = task_objects.CGeneralTask(task_id)
+        if not tsk then
+            local created_ok, created_tsk = pcall(task_objects.CGeneralTask, task_id)
+            if not created_ok or not created_tsk then
+                error(tostring(created_tsk))
+            end
+            tsk = created_tsk
+        end
+        if title and title ~= "" then
+            tsk.current_title = title
+        elseif type(tsk.current_title) ~= "string" or tsk.current_title == "" then
+            tsk.current_title = tostring(tsk.title or task_id)
+        end
+        if descr and descr ~= "" then
+            tsk.current_descr = descr
+        elseif type(tsk.current_descr) ~= "string" then
+            tsk.current_descr = tostring(tsk.descr or "")
+        end
+        if eff_icon then
+            tsk.icon = eff_icon
+        end
+        if eff_spot then
+            tsk.spot = eff_spot
+        end
+        if engine_task == nil then
             tsk.current_target = valid_target
-            if title and title ~= "" then
-                tsk.current_title = title
-            end
-            if descr and descr ~= "" then
-                tsk.current_descr = descr
-            end
             tsk.task_giver_id = valid_giver
             tsk:give_task()
             tm.task_info[task_id] = tsk
             engine_task = tsk.t or db.actor:get_task(task_id, true)
+        else
+            tsk.status = "selected"
+            tsk.t = engine_task
+            tm.task_info[task_id] = tsk
         end
 
         tsk.stage = stage or 0
         tsk.task_giver_id = valid_giver
         tsk.t = engine_task
         if engine_task then
-            if title and title ~= "" and tsk.current_title ~= title then
+            if title and title ~= "" then
                 tsk.current_title = title
-                engine_task:set_title(game.translate_string(title))
+                engine_task:set_title(game and game.translate_string and game.translate_string(title) or title)
             end
-            if descr and descr ~= "" and tsk.current_descr ~= descr then
+            if descr and descr ~= "" then
                 tsk.current_descr = descr
-                engine_task:set_description(game.translate_string(descr))
+                engine_task:set_description(game and game.translate_string and game.translate_string(descr) or descr)
             end
-            if tsk.current_target ~= valid_target then
+            if eff_icon and type(engine_task.set_icon_name) == "function" then
+                engine_task:set_icon_name(eff_icon)
+            end
+            local map_spot = eff_spot or tsk.spot
+            if tsk.current_target ~= valid_target or has_remote_loc then
                 if valid_target == nil then
                     engine_task:remove_map_locations(false)
-                elseif tsk.spot then
-                    engine_task:change_map_location(tsk.spot, valid_target)
+                elseif map_spot and map_spot ~= "" then
+                    engine_task:change_map_location(map_spot, valid_target)
                 end
                 tsk.current_target = valid_target
             end
@@ -213,6 +317,21 @@ local function is_coop()
     return xrrazom_lan and (xrrazom_lan.is_host() or xrrazom_lan.is_guest())
 end
 
+local function resolve_guest_quest_npc_id(npc, fallback_id)
+    local id = xrrazom_lan and xrrazom_lan.active_npc_id and xrrazom_lan.active_npc_id() or nil
+    if (type(id) ~= "number" or id <= 0 or id >= 65532) and npc and type(npc.id) == "function" then
+        local ok, npc_id = pcall(npc.id, npc)
+        if ok then id = npc_id end
+    end
+    if type(id) ~= "number" or id <= 0 or id >= 65532 then
+        id = fallback_id
+    end
+    if type(id) == "number" and id > 0 and id < 65532 then
+        return id
+    end
+    return nil
+end
+
 local function flush_pending()
     if not is_coop() then
         pending_logic_sections = {}
@@ -229,7 +348,7 @@ local function flush_pending()
         pending_task_updates = {}
         for i = 1, #batch do
             local e = batch[i]
-            apply_task_update(e[1], e[2], e[3], e[4], e[5], e[6])
+            apply_task_update(e[1], e[2], e[3], e[4], e[5], e[6], e[7], e[8], e[9], e[10], e[11], e[12])
         end
     end
     if #pending_forced_tasks > 0 then
@@ -332,6 +451,8 @@ function on_game_start()
             local orig_give_task = cls.give_task
             cls.give_task = function(self, ...)
                 if xrrazom_lan and xrrazom_lan.is_guest() then
+                    self.current_title = tostring(self.current_title or self.title or self.id or "")
+                    self.current_descr = tostring(self.current_descr or self.descr or "")
                     local saved_init = self.on_init
                     self.on_init = nil
                     local ok, err = pcall(orig_give_task, self, ...)
@@ -412,14 +533,278 @@ function on_game_start()
         local orig_tm_give = task_manager.CRandomTask.give_task
         task_manager.CRandomTask.give_task = function(self, task_id, task_giver_id)
             if xrrazom_lan and xrrazom_lan.is_guest() and not applying_remote_task then
+                local npc_id = resolve_guest_quest_npc_id(nil, task_giver_id)
+                if npc_id and type(task_id) == "string" and #task_id > 0 and xrrazom_lan.accept_quest then
+                    xrrazom_lan.accept_quest(npc_id, task_id)
+                end
                 return
             end
             local res = orig_tm_give(self, task_id, task_giver_id)
             if xrrazom_lan and xrrazom_lan.is_host() and self.task_info and self.task_info[task_id] then
-                emit_task_update(task_id, self.task_info[task_id], true)
+                local tsk = self.task_info[task_id]
+                if type(tsk.check_task) == "function" then
+                    pcall(tsk.check_task, tsk)
+                end
+                emit_task_update(task_id, tsk, true)
             end
             return res
         end
+    end
+
+    if axr_task_manager and not axr_task_manager._xrr_gen_hook_installed and
+       type(axr_task_manager.generate_available_tasks) == "function" then
+        axr_task_manager._xrr_gen_hook_installed = true
+        local orig_gen_avail = axr_task_manager.generate_available_tasks
+        local fallback_dyn_rand = {}
+        axr_task_manager.generate_available_tasks = function(npc, is_sim, ...)
+            if not npc or type(npc.id) ~= "function" then
+                return
+            end
+            local ok_id, id = pcall(npc.id, npc)
+            if not ok_id or type(id) ~= "number" then
+                return
+            end
+            local temp_st = nil
+            local has_storage = db and type(db.storage) == "table"
+            if has_storage and db.storage[id] == nil then
+                temp_st = { object = npc, dyn_quest_rand = fallback_dyn_rand[id] }
+                db.storage[id] = temp_st
+            end
+            local ok, res = pcall(orig_gen_avail, npc, is_sim, ...)
+            if temp_st then
+                fallback_dyn_rand[id] = temp_st.dyn_quest_rand
+                if db.storage[id] == temp_st then
+                    db.storage[id] = nil
+                end
+            end
+            if not ok then
+                log(string.format("![xrRazom] axr_task_manager.generate_available_tasks(%s) error: %s", tostring(id), tostring(res)))
+                if type(axr_task_manager.available_tasks) == "table" and axr_task_manager.available_tasks[id] == nil then
+                    axr_task_manager.available_tasks[id] = {}
+                end
+                return
+            end
+            return res
+        end
+    end
+
+    if dialogs and not dialogs._xrr_quest_hooks_installed then
+        dialogs._xrr_quest_hooks_installed = true
+        local get_npc = function(a, b)
+            if type(dialogs.who_is_npc) == "function" then
+                local ok, npc = pcall(dialogs.who_is_npc, a, b)
+                if ok then return npc end
+            end
+            if type(who_is_npc) == "function" then
+                local ok, npc = pcall(who_is_npc, a, b)
+                if ok then return npc end
+            end
+            return nil
+        end
+        local translate = function(id)
+            if game and type(game.translate_string) == "function" then
+                return game.translate_string(id)
+            end
+            return tostring(id or "")
+        end
+
+        if type(dialogs.text_npc_has_task) == "function" then
+            local orig = dialogs.text_npc_has_task
+            dialogs.text_npc_has_task = function(a, b, ...)
+                if not (xrrazom_lan and xrrazom_lan.is_guest()) then
+                    return orig(a, b, ...)
+                end
+                local npc = get_npc(a, b)
+                local npc_key = npc and type(npc.id) == "function" and npc:id() or nil
+                local avail = npc_key and axr_task_manager and axr_task_manager.available_tasks and axr_task_manager.available_tasks[npc_key]
+                local task_id = avail and avail[1] or nil
+                if not task_id then
+                    return translate("st_no_available_task")
+                end
+                local task_ini = task_manager and task_manager.task_ini
+                -- Skip on_job_descr on guest: host-only setup effects spawn squads/NPCs.
+                local fetch = task_ini and type(task_ini.r_string_ex) == "function" and task_ini:r_string_ex(task_id, "fetch_descr") or nil
+                if fetch then
+                    local txt = translate(fetch)
+                    if type(strformat) == "function" then
+                        local ok, formatted = pcall(strformat, txt, _FETCH_TEXT or "")
+                        if ok and formatted then return formatted end
+                    end
+                    return txt
+                end
+                local job_descr = task_ini and type(task_ini.r_string_ex) == "function" and task_ini:r_string_ex(task_id, "job_descr") or nil
+                if not job_descr or job_descr == "" then
+                    job_descr = task_ini and type(task_ini.r_string_ex) == "function" and task_ini:r_string_ex(task_id, "descr") or nil
+                end
+                if not job_descr or job_descr == "" then
+                    job_descr = task_ini and type(task_ini.r_string_ex) == "function" and task_ini:r_string_ex(task_id, "title") or nil
+                end
+                return translate(job_descr or "st_no_available_task")
+            end
+        end
+
+        local function wrap_guest_drx_text(fn_name, generator)
+            if type(dialogs[fn_name]) ~= "function" then
+                return
+            end
+            local orig = dialogs[fn_name]
+            dialogs[fn_name] = function(a, b, ...)
+                if not (xrrazom_lan and xrrazom_lan.is_guest()) then
+                    return orig(a, b, ...)
+                end
+                local npc = get_npc(a, b)
+                local task_section = nil
+                if generator and npc then
+                    local ok, picked = pcall(generator, npc)
+                    if ok and type(picked) == "string" and #picked > 0 then
+                        task_section = picked
+                    end
+                end
+                dialogs.last_task_id = task_section
+                if not task_section then
+                    return translate("st_no_available_task")
+                end
+                -- Skip trigger_job_func/trigger_fetch_func on guest (host-only side effects).
+                local job_descr = axr_task_manager and axr_task_manager.get_task_job_description and axr_task_manager.get_task_job_description(task_section) or nil
+                if not job_descr or job_descr == "" then
+                    local task_ini = task_manager and task_manager.task_ini
+                    job_descr = task_ini and type(task_ini.r_string_ex) == "function" and (task_ini:r_string_ex(task_section, "job_descr") or task_ini:r_string_ex(task_section, "descr") or task_ini:r_string_ex(task_section, "title")) or nil
+                end
+                return translate(job_descr or "st_no_available_task")
+            end
+        end
+
+        wrap_guest_drx_text("drx_sl_text_honcho_has_storyline_task_to_give", function(npc)
+            return axr_task_manager and axr_task_manager.drx_sl_generate_random_sl_task and axr_task_manager.drx_sl_generate_random_sl_task(npc)
+        end)
+        wrap_guest_drx_text("drx_sl_text_mechanic_has_ordered_task_to_give", function(npc)
+            return axr_task_manager and axr_task_manager.drx_sl_get_mechanic_task and axr_task_manager.drx_sl_get_mechanic_task(npc)
+        end)
+        wrap_guest_drx_text("drx_sl_text_npc_has_change_factions_task_to_give", function(npc)
+            return axr_task_manager and axr_task_manager.drx_sl_generate_change_factions_task and axr_task_manager.drx_sl_generate_change_factions_task(npc)
+        end)
+        if type(dialogs.drx_sl_text_fetch_task) == "function" then
+            local orig = dialogs.drx_sl_text_fetch_task
+            dialogs.drx_sl_text_fetch_task = function(a, b, ...)
+                if not (xrrazom_lan and xrrazom_lan.is_guest()) then
+                    return orig(a, b, ...)
+                end
+                local id = dialogs.last_task_id
+                local key = id and axr_task_manager and axr_task_manager.get_fetch_task_description and axr_task_manager.get_fetch_task_description(id) or nil
+                local txt = translate(key or "st_about_fetch_task_default")
+                if type(strformat) == "function" then
+                    local ok, formatted = pcall(strformat, txt, _FETCH_TEXT or "")
+                    if ok and formatted then return formatted end
+                end
+                return txt
+            end
+        end
+
+        if type(dialogs.npc_give_task) == "function" then
+            local orig = dialogs.npc_give_task
+            dialogs.npc_give_task = function(a, b, ...)
+                if not (xrrazom_lan and xrrazom_lan.is_guest()) then
+                    return orig(a, b, ...)
+                end
+                local npc = get_npc(a, b)
+                local npc_key = npc and type(npc.id) == "function" and npc:id() or nil
+                local avail = npc_key and axr_task_manager and axr_task_manager.available_tasks and axr_task_manager.available_tasks[npc_key]
+                local task_id = avail and avail[1] or nil
+                if task_id then
+                    table.remove(avail, 1)
+                    local npc_id = resolve_guest_quest_npc_id(npc)
+                    if npc_id and xrrazom_lan.accept_quest then
+                        xrrazom_lan.accept_quest(npc_id, tostring(task_id))
+                    end
+                end
+            end
+        end
+
+        if type(dialogs.npc_skip_task) == "function" then
+            local orig = dialogs.npc_skip_task
+            dialogs.npc_skip_task = function(a, b, ...)
+                if not (xrrazom_lan and xrrazom_lan.is_guest()) then
+                    return orig(a, b, ...)
+                end
+                local npc = get_npc(a, b)
+                local npc_key = npc and type(npc.id) == "function" and npc:id() or nil
+                local avail = npc_key and axr_task_manager and axr_task_manager.available_tasks and axr_task_manager.available_tasks[npc_key]
+                local task_id = avail and avail[1] or nil
+                if avail and #avail > 0 then
+                    table.remove(avail, 1)
+                end
+                if task_id then
+                    local npc_id = resolve_guest_quest_npc_id(npc)
+                    if npc_id and xrrazom_lan.skip_quest then
+                        xrrazom_lan.skip_quest(npc_id, tostring(task_id))
+                    end
+                end
+            end
+        end
+
+        if type(dialogs.drx_sl_dont_has_npc_task) == "function" then
+            local orig = dialogs.drx_sl_dont_has_npc_task
+            dialogs.drx_sl_dont_has_npc_task = function(a, b, ...)
+                if not (xrrazom_lan and xrrazom_lan.is_guest()) then
+                    return orig(a, b, ...)
+                end
+                local ok, res = pcall(orig, a, b, ...)
+                if not ok then
+                    log(string.format("![xrRazom] drx_sl_dont_has_npc_task guest fallback: %s", tostring(res)))
+                    return true
+                end
+                return res
+            end
+        end
+
+        local function wrap_guest_give_dialog(fn_name, fallback_picker)
+            if type(dialogs[fn_name]) ~= "function" then
+                return
+            end
+            local orig = dialogs[fn_name]
+            dialogs[fn_name] = function(a, b, ...)
+                if not (xrrazom_lan and xrrazom_lan.is_guest()) then
+                    return orig(a, b, ...)
+                end
+                local npc = get_npc(a, b)
+                local task_id = dialogs.last_task_id
+                if (type(task_id) ~= "string" or #task_id == 0) and fallback_picker and npc then
+                    local ok, picked = pcall(fallback_picker, npc)
+                    if ok and type(picked) == "string" and #picked > 0 then
+                        task_id = picked
+                    end
+                end
+                dialogs.last_task_id = nil
+                if type(task_id) == "string" and #task_id > 0 then
+                    local npc_id = resolve_guest_quest_npc_id(npc)
+                    if npc_id and xrrazom_lan.accept_quest then
+                        xrrazom_lan.accept_quest(npc_id, task_id)
+                    end
+                end
+            end
+        end
+
+        wrap_guest_give_dialog("drx_sl_give_sl_task", function(npc)
+            return axr_task_manager and axr_task_manager.drx_sl_generate_random_sl_task and axr_task_manager.drx_sl_generate_random_sl_task(npc, nil, true)
+        end)
+        wrap_guest_give_dialog("drx_sl_give_cf_task", function(npc)
+            return axr_task_manager and axr_task_manager.drx_sl_generate_change_factions_task and axr_task_manager.drx_sl_generate_change_factions_task(npc, nil, true)
+        end)
+        wrap_guest_give_dialog("drx_sl_give_mechanic_task", function(npc)
+            return axr_task_manager and axr_task_manager.drx_sl_get_mechanic_task and axr_task_manager.drx_sl_get_mechanic_task(npc, nil, true)
+        end)
+        wrap_guest_give_dialog("npc_give_last_task_id", function(npc)
+            return axr_task_manager and axr_task_manager.get_first_available_task and axr_task_manager.get_first_available_task(npc, nil, true)
+        end)
+        wrap_guest_give_dialog("npc_sim_give_last_task_id", function(npc)
+            return axr_task_manager and axr_task_manager.get_first_available_task and axr_task_manager.get_first_available_task(npc, nil, true)
+        end)
+        wrap_guest_give_dialog("npc_give_first_available_task", function(npc)
+            return axr_task_manager and axr_task_manager.get_first_available_task and axr_task_manager.get_first_available_task(npc)
+        end)
+        wrap_guest_give_dialog("npc_sim_give_first_available_task", function(npc)
+            return axr_task_manager and axr_task_manager.get_first_available_task and axr_task_manager.get_first_available_task(npc, nil, true)
+        end)
     end
 
     if task_manager and type(task_manager.task_callback) == "function" then
@@ -694,17 +1079,58 @@ function host_accept_quest(npc_id, task_id)
     if not tm or type(tm.give_task) ~= "function" then
         return false
     end
+    if tm.task_info and tm.task_info[task_id] and tm.task_info[task_id].status == "selected" then
+        emit_task_update(task_id, tm.task_info[task_id], true)
+        return true
+    end
+    if xr_conditions and type(xr_conditions.has_completed_task_prerequisites) == "function" then
+        pcall(xr_conditions.has_completed_task_prerequisites, nil, nil, {task_id})
+    end
+    if task_ini and type(task_ini.r_string_ex) == "function" then
+        local on_job_descr = task_ini:r_string_ex(task_id, "on_job_descr")
+        if on_job_descr and xr_logic and type(xr_logic.parse_condlist) == "function" and
+           type(xr_logic.pick_section_from_condlist) == "function" and db and db.actor then
+            local ok_p, cond = pcall(xr_logic.parse_condlist, db.actor, "task_manager", "condlist", on_job_descr)
+            if ok_p and cond then
+                pcall(xr_logic.pick_section_from_condlist, db.actor, db.actor, cond)
+            end
+        end
+        local has_fetch = task_ini:r_string_ex(task_id, "fetch_func") or task_ini:r_string_ex(task_id, "fetch_descr")
+        if has_fetch and axr_task_manager and type(axr_task_manager.trigger_fetch_func) == "function" then
+            local existing_fetch = (load_var and db and db.actor) and load_var(db.actor, task_id .. "_fetch") or nil
+            if not existing_fetch then
+                pcall(axr_task_manager.trigger_fetch_func, task_id)
+            end
+        end
+    end
     local ok = pcall(tm.give_task, tm, task_id, npc_id)
     return ok
 end
 
 function host_skip_quest(npc_id, task_id)
-    if not (xrrazom_lan and xrrazom_lan.is_host() and type(task_id) == "string" and #task_id > 0 and
-            axr_task_manager and type(axr_task_manager.skip_task) == "function") then
+    if not (xrrazom_lan and xrrazom_lan.is_host() and type(task_id) == "string" and #task_id > 0) then
         return false
     end
-    local ok = pcall(axr_task_manager.skip_task, task_id, npc_id)
-    return ok
+    if axr_task_manager and type(axr_task_manager.skip_task) == "function" then
+        local ok = pcall(axr_task_manager.skip_task, task_id, npc_id)
+        return ok
+    end
+    local avail = axr_task_manager and axr_task_manager.available_tasks and axr_task_manager.available_tasks[npc_id]
+    if type(avail) == "table" and #avail > 0 then
+        local removed = false
+        for i = 1, #avail do
+            if tostring(avail[i]) == task_id then
+                table.remove(avail, i)
+                removed = true
+                break
+            end
+        end
+        if not removed then
+            table.remove(avail, 1)
+        end
+        return true
+    end
+    return false
 end
 
 function apply_quest_list(npc_id, avail, ongoing)

@@ -12,4 +12,8 @@ void poll_lan();
 bool tick_menu(bool active);
 void close_lan();
 void shutdown_lan();
+bool is_transition_load_screen_active();
+bool is_awaiting_transition_barrier();
+bool is_host_transition_barrier_active();
+bool suppress_transition_keypress_prompt();
 }

@@ -15,6 +15,8 @@ dxFontRender::~dxFontRender()
 
 void dxFontRender::Initialize(LPCSTR cShader, LPCSTR cTexture)
 {
+	string_path resolved;
+	cTexture = m_atlas.select(cTexture, resolved);
 	m_texture_name = cTexture;
 	pShader.create(cShader, cTexture);
 	pGeom.create(FVF::F_TL, RCache.Vertex.Buffer(), RCache.QuadIB);
@@ -32,7 +34,7 @@ void dxFontRender::OnRender(CGameFont& owner)
 	{
 		CTexture* T = RCache.get_ActiveTexture(0);
 		owner.vTS.set((int)T->get_Width(), (int)T->get_Height());
-		owner.fTCHeight = owner.fHeight / float(owner.vTS.y);
+		owner.fTCHeight = (m_atlas.glyphs.empty() ? owner.fHeight : m_atlas.height) / float(owner.vTS.y);
 		owner.uFlags |= CGameFont::fsValid;
 	}
 
@@ -92,7 +94,7 @@ void dxFontRender::OnRender(CGameFont& owner)
 					X -= (iFloor(fSize * 0.5f)) * g_current_font_scale.x;
 					break;
 				case CGameFont::alRight:
-					X -= iFloor(fSize);
+					X -= iFloor(fSize) * g_current_font_scale.x;
 					break;
 				}
 
@@ -107,7 +109,7 @@ void dxFontRender::OnRender(CGameFont& owner)
 					clr2 = color_rgba(_R, _G, _B, _A);
 				}
 
-#if defined(USE_DX10) || defined(USE_DX11)		//	Vertex shader will cancel a DX9 correction, so make fake offset
+#if (RENDER >= R_R3)		//	Vertex shader will cancel a DX9 correction, so make fake offset
 				X -= 0.5f;
 				Y -= 0.5f;
 				Y2 -= 0.5f;
@@ -116,11 +118,10 @@ void dxFontRender::OnRender(CGameFont& owner)
 				float tu, tv;
 				for (int j = 0; j < len; j++)
 				{
-					Fvector l;
-
-					l = owner.IsMultibyte() ? owner.GetCharTC(wsStr[1 + j]) : owner.GetCharTC((u16)(u8)PS.string[j]);
-
-					float scw = l.z * hs * g_current_font_scale.x;
+					const u16 ch = owner.IsMultibyte() ? wsStr[1 + j] : (u8)PS.string[j];
+					const auto& metrics = owner.GetCharTC(ch);
+					const auto& l = m_atlas.glyphs.empty() ? metrics : m_atlas.glyphs[ch];
+					float scw = metrics.z * hs * g_current_font_scale.x;
 
 					float fTCWidth = l.z / owner.vTS.x;
 
@@ -130,7 +131,7 @@ void dxFontRender::OnRender(CGameFont& owner)
 						//						tv			= ( l.y / owner.vTS.y ) + ( 0.5f / owner.vTS.y );
 						tu = (l.x / owner.vTS.x);
 						tv = (l.y / owner.vTS.y);
-#if !defined(USE_DX10) && !defined(USE_DX11)
+#if (RENDER < R_R3)
 						//	Make half pixel offset for 1 to 1 mapping
 						tu += (0.5f / owner.vTS.x);
 						tv += (0.5f / owner.vTS.y);
@@ -148,9 +149,10 @@ void dxFontRender::OnRender(CGameFont& owner)
 					X += scw * owner.vInterval.x;
 					if (owner.IsMultibyte())
 					{
-						X -= 2;
+						const float mb_scale = hs * g_current_font_scale.x;
+						X -= 2 * mb_scale;
 						if (IsNeedSpaceCharacter(wsStr[1 + j]))
-							X += owner.fXStep;
+							X += owner.fXStep * mb_scale;
 					}
 				}
 			}

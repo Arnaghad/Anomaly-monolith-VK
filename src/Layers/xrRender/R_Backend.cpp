@@ -3,14 +3,14 @@
 
 #include "../../xrEngine/IRenderable.h"
 
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 #include "../xrRenderDX10/dx10BufferUtils.h"
-#endif	//	USE_DX11
+#endif	//	R_R4
 
 CBackend RCache;
 
 // Create Quad-IB
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 
 void CBackend::RestoreQuadIBData()
 {
@@ -55,7 +55,7 @@ void CBackend::CreateQuadIB()
 	HW.stats_manager.increment_stats_ib(QuadIB);
 }
 
-#else	//	USE_DX11
+#else	//	R_R4
 
 void CBackend::RestoreQuadIBData()
 {
@@ -111,7 +111,7 @@ void CBackend::CreateQuadIB()
 	R_CHK(QuadIB->Unlock());
 }
 
-#endif	//	USE_DX11
+#endif	//	R_R4
 
 // Device dependance
 void CBackend::OnDeviceCreate()

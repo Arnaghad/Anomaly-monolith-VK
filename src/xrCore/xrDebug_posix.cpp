@@ -6,12 +6,20 @@
 #include "xrDebug.h"
 #include "pal/diagnostics.h"
 
+#include <atomic>
 #include <cerrno>
+#include <csignal>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <string>
+#include <unistd.h>
+#if __has_include(<execinfo.h>)
+#include <execinfo.h>
+#define XRAY_POSIX_HAS_BACKTRACE 1
+#endif
 
 extern bool shared_str_initialized;
 extern void printLuaStack();
@@ -195,10 +203,102 @@ void debug_on_thread_spawn()
 {
 }
 
+namespace
+{
+std::atomic<bool> s_in_crash_handler{false};
+
+char const* posix_signal_name(int sig) noexcept
+{
+    switch (sig)
+    {
+    case SIGSEGV: return "SIGSEGV";
+    case SIGABRT: return "SIGABRT";
+    case SIGFPE:  return "SIGFPE";
+    case SIGILL:  return "SIGILL";
+    case SIGBUS:  return "SIGBUS";
+    default:      return "UNKNOWN";
+    }
+}
+
+void write_stderr_str(char const* s) noexcept
+{
+    if (!s)
+        return;
+    size_t len = 0;
+    while (s[len] != '\0')
+        ++len;
+    ssize_t unused = ::write(STDERR_FILENO, s, len);
+    (void)unused;
+}
+
+void posix_crash_signal_handler(int sig)
+{
+    char const* sig_name = posix_signal_name(sig);
+    write_stderr_str("\nFATAL: received signal ");
+    write_stderr_str(sig_name);
+    write_stderr_str("\n");
+#if defined(XRAY_POSIX_HAS_BACKTRACE)
+    void* frames[64];
+    int const count = ::backtrace(frames, 64);
+    if (count > 0)
+        ::backtrace_symbols_fd(frames, count, STDERR_FILENO);
+#endif
+    if (!s_in_crash_handler.exchange(true) && shared_str_initialized)
+    {
+        Msg("! FATAL: signal %d (%s)", sig, sig_name);
+        LogStackTrace("crash stack trace:");
+        FlushLog();
+    }
+    std::raise(sig);
+}
+
+void posix_terminate_handler()
+{
+    char const* what = "unknown exception";
+    std::exception_ptr ep = std::current_exception();
+    if (ep)
+    {
+        try
+        {
+            std::rethrow_exception(ep);
+        }
+        catch (std::exception const& e)
+        {
+            what = e.what() ? e.what() : "std::exception";
+        }
+        catch (...)
+        {
+            what = "non-std exception";
+        }
+    }
+    if (!s_in_crash_handler.exchange(true) && shared_str_initialized)
+    {
+        Msg("! FATAL: std::terminate: %s", what);
+        LogStackTrace("terminate stack trace:");
+        FlushLog();
+    }
+    std::fprintf(stderr, "\nFATAL: std::terminate: %s\n", what);
+    std::fflush(stderr);
+    std::_Exit(134);
+}
+} // namespace
+
 void xrDebug::_initialize(const bool& dedicated)
 {
     (void)dedicated;
     g_bug_report_file[0] = '\0';
+
+    std::set_terminate(&posix_terminate_handler);
+
+    struct sigaction sa = {};
+    sa.sa_handler = &posix_crash_signal_handler;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = SA_RESETHAND;
+    sigaction(SIGSEGV, &sa, nullptr);
+    sigaction(SIGABRT, &sa, nullptr);
+    sigaction(SIGFPE, &sa, nullptr);
+    sigaction(SIGILL, &sa, nullptr);
+    sigaction(SIGBUS, &sa, nullptr);
 }
 
 bool ignore_verify = true;

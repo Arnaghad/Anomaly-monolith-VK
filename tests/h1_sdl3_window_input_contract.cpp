@@ -262,6 +262,27 @@ void test_sdl_window_lifecycle()
     window.get_client_size(w, h);
     TEST_CHECK(w > 0 && h > 0);
 
+    // Reset reads the client size before the next event pump. Exercise a
+    // resolution change without a mode switch, then a round trip via borderless.
+    using xray::pal::WindowMode;
+    const auto check_mode = [&](WindowMode mode, int width, int height) {
+        window.set_mode(mode, width, height);
+        int logical_w = 0, logical_h = 0;
+        TEST_CHECK(SDL_GetWindowSize(window.sdl_handle(), &logical_w, &logical_h));
+        TEST_CHECK(logical_w == width && logical_h == height);
+        // The dummy driver used by CTest has no window decorations.
+        if (std::strcmp(SDL_GetCurrentVideoDriver(), "windows") == 0)
+            TEST_CHECK(bool(SDL_GetWindowFlags(window.sdl_handle()) & SDL_WINDOW_BORDERLESS)
+                == (mode == WindowMode::Borderless));
+        window.get_client_size(w, h);
+        int pixel_w = 0, pixel_h = 0;
+        TEST_CHECK(SDL_GetWindowSizeInPixels(window.sdl_handle(), &pixel_w, &pixel_h));
+        TEST_CHECK(w == static_cast<unsigned>(pixel_w) && h == static_cast<unsigned>(pixel_h));
+    };
+    check_mode(WindowMode::Windowed, 800, 600);
+    check_mode(WindowMode::Borderless, 1024, 768);
+    check_mode(WindowMode::Windowed, 640, 480);
+
     window.set_title("Monolith-VK H1 Renamed");
 
     (void)window.has_input_focus();
@@ -370,8 +391,16 @@ void test_cp1251_and_dik_to_text()
 
 } // namespace
 
-int main()
+int main(int argc, char** argv)
 {
+    // Native window checks must also run on hosts with a non-US keyboard layout.
+    if (argc == 2 && std::strcmp(argv[1], "--window-only") == 0)
+    {
+        test_sdl_window_lifecycle();
+        test_display_startup();
+        std::puts("[PASS] h1_sdl3_window_input_contract --window-only");
+        return 0;
+    }
     test_scancode_and_mouse_mapping();
     test_input_backend_pipeline();
     test_sdl_window_lifecycle();

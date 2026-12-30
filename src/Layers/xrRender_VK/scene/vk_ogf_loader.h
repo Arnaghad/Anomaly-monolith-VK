@@ -71,6 +71,7 @@ struct ogf_model
 };
 
 XRAY_RENDER_VK_API bool parse_ogf_v4(u8 const* data, size_t size, ogf_model& out);
+XRAY_RENDER_VK_API bool match_bar_guard_door(ogf_model& model);
 XRAY_RENDER_VK_API bool load_ogf_v4_file(std::filesystem::path const& path, ogf_model& out);
 
 } // namespace xray::render::vulkan

@@ -712,6 +712,25 @@ void test_npc_behavior_and_factions()
     check(disb.expose(3u) && disb.effective_community(3u) == "freedom",
           "expose reverts to seeded base faction");
 
+    check(xrr::preferred_actor_community_id("killer") == "actor_killer",
+          "preferred_actor_community_id prefixes killer");
+    check(xrr::preferred_actor_community_id("stalker") == "actor_stalker",
+          "preferred_actor_community_id prefixes stalker");
+    check(xrr::preferred_actor_community_id("actor_killer") == "actor_killer",
+          "preferred_actor_community_id preserves actor_killer");
+    check(xrr::preferred_actor_community_id("actor") == "actor",
+          "preferred_actor_community_id preserves actor");
+    check(xrr::preferred_actor_community_id("").empty(),
+          "preferred_actor_community_id preserves empty");
+    check(xrr::avatar_name_safe_for_server_str("Джеброні Аутфіт"),
+          "avatar_name_safe_for_server_str accepts UTF-8 name");
+    check(xrr::avatar_name_safe_for_server_str("Вовк"),
+          "avatar_name_safe_for_server_str accepts short name");
+    check(!xrr::avatar_name_safe_for_server_str(""),
+          "avatar_name_safe_for_server_str rejects empty");
+    check(!xrr::avatar_name_safe_for_server_str("name_stalker_0:lname_stalker_0"),
+          "avatar_name_safe_for_server_str rejects :lname_ marker");
+
     // CommunityRelationBook: snapshot resets, delta updates.
     xrr::CommunityRelationBook rels;
     rels.set("old", "pair", 500);

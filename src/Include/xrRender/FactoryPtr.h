@@ -9,16 +9,21 @@ extern IRenderFactory* xrRender_DefaultFactory();
 
 #define FACTORY_PTR_INSTANCIATE(Class) \
 	template<> \
-	inline void FactoryPtr<I##Class>::CreateObject(void) \
+	inline void FactoryPtr<I##Class>::CreateObjectWith(IRenderFactory* factory) \
 { \
-	if (!RenderFactory) RenderFactory = xrRender_DefaultFactory(); \
-	m_pObject = RenderFactory->Create##Class(); \
+	R_ASSERT2(factory != NULL, "FactoryPtr accessed before renderer backend selection"); \
+	m_pFactory = factory; \
+	m_pObject = factory->Create##Class(); \
 } \
 	template<> \
 	inline void FactoryPtr<I##Class>::DestroyObject(void) \
 { \
-	RenderFactory->Destroy##Class(m_pObject); \
+	if (!m_pObject) return; \
+	IRenderFactory* f = m_pFactory ? m_pFactory : RenderFactory; \
+	R_ASSERT2(f != NULL, "FactoryPtr destroyed without an owning render factory"); \
+	f->Destroy##Class(m_pObject); \
 	m_pObject = NULL; \
+	m_pFactory = NULL; \
 }
 
 
@@ -26,23 +31,53 @@ template <class T>
 class FactoryPtr
 {
 public:
-	FactoryPtr() { CreateObject(); }
+	FactoryPtr() : m_pObject(NULL), m_pFactory(NULL)
+	{
+		if (IRenderFactory* f = ActiveFactory())
+			CreateObjectWith(f);
+	}
 	~FactoryPtr() { DestroyObject(); }
 
-	FactoryPtr(const FactoryPtr<T>& _in)
+	FactoryPtr(const FactoryPtr<T>& _in) : m_pObject(NULL), m_pFactory(NULL)
 	{
-		CreateObject();
-		m_pObject->Copy(*_in.m_pObject);
+		if (_in.m_pObject != NULL)
+		{
+			IRenderFactory* f = ActiveFactory();
+			if (!f)
+				f = _in.m_pFactory;
+			CreateObjectWith(f);
+			m_pObject->Copy(*_in.m_pObject);
+		}
 	}
 
 	FactoryPtr& operator=(const FactoryPtr& _in)
 	{
-		m_pObject->Copy(*_in.m_pObject);
+		if (this == &_in)
+			return *this;
+		if (_in.m_pObject != NULL)
+		{
+			EnsureCreated();
+			m_pObject->Copy(*_in.m_pObject);
+		}
+		else if (m_pObject != NULL)
+		{
+			DestroyObject();
+		}
 		return *this;
 	}
 
-	T& operator*() const { return *m_pObject; }
-	T* operator->() const { return m_pObject; }
+	T& operator*() const
+	{
+		EnsureCreated();
+		return *m_pObject;
+	}
+	T* operator->() const
+	{
+		EnsureCreated();
+		return m_pObject;
+	}
+
+	IRenderFactory* owner_factory() const { return m_pFactory; }
 
 	// unspecified bool type
 	typedef T const* (FactoryPtr::*unspecified_bool_type)() const;
@@ -50,11 +85,34 @@ public:
 	bool operator!() const { return m_pObject == 0; }
 
 private:
-	void CreateObject();
+	static IRenderFactory* ActiveFactory()
+	{
+		if (RenderFactory)
+			return RenderFactory;
+		if (IRenderFactory* def = xrRender_DefaultFactory())
+		{
+			RenderFactory = def;
+			return def;
+		}
+		return NULL;
+	}
+
+	void EnsureCreated() const
+	{
+		if (!m_pObject)
+		{
+			IRenderFactory* f = ActiveFactory();
+			R_ASSERT2(f != NULL, "FactoryPtr accessed before renderer backend selection");
+			const_cast<FactoryPtr<T>*>(this)->CreateObjectWith(f);
+		}
+	}
+
+	void CreateObjectWith(IRenderFactory* factory);
 	void DestroyObject();
 	T const* get() const { return m_pObject; }
 private:
-	T* m_pObject;
+	mutable T* m_pObject;
+	mutable IRenderFactory* m_pFactory;
 };
 
 
@@ -84,18 +142,6 @@ FACTORY_PTR_INSTANCIATE(EnvDescriptorRender)
 FACTORY_PTR_INSTANCIATE(EnvDescriptorMixerRender)
 #endif // _EDITOR
 FACTORY_PTR_INSTANCIATE(FontRender)
-/*
-void FactoryPtr<IStatsRender>::CreateObject(void)
-{
-	m_pObject = RenderFactory->CreateStatsRender();
-}
-
-void FactoryPtr<IStatsRender>::DestroyObject(void)
-{
-	RenderFactory->DestroyStatsRender(m_pObject);
-	m_pObject = NULL;
-}
-*/
 
 
 #endif	//	FactoryPtr_included

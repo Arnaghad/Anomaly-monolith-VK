@@ -1,6 +1,6 @@
 #pragma once
 
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 
 #	include "ResourceManager.h"
 

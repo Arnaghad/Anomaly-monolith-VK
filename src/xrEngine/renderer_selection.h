@@ -16,6 +16,7 @@ enum class ExecutableRendererKind
     R3,
     R4,
     NativeR5,
+    CombinedR4R5,
 };
 
 struct RendererFlags
@@ -33,7 +34,10 @@ struct SelectionResult
     std::string token;
     bool from_cli_override = false;
     std::string preserved_user_token;
+    std::string selection_source;
+    bool fallback_used = false;
     std::vector<std::string> ignored_messages;
+    std::vector<std::string> probe_failures;
 };
 
 inline bool ascii_iequals(std::string_view a, std::string_view b)
@@ -93,6 +97,61 @@ inline std::vector<std::string> tokenize_cli(std::string_view params)
     return tokens;
 }
 
+inline std::vector<std::string> tokenize_cli_quoted(std::string_view params)
+{
+    std::vector<std::string> tokens;
+    std::size_t i = 0;
+    while (i < params.size())
+    {
+        while (i < params.size() && std::isspace(static_cast<unsigned char>(params[i])))
+            ++i;
+        if (i >= params.size())
+            break;
+        std::string tok;
+        while (i < params.size() && !std::isspace(static_cast<unsigned char>(params[i])))
+        {
+            if (params[i] == '"')
+            {
+                ++i;
+                while (i < params.size() && params[i] != '"')
+                    tok.push_back(params[i++]);
+                if (i < params.size() && params[i] == '"')
+                    ++i;
+            }
+            else
+            {
+                tok.push_back(params[i++]);
+            }
+        }
+        tokens.push_back(std::move(tok));
+    }
+    return tokens;
+}
+
+inline std::string extract_ltx_config_name(std::string_view params)
+{
+    const auto tokens = tokenize_cli_quoted(params);
+    for (std::size_t i = 0; i + 1 < tokens.size(); ++i)
+    {
+        if (ascii_iequals(tokens[i], "-ltx") && !tokens[i + 1].empty())
+            return tokens[i + 1];
+    }
+    return "user.ltx";
+}
+
+inline std::string_view exe_basename_to_renderer_token(std::string_view exe_path_or_name)
+{
+    const std::size_t sep = exe_path_or_name.find_last_of("/\\");
+    const std::string_view base = (sep == std::string_view::npos)
+        ? exe_path_or_name
+        : exe_path_or_name.substr(sep + 1);
+    if (ascii_iequals(base, "AnomalyDX11.exe") || ascii_iequals(base, "AnomalyDX11AVX.exe"))
+        return "renderer_r4";
+    if (ascii_iequals(base, "AnomalyVK.exe") || ascii_iequals(base, "AnomalyVK"))
+        return "renderer_r5";
+    return {};
+}
+
 inline bool has_cli_flag(std::string_view params, std::string_view flag)
 {
     for (const std::string& tok : tokenize_cli(params))
@@ -132,7 +191,28 @@ inline bool contains_token(const std::vector<std::string>& supported, std::strin
     return false;
 }
 
-inline bool is_compatible_token_for_exe(ExecutableRendererKind kind, bool r5_bridge, std::string_view token)
+inline ExecutableRendererKind classify_compiled_tokens(const std::vector<std::string>& compiled_tokens)
+{
+    const bool has_r4 = contains_token(compiled_tokens, "renderer_r4");
+    const bool has_r5 = contains_token(compiled_tokens, "renderer_r5");
+    if (has_r4 && has_r5)
+        return ExecutableRendererKind::CombinedR4R5;
+    if (has_r5)
+        return ExecutableRendererKind::NativeR5;
+    if (has_r4)
+        return ExecutableRendererKind::R4;
+    if (contains_token(compiled_tokens, "renderer_r3"))
+        return ExecutableRendererKind::R3;
+    if (contains_token(compiled_tokens, "renderer_r2.5") ||
+        contains_token(compiled_tokens, "renderer_r2") ||
+        contains_token(compiled_tokens, "renderer_r2a"))
+    {
+        return ExecutableRendererKind::R2;
+    }
+    return ExecutableRendererKind::R1;
+}
+
+inline bool is_compatible_token_for_exe(ExecutableRendererKind kind, std::string_view token)
 {
     switch (kind)
     {
@@ -143,9 +223,11 @@ inline bool is_compatible_token_for_exe(ExecutableRendererKind kind, bool r5_bri
     case ExecutableRendererKind::R3:
         return token == "renderer_r3";
     case ExecutableRendererKind::R4:
-        return token == "renderer_r4" || (r5_bridge && token == "renderer_r5");
+        return token == "renderer_r4";
     case ExecutableRendererKind::NativeR5:
         return token == "renderer_r5";
+    case ExecutableRendererKind::CombinedR4R5:
+        return token == "renderer_r4" || token == "renderer_r5";
     }
     return false;
 }
@@ -154,7 +236,6 @@ inline std::string extract_first_compatible_cli_token(
     std::string_view params,
     std::string_view source_name,
     ExecutableRendererKind kind,
-    bool r5_bridge,
     const std::vector<std::string>& supported_tokens,
     std::vector<std::string>& ignored_messages)
 {
@@ -164,7 +245,7 @@ inline std::string extract_first_compatible_cli_token(
         const std::string_view mapped = flag_to_renderer_token(raw);
         if (mapped.empty())
             continue;
-        if (!is_compatible_token_for_exe(kind, r5_bridge, mapped))
+        if (!is_compatible_token_for_exe(kind, mapped))
         {
             ignored_messages.push_back(
                 std::string("Ignoring incompatible renderer CLI flag '") + raw +
@@ -199,27 +280,26 @@ inline std::string normalize_user_ltx_renderer_token(std::string_view raw_line_o
 
 inline SelectionResult select_startup_renderer(
     ExecutableRendererKind kind,
-    bool r5_bridge,
     const std::vector<std::string>& supported_tokens,
     std::string_view process_params,
     std::string_view cmdfile_params,
-    std::string_view exe_basename,
-    std::string_view user_ltx_token_raw)
+    std::string_view user_ltx_token_raw,
+    std::string_view exe_path_or_name = {})
 {
     SelectionResult res;
-    const std::string exe_basename_lower = ascii_tolower(exe_basename);
     const std::string user_token = normalize_user_ltx_renderer_token(user_ltx_token_raw);
 
     const std::string proc_tok = extract_first_compatible_cli_token(
-        process_params, "process CLI", kind, r5_bridge, supported_tokens, res.ignored_messages);
+        process_params, "process CLI", kind, supported_tokens, res.ignored_messages);
     const std::string file_tok = extract_first_compatible_cli_token(
-        cmdfile_params, "commandline.txt", kind, r5_bridge, supported_tokens, res.ignored_messages);
+        cmdfile_params, "commandline.txt", kind, supported_tokens, res.ignored_messages);
 
     if (kind == ExecutableRendererKind::R1)
     {
         if (!user_token.empty() && user_token != "renderer_r1")
             res.ignored_messages.push_back("Ignoring non-R1 user.ltx renderer token '" + user_token + "' in R1 executable");
         res.token = "renderer_r1";
+        res.selection_source = "executable fixed mode";
         return res;
     }
 
@@ -228,6 +308,16 @@ inline SelectionResult select_startup_renderer(
         if (!user_token.empty() && user_token != "renderer_r3")
             res.ignored_messages.push_back("Ignoring non-R3 user.ltx renderer token '" + user_token + "' in R3 executable");
         res.token = "renderer_r3";
+        res.selection_source = "executable fixed mode";
+        return res;
+    }
+
+    if (kind == ExecutableRendererKind::R4)
+    {
+        if (!user_token.empty() && user_token != "renderer_r4")
+            res.ignored_messages.push_back("Ignoring non-R4 user.ltx renderer token '" + user_token + "' in R4 executable");
+        res.token = "renderer_r4";
+        res.selection_source = "executable fixed mode";
         return res;
     }
 
@@ -236,12 +326,65 @@ inline SelectionResult select_startup_renderer(
         if (!user_token.empty() && user_token != "renderer_r5")
             res.ignored_messages.push_back("Ignoring non-R5 user.ltx renderer token '" + user_token + "' in native R5 executable");
         res.token = "renderer_r5";
+        res.selection_source = "executable fixed mode";
+        return res;
+    }
+
+    if (kind == ExecutableRendererKind::CombinedR4R5)
+    {
+        if (!user_token.empty() && is_compatible_token_for_exe(kind, user_token) &&
+            contains_token(supported_tokens, user_token))
+        {
+            res.preserved_user_token = user_token;
+        }
+        else if (!user_token.empty())
+        {
+            res.ignored_messages.push_back("Ignoring incompatible/unsupported user.ltx renderer token '" + user_token + "' in combined R4/R5 executable");
+        }
+
+        if (!proc_tok.empty())
+        {
+            res.token = proc_tok;
+            res.from_cli_override = true;
+            res.selection_source = "process CLI";
+            return res;
+        }
+
+        const std::string_view exe_tok = exe_basename_to_renderer_token(exe_path_or_name);
+        if (!exe_tok.empty() && contains_token(supported_tokens, exe_tok))
+        {
+            res.token = std::string(exe_tok);
+            res.from_cli_override = true;
+            res.selection_source = "executable name";
+            return res;
+        }
+
+        if (!file_tok.empty())
+        {
+            res.token = file_tok;
+            res.from_cli_override = true;
+            res.selection_source = "commandline.txt";
+            return res;
+        }
+
+        if (!res.preserved_user_token.empty())
+        {
+            res.token = res.preserved_user_token;
+            res.selection_source = "user.ltx";
+            return res;
+        }
+
+        if (contains_token(supported_tokens, "renderer_r4"))
+            res.token = "renderer_r4";
+        else if (!supported_tokens.empty())
+            res.token = supported_tokens.front();
+        res.selection_source = "default";
         return res;
     }
 
     if (kind == ExecutableRendererKind::R2)
     {
-        if (!user_token.empty() && is_compatible_token_for_exe(kind, false, user_token) &&
+        if (!user_token.empty() && is_compatible_token_for_exe(kind, user_token) &&
             contains_token(supported_tokens, user_token))
         {
             res.preserved_user_token = user_token;
@@ -255,17 +398,20 @@ inline SelectionResult select_startup_renderer(
         {
             res.token = proc_tok;
             res.from_cli_override = true;
+            res.selection_source = "process CLI";
             return res;
         }
         if (!file_tok.empty())
         {
             res.token = file_tok;
             res.from_cli_override = true;
+            res.selection_source = "commandline.txt";
             return res;
         }
         if (!res.preserved_user_token.empty())
         {
             res.token = res.preserved_user_token;
+            res.selection_source = "user.ltx";
             return res;
         }
 
@@ -274,64 +420,89 @@ inline SelectionResult select_startup_renderer(
             if (contains_token(supported_tokens, fallback))
             {
                 res.token = fallback;
+                res.selection_source = "default";
                 return res;
             }
         }
         if (!supported_tokens.empty())
+        {
             res.token = supported_tokens.front();
+            res.selection_source = "default";
+        }
         return res;
     }
 
-    // ExecutableRendererKind::R4 (DX11 + optional R5 Vulkan bridge)
-    if (!user_token.empty() && is_compatible_token_for_exe(kind, r5_bridge, user_token) &&
-        contains_token(supported_tokens, user_token))
-    {
-        res.preserved_user_token = user_token;
-    }
-    else if (!user_token.empty())
-    {
-        res.ignored_messages.push_back("Ignoring incompatible/unsupported user.ltx renderer token '" + user_token + "' in R4/R5 executable");
-    }
-
-    if (!proc_tok.empty())
-    {
-        res.token = proc_tok;
-        res.from_cli_override = true;
-        return res;
-    }
-    if (!file_tok.empty())
-    {
-        res.token = file_tok;
-        res.from_cli_override = true;
-        return res;
-    }
-
-    if (r5_bridge && exe_basename_lower.find("anomalyvk") != std::string_view::npos &&
-        contains_token(supported_tokens, "renderer_r5"))
-    {
-        res.token = "renderer_r5";
-        return res;
-    }
-    if (exe_basename_lower.find("anomalydx11") != std::string_view::npos &&
-        contains_token(supported_tokens, "renderer_r4"))
-    {
-        res.token = "renderer_r4";
-        return res;
-    }
-
-    if (!res.preserved_user_token.empty())
-    {
-        res.token = res.preserved_user_token;
-        return res;
-    }
-
-    if (contains_token(supported_tokens, "renderer_r4"))
-        res.token = "renderer_r4";
-    else if (r5_bridge && contains_token(supported_tokens, "renderer_r5"))
-        res.token = "renderer_r5";
-    else if (!supported_tokens.empty())
-        res.token = supported_tokens.front();
     return res;
+}
+
+template <typename ProbeFn>
+inline SelectionResult resolve_startup_renderer_with_probes(
+    ExecutableRendererKind kind,
+    const std::vector<std::string>& compiled_tokens,
+    std::string_view process_params,
+    std::string_view cmdfile_params,
+    std::string_view user_ltx_token_raw,
+    std::string_view exe_path_or_name,
+    ProbeFn&& probe_fn)
+{
+    SelectionResult sel = select_startup_renderer(
+        kind, compiled_tokens, process_params, cmdfile_params, user_ltx_token_raw, exe_path_or_name);
+    if (sel.token.empty())
+        return sel;
+
+    std::string reason;
+    if (probe_fn(sel.token, reason))
+        return sel;
+
+    sel.probe_failures.push_back(
+        sel.token + ": " + (reason.empty() ? std::string("unavailable") : reason));
+
+    if (kind == ExecutableRendererKind::CombinedR4R5 && sel.token == "renderer_r5" &&
+        contains_token(compiled_tokens, "renderer_r4"))
+    {
+        std::string r4_reason;
+        if (probe_fn("renderer_r4", r4_reason))
+        {
+            sel.token = "renderer_r4";
+            sel.fallback_used = true;
+            sel.from_cli_override = true;
+            sel.selection_source = "fallback from renderer_r5";
+            return sel;
+        }
+        sel.probe_failures.push_back(
+            std::string("renderer_r4: ") + (r4_reason.empty() ? std::string("unavailable") : r4_reason));
+        sel.token.clear();
+        return sel;
+    }
+
+    if (kind == ExecutableRendererKind::R2)
+    {
+        const char* fallbacks[] = {"renderer_r2.5", "renderer_r2", "renderer_r2a"};
+        bool started = false;
+        for (const char* fb : fallbacks)
+        {
+            if (sel.token == fb)
+            {
+                started = true;
+                continue;
+            }
+            if (!started || !contains_token(compiled_tokens, fb))
+                continue;
+            std::string fb_reason;
+            if (probe_fn(fb, fb_reason))
+            {
+                sel.token = fb;
+                sel.fallback_used = true;
+                sel.selection_source = "fallback";
+                return sel;
+            }
+            sel.probe_failures.push_back(
+                std::string(fb) + ": " + (fb_reason.empty() ? std::string("unavailable") : fb_reason));
+        }
+    }
+
+    sel.token.clear();
+    return sel;
 }
 
 inline RendererFlags compute_renderer_flags(std::string_view renderer_name)

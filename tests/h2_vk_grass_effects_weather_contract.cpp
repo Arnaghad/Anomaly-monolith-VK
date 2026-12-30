@@ -376,6 +376,58 @@ int main()
         check(b > 180 && g < 40, "mixed grass workgroup keeps the second model visible");
     }
 
+    // Dynamic local lights (point anomalies, campfires, and spotlights) must illuminate grass blades.
+    {
+        auto const saved_light = light;
+        light = {};
+        light.exposure = 1.0f;
+        light.ambient_color[0] = light.ambient_color[1] = light.ambient_color[2] = 0.02f;
+        light.sun_color[0] = light.sun_color[1] = light.sun_color[2] = 0.0f;
+        light.hemi_color[0] = light.hemi_color[1] = light.hemi_color[2] = 0.0f;
+
+        auto const dark_base = render_grass();
+        u8 base_r = 0, base_g = 0, base_b = 0;
+        read_rgb(dark_base, 55, 128, base_r, base_g, base_b);
+        check(base_g < 40, "grass stays dark without dynamic lights");
+
+        vulkan::scene_dynamic_light anomaly_pt;
+        anomaly_pt.type = 1u;
+        anomaly_pt.position[0] = -0.1f;
+        anomaly_pt.position[1] = 0.2f;
+        anomaly_pt.position[2] = 0.0f;
+        anomaly_pt.color[0] = 0.6f;
+        anomaly_pt.color[1] = 1.2f;
+        anomaly_pt.color[2] = 2.0f;
+        anomaly_pt.range = 8.0f;
+        light.dynamic_lights = {anomaly_pt};
+        auto const lit_pt = render_grass();
+        read_rgb(lit_pt, 55, 128, r, g, b);
+        check(g > base_g + 40, "point light horizontally beside grass illuminates blade");
+
+        vulkan::scene_dynamic_light spot_away = anomaly_pt;
+        spot_away.type = 2u;
+        spot_away.cone_rad = 0.5f;
+        spot_away.color[0] = 0.6f;
+        spot_away.color[1] = 1.8f;
+        spot_away.color[2] = 0.6f;
+        spot_away.direction[0] = 1.0f;
+        spot_away.direction[1] = 0.0f;
+        spot_away.direction[2] = 0.0f;
+        light.dynamic_lights = {spot_away};
+        auto const dark_spot = render_grass();
+        read_rgb(dark_spot, 55, 128, r, g, b);
+        check(g < 40, "spotlight pointing away leaves grass blade dark");
+
+        vulkan::scene_dynamic_light spot_on = spot_away;
+        spot_on.direction[0] = -1.0f;
+        light.dynamic_lights = {spot_on};
+        auto const lit_spot = render_grass();
+        read_rgb(lit_spot, 55, 128, r, g, b);
+        check(g > base_g + 40, "spotlight pointing at grass illuminates blade");
+
+        light = saved_light;
+    }
+
     // Verify MUL_2X textured wallmark (e.g. DXT3 blood drop with rgb=123/255, alpha=0 outside drop)
     // leaves outer transparent corners at neutral background (no dark square halo) while tinting center.
     std::vector<u8> blood_tex_pixels(16 * 16 * 4, 0);
@@ -406,6 +458,15 @@ int main()
     read_rgb(frame2, 100, 100, r, g, b);
     check(r >= 122 && r <= 134 && g >= 122 && g <= 134 && b >= 122 && b <= 134,
         "MUL_2X blood wallmark transparent corner has no dark square halo");
+
+    // Regression: stale/truncated 32-bit handle (generation stripped to 0) must fall back cleanly instead of throwing.
+    check(blood_tex.handle > 0xFFFFFFFFull, "texture handle encodes generation in upper 32 bits");
+    auto const truncated_tex = static_cast<rhi::rhi_texture_handle>(static_cast<u32>(blood_tex.handle));
+    wallmarks.clear();
+    wallmarks.add_static_wallmark(static_p, nrm, 0.8f, white_c, truncated_tex, 30.0f, 0.0f, true);
+    check(backend.begin_frame(), "begin_frame #3 (truncated wallmark handle fallback)");
+    wallmarks.render(fx, cam);
+    check(backend.end_frame() && backend.present(), "present #3 (truncated wallmark handle fallback)");
 
     fx.shutdown();
     grass.shutdown();

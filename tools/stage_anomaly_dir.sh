@@ -11,6 +11,7 @@ LEGACY_SOURCE_SET=0
 LINUX_BIN_DIR=""
 WIN_BIN_DIR=""
 WIN_R5_EXE=""
+RUST_LAUNCHER=""
 LEGACY_BASELINE_BIN_DIR=""
 CLEAN_GAMEDATA=0
 NO_SAVES=0
@@ -30,6 +31,7 @@ Options:
   --linux-bin-dir <path>              Linux bin dir override
   --win-bin-dir <path>                Windows v3/full bin dir override
   --win-r5-exe <path>                 Standalone Windows R5 executable for AnomalyVK.exe
+  --rust-launcher <path>              Override the Windows Rust launcher or include the Linux GUI
   --legacy-baseline-bin-dir <path>    Windows baseline (no-V3) bin dir override
   --clean-gamedata                    Copy only repo/gamedata without Anomaly/gamedata base
   --no-saves                          Do not copy appdata/savedgames
@@ -75,6 +77,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --win-r5-exe)
             WIN_R5_EXE="${2:?--win-r5-exe requires a path}"
+            shift 2
+            ;;
+        --rust-launcher)
+            RUST_LAUNCHER="${2:?--rust-launcher requires a binary}"
             shift 2
             ;;
         --legacy-baseline-bin-dir)
@@ -133,6 +139,11 @@ fi
 
 if [[ -z "$TARGET" ]]; then
     echo "Error: --target is required." >&2
+    exit 1
+fi
+
+if [[ "$TARGET" -ef "$SOURCE_ANOMALY" ]]; then
+    echo "Error: --target must be separate from --source-anomaly." >&2
     exit 1
 fi
 
@@ -213,7 +224,127 @@ resolve_win_dxc() {
     return 1
 }
 
+resolve_linux_runtime_libs() {
+    local engine_bin="$1"
+    local bin_dir="$2"
+    python3 - "$engine_bin" "$bin_dir" <<'PY'
+import os
+import re
+import subprocess
+import sys
+
+engine_bin, bin_dir = sys.argv[1], sys.argv[2]
+with open(engine_bin, "rb") as f:
+    if f.read(4) != b"\x7fELF":
+        sys.exit(0)
+
+env = os.environ.copy()
+env["LC_ALL"] = "C"
+existing_ld = env.get("LD_LIBRARY_PATH", "")
+env["LD_LIBRARY_PATH"] = f"{bin_dir}:{existing_ld}" if existing_ld else bin_dir
+
+proc = subprocess.run(["ldd", engine_bin], env=env, text=True, capture_output=True)
+if proc.returncode != 0:
+    sys.stderr.write(f"Error: ldd failed for {engine_bin}:\n{proc.stderr}{proc.stdout}")
+    sys.exit(1)
+
+skip_re = re.compile(
+    r"^(?:linux-vdso\.so|ld-linux[^/]*\.so|libc\.so|libm\.so|libdl\.so|libpthread\.so|"
+    r"librt\.so|libresolv\.so|libnss_[^/]*\.so|libnsl\.so|libutil\.so|libanl\.so|"
+    r"libcrypt\.so|libgcc_s\.so|libstdc\+\+\.so|libz\.so|libvulkan\.so|"
+    r"libGL[^/]*\.so|libEGL[^/]*\.so|libdrm[^/]*\.so|libgbm\.so|"
+    r"libX11[^/]*\.so|libXext\.so|libXcursor\.so|libXi\.so|libXrandr\.so|libXfixes\.so|"
+    r"libxcb[^/]*\.so|libwayland-[^/]*\.so|libxkbcommon[^/]*\.so|"
+    r"libasound\.so|libpipewire-[^/]*\.so|libpulse[^/]*\.so|libdbus-[^/]*\.so|"
+    r"libsystemd\.so|libudev\.so|libfontconfig\.so|libfreetype\.so)(?:\.|$)"
+)
+explicit_staged = {"libdxcompiler.so", "libsteam_api.so"}
+entry_re = re.compile(r"^(\S+)\s+=>\s+(\S+)\s+\(0x[0-9a-fA-F]+\)$")
+
+missing = []
+bundled = {}
+for raw in proc.stdout.splitlines():
+    line = raw.strip()
+    if "=> not found" in line:
+        missing.append(line.split()[0])
+        continue
+    m = entry_re.match(line)
+    if not m:
+        continue
+    soname, resolved = m.group(1), m.group(2)
+    if soname in explicit_staged or skip_re.match(soname):
+        continue
+    if not os.path.isfile(resolved):
+        missing.append(soname)
+        continue
+    bundled[soname] = os.path.realpath(resolved)
+
+if missing:
+    sys.stderr.write("Error: missing Linux runtime libraries for xrEngine: " + ", ".join(sorted(set(missing))) + "\n")
+    sys.exit(1)
+
+for soname in sorted(bundled):
+    print(f"{soname}\t{bundled[soname]}")
+PY
+}
+
+verify_linux_runtime_libs() {
+    local target_bin="$1"
+    shift
+    python3 - "$target_bin" "$@" <<'PY'
+import os
+import re
+import subprocess
+import sys
+
+target_bin = sys.argv[1]
+expected = sys.argv[2:]
+engine_bin = os.path.join(target_bin, "xrEngine")
+with open(engine_bin, "rb") as f:
+    if f.read(4) != b"\x7fELF":
+        sys.exit(0)
+
+env = os.environ.copy()
+env["LC_ALL"] = "C"
+env["LD_LIBRARY_PATH"] = target_bin
+
+proc = subprocess.run(["ldd", engine_bin], env=env, text=True, capture_output=True)
+if proc.returncode != 0:
+    sys.stderr.write(f"Error: post-copy ldd failed for {engine_bin}:\n{proc.stderr}{proc.stdout}")
+    sys.exit(1)
+
+entry_re = re.compile(r"^(\S+)\s+=>\s+(\S+)\s+\(0x[0-9a-fA-F]+\)$")
+missing = []
+resolved_map = {}
+for raw in proc.stdout.splitlines():
+    line = raw.strip()
+    if "=> not found" in line:
+        missing.append(line.split()[0])
+        continue
+    m = entry_re.match(line)
+    if m:
+        resolved_map[m.group(1)] = os.path.realpath(m.group(2))
+
+if missing:
+    sys.stderr.write("Error: post-copy unresolved Linux runtime libraries: " + ", ".join(sorted(set(missing))) + "\n")
+    sys.exit(1)
+
+wrong = []
+for soname in expected:
+    want = os.path.realpath(os.path.join(target_bin, soname))
+    got = resolved_map.get(soname)
+    if got != want:
+        wrong.append(f"{soname} (got={got}, want={want})")
+
+if wrong:
+    sys.stderr.write("Error: bundled Linux runtime libraries did not resolve from target bin/: " + ", ".join(wrong) + "\n")
+    sys.exit(1)
+PY
+}
+
 LINUX_DXC_SRC=""
+LINUX_RUNTIME_SONAMES=()
+LINUX_RUNTIME_SRCS=()
 WIN_DXC_SRC=""
 if [[ "$PLATFORM" == "linux" ]]; then
     if [[ ! -f "$LINUX_BIN_DIR/AnomalyVK" ]]; then
@@ -232,13 +363,32 @@ if [[ "$PLATFORM" == "linux" ]]; then
         echo "Error: missing libdxcompiler.so in $LINUX_BIN_DIR or $LINUX_DXC_FALLBACK" >&2
         exit 1
     fi
-else
-    if [[ ! -f "$WIN_BIN_DIR/AnomalyLauncher.exe" ]]; then
-        echo "Error: missing Windows launcher binary: $WIN_BIN_DIR/AnomalyLauncher.exe" >&2
-        exit 1
+    runtime_libs_tsv="$(resolve_linux_runtime_libs "$LINUX_BIN_DIR/xrEngine" "$LINUX_BIN_DIR")"
+    if [[ -n "$runtime_libs_tsv" ]]; then
+        while IFS=$'\t' read -r soname src; do
+            [[ -n "$soname" ]] || continue
+            LINUX_RUNTIME_SONAMES+=("$soname")
+            LINUX_RUNTIME_SRCS+=("$src")
+        done <<< "$runtime_libs_tsv"
     fi
+else
+    RUST_LAUNCHER="${RUST_LAUNCHER:-$REPO/build/rust/x86_64-pc-windows-gnu/release/monolith-launcher.exe}"
     if [[ ! -f "$WIN_BIN_DIR/xrEngine.exe" ]]; then
         echo "Error: missing Windows binary: $WIN_BIN_DIR/xrEngine.exe" >&2
+        exit 1
+    fi
+    if [[ -n "$WIN_R5_EXE" ]]; then
+        R5_SRC="$WIN_R5_EXE"
+        R5_TARGET="xrEngine_R5"
+    elif [[ -f "$WIN_BIN_DIR/xrEngine_R5.exe" ]]; then
+        R5_SRC="$WIN_BIN_DIR/xrEngine_R5.exe"
+        R5_TARGET="xrEngine_R5"
+    else
+        R5_SRC="$WIN_BIN_DIR/xrEngine.exe"
+        R5_TARGET="xrEngine"
+    fi
+    if [[ ! -f "$R5_SRC" ]]; then
+        echo "Error: missing Windows Vulkan R5 binary: $R5_SRC" >&2
         exit 1
     fi
     # Native MSYS2 and the Linux cross toolchain use different import names.
@@ -294,8 +444,10 @@ fi
 if [[ "$PLATFORM" == "linux" ]]; then
     portable_files=("$LINUX_BIN_DIR/xrEngine" "$LINUX_BIN_DIR/AnomalyVK")
 else
-    portable_files=("$WIN_BIN_DIR/xrEngine.exe" "$WIN_BIN_DIR/AnomalyLauncher.exe")
-    if [[ -n "$WIN_R5_EXE" ]]; then portable_files+=("$WIN_R5_EXE"); fi
+    portable_files=("$WIN_BIN_DIR/xrEngine.exe")
+    if [[ "$R5_SRC" != "$WIN_BIN_DIR/xrEngine.exe" ]]; then
+        portable_files+=("$R5_SRC")
+    fi
     if [[ "$LEGACY_SOURCE" == "monolith" ]]; then
         if [[ -f "$LEGACY_BASELINE_BIN_DIR/xrEngine.exe" ]]; then
             portable_files+=("$LEGACY_BASELINE_BIN_DIR/xrEngine.exe")
@@ -307,6 +459,14 @@ else
 fi
 if [[ "$SYNC_ONLY" -eq 0 && -f "$SOURCE_ANOMALY/fsgame.ltx" ]]; then
     portable_files+=("$SOURCE_ANOMALY/fsgame.ltx")
+fi
+if [[ -n "$RUST_LAUNCHER" ]]; then
+    if [[ ! -f "$RUST_LAUNCHER" ]]; then
+        echo "Error: missing Rust launcher: $RUST_LAUNCHER" >&2
+        echo "Build it with tools/build_monolith_launcher.sh $PLATFORM or pass --rust-launcher <path>." >&2
+        exit 1
+    fi
+    portable_files+=("$RUST_LAUNCHER")
 fi
 python3 "$REPO/tools/check_portable_paths.py" "${portable_files[@]}"
 
@@ -322,10 +482,12 @@ if [[ "$SYNC_ONLY" -eq 0 ]]; then
         fi
     done
 
-    if [[ "$PLATFORM" == "linux" ]]; then
-        printf '%s\n' '-r5 -smap4096' > "$TARGET/commandline.txt"
-    else
-        printf '%s\r\n' '-r5 -smap4096' > "$TARGET/commandline.txt"
+    if [[ ! -f "$TARGET/commandline.txt" ]]; then
+        if [[ "$PLATFORM" == "linux" ]]; then
+            printf '%s\n' '-r5 -smap4096' > "$TARGET/commandline.txt"
+        else
+            printf '%s\r\n' '-smap4096' > "$TARGET/commandline.txt"
+        fi
     fi
 
     if [[ ! -e "$TARGET/db" ]]; then
@@ -409,6 +571,16 @@ if [[ "$PLATFORM" == "linux" ]]; then
     chmod +x "$TARGET/bin/xrEngine"
     cp -aL "$LINUX_DXC_SRC" "$TARGET/bin/libdxcompiler.so"
 
+    if [[ ${#LINUX_RUNTIME_SONAMES[@]} -gt 0 ]]; then
+        for i in "${!LINUX_RUNTIME_SONAMES[@]}"; do
+            cp -aL "${LINUX_RUNTIME_SRCS[$i]}" "$TARGET/bin/${LINUX_RUNTIME_SONAMES[$i]}"
+            chmod u+w "$TARGET/bin/${LINUX_RUNTIME_SONAMES[$i]}"
+        done
+        verify_linux_runtime_libs "$TARGET/bin" "${LINUX_RUNTIME_SONAMES[@]}"
+    else
+        verify_linux_runtime_libs "$TARGET/bin"
+    fi
+
     if [[ "$EDITION" == "lan" || "$EDITION" == "unified" ]]; then
         STEAM_SO_SRC="$REPO/../sdk/redistributable_bin/linux64/libsteam_api.so"
         if [[ -f "$STEAM_SO_SRC" ]]; then
@@ -425,12 +597,16 @@ if [[ "$PLATFORM" == "linux" ]]; then
         echo "revision=$GIT_REV"
         echo "dxcompiler_src=libdxcompiler.so"
         echo "xrEngine sha256=$(sha256sum < "$TARGET/bin/xrEngine" | awk '{print $1}') src=xrEngine"
+        if [[ ${#LINUX_RUNTIME_SONAMES[@]} -gt 0 ]]; then
+            echo "runtime_libs=${LINUX_RUNTIME_SONAMES[*]}"
+        fi
     } > "$TARGET/bin/staging_manifest.txt"
+    if [[ -n "$RUST_LAUNCHER" ]]; then
+        install -m 755 "$RUST_LAUNCHER" "$TARGET/monolith-launcher"
+    fi
 else
     rm -f "$TARGET/run_anomaly_vk.bat"
-    cp -a "$WIN_BIN_DIR/AnomalyLauncher.exe" "$TARGET/AnomalyLauncher.exe"
 
-    R5_SRC="${WIN_R5_EXE:-$WIN_BIN_DIR/xrEngine.exe}"
     cp -a "$R5_SRC" "$TARGET/bin/AnomalyVK.exe"
     cp -a --reflink=auto "$WIN_BIN_DIR/xrEngine.exe" "$TARGET/bin/AnomalyDX11AVX.exe"
     if [[ "$LEGACY_SOURCE" == "monolith" && -f "$LEGACY_BASELINE_BIN_DIR/xrEngine.exe" ]]; then
@@ -484,7 +660,7 @@ else
         echo "$dst_name target=$cmake_target profile=$cpu_profile sha256=$dst_hash src=${src_name##*/}" >> "$MANIFEST"
     }
 
-    verify_and_record_exe "AnomalyVK.exe" "$R5_SRC" "xrEngine" "x86-64-v3"
+    verify_and_record_exe "AnomalyVK.exe" "$R5_SRC" "$R5_TARGET" "x86-64-v3"
     verify_and_record_exe "AnomalyDX11AVX.exe" "$WIN_BIN_DIR/xrEngine.exe" "xrEngine" "x86-64-v3"
     verify_and_record_exe "AnomalyDX11.exe" "$DX11_BASE_SRC" "xrEngine" "$DX11_BASE_PROFILE"
 
@@ -511,9 +687,9 @@ else
             "$TARGET/bin/alsoft.ini"
     fi
 
-    if [[ ! -f "$TARGET/AnomalyLauncher.cfg" ]]; then
-        printf 'VK_R5\r\nAVX\r\n1\r\n2560\r\n1440\r\nNODBG\r\n4\r\nNOSNDFIX\r\nNOSNDPREFETCH\r\nR5THREAD\r\n' > "$TARGET/AnomalyLauncher.cfg"
-    fi
+    install -m 755 "$RUST_LAUNCHER" "$TARGET/monolith-launcher.exe"
+    # Retire the Win32 executable only after its replacement is installed.
+    rm -f "$TARGET/AnomalyLauncher.exe"
 fi
 
 echo "Staged $PLATFORM ($EDITION) Anomaly Monolith-VK at: $TARGET"

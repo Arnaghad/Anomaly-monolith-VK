@@ -37,7 +37,6 @@ void apply_peer_npc_info_portion(const NpcInfoPortion& portion);
 void apply_peer_community_relations(const CommunityRelations& rels);
 void apply_peer_npc_community_change(const NpcCommunityChange& change);
 void apply_peer_tele_event(const TeleEvent& ev);
-void apply_peer_avatar_community(std::uint16_t avatar_id, std::string_view community);
 void tick_peer_npc_behavior();
 void tick_creature_mirror_interpolation(std::uint32_t dt_ms);
 void reset_creature_sync();

@@ -60,7 +60,10 @@ public:
 	// Loading
 	void LoadBegin();
 	void LoadScreenSetLevelLogo(LPCSTR level_name);
+	void SetTransitionLevelLogo(LPCSTR level_name);
+	void ReleaseTransitionLoadScreen();
 	void LoadEnd();
+	bool m_xrr_transition_load_held = false;
 	void LoadTitleInt(LPCSTR str1, LPCSTR str2, LPCSTR str3);
 	void LoadStage();
 	void LoadSwitch();

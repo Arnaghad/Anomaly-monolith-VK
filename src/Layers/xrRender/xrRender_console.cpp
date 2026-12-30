@@ -553,10 +553,9 @@ float ps_r2_gloss_factor = 4.0f;
 float ps_r2_gloss_min = 0.0f;
 //- Mad Max
 
-#ifdef XRAY_NATIVE_R5
 float r__dtex_range = 50.f;
-float OLES_SUN_LIMIT_27_01_07 = 100.f;
-#endif
+float wallmark_range_static = 100.f;
+float wallmark_range_skeleton = 50.f;
 
 int opt_static = 2;
 int opt_dynamic = 2;

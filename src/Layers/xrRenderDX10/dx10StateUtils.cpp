@@ -218,7 +218,7 @@ namespace dx10StateUtils
 		desc.BackFace.StencilFunc = D3D_COMPARISON_ALWAYS;
 	}
 
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 	void ResetDescription(D3D_BLEND_DESC& desc)
 	{
 		ZeroMemory(&desc, sizeof(desc));
@@ -339,7 +339,7 @@ namespace dx10StateUtils
 		return true;
 	}
 
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 	bool operator==(const D3D_BLEND_DESC& desc1, const D3D_BLEND_DESC& desc2)
 	{
 		if (desc1.AlphaToCoverageEnable != desc2.AlphaToCoverageEnable) return false;
@@ -443,7 +443,7 @@ namespace dx10StateUtils
 		return Hash.GetHash();
 	}
 
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 	u32 GetHash(const D3D_BLEND_DESC& desc)
 	{
 		dxHashHelper Hash;
@@ -543,7 +543,7 @@ namespace dx10StateUtils
 		}
 	}
 
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 	void ValidateState(D3D_BLEND_DESC& desc)
 	{
 		BOOL bBlendEnable = FALSE;

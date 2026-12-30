@@ -55,7 +55,7 @@ public:
 	R_dsgraph::mapSorted_T mapCustomFOVDistort;
 	R_dsgraph::mapHUD_T mapUI3D;
 	R_dsgraph::mapHUD_T mapUI3DSorted;
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
 	R_dsgraph::mapScopeHUD_T mapScopeHUD;	//  Redotix99: for 3D Shader Based Scopes
 	R_dsgraph::mapScopeHUD_T mapScopeCamAttached;
 	R_dsgraph::mapScopeHUD_T mapScopeHUDSorted;
@@ -77,7 +77,7 @@ public:
 
 	// Runtime structures 
 	xr_vector<R_dsgraph::mapNormalVS::TNode*,render_alloc<R_dsgraph::mapNormalVS::TNode*>> nrmVS;
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	xr_vector<R_dsgraph::mapNormalGS::TNode*,render_alloc<R_dsgraph::mapNormalGS::TNode*> >				nrmGS;
 #endif	//	USE_DX10
 	xr_vector<R_dsgraph::mapNormalPS::TNode*,render_alloc<R_dsgraph::mapNormalPS::TNode*>> nrmPS;
@@ -87,7 +87,7 @@ public:
 	xr_vector<R_dsgraph::mapNormalTextures::TNode*,render_alloc<R_dsgraph::mapNormalTextures::TNode*>> nrmTexturesTemp;
 
 	xr_vector<R_dsgraph::mapMatrixVS::TNode*,render_alloc<R_dsgraph::mapMatrixVS::TNode*>> matVS;
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	xr_vector<R_dsgraph::mapMatrixGS::TNode*,render_alloc<R_dsgraph::mapMatrixGS::TNode*> >				matGS;
 #endif	//	USE_DX10
 	xr_vector<R_dsgraph::mapMatrixPS::TNode*,render_alloc<R_dsgraph::mapMatrixPS::TNode*>> matPS;
@@ -243,7 +243,7 @@ public:
 	void r_dsgraph_render_cam_ui();
 	void r_dsgraph_render_lods(bool _setup_zb, bool _clear);
 	void r_dsgraph_render_sorted();
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
 	void r_dsgraph_render_ScopeSorted(); // Redotix99: for 3D Shader Based Scopes
 #endif
 	void r_dsgraph_render_emissive(bool clear = true, bool renderHUD = false);

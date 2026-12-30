@@ -4,9 +4,15 @@
 #include "xrr_player_wire.h"
 #include "xrr_phased_gesture.h"
 
+#include <deque>
 #include <optional>
 
 struct SHit;
+
+namespace xrr
+{
+struct ActorShots;
+}
 
 // CActor-derived client entity for a peer player's third-person body.
 // Never THE local player: net_Spawn strips M_SPAWN_OBJECT_ASPLAYER and
@@ -18,12 +24,14 @@ class CXrrPeerAvatar : public CActorMP
 
 public:
     BOOL net_Spawn(CSE_Abstract* DC) override;
+    void shedule_Update(u32 DT) override;
     void UpdateCL() override;
 
     bool accept_state_seq(u16 seq);
     void apply_player_state(const xrr::PlayerState& state);
     void apply_equipped(const xrr::PlayerEquipped& equipped);
     void apply_weapon_state(const xrr::WeaponStateEdge& edge);
+    void apply_remote_shot(const xrr::ActorShots& shots);
     bool reconcile_equipped_weapon();
     void apply_death();
     void apply_peer_anim(const xrr::PeerAnim& anim);
@@ -60,11 +68,19 @@ public:
     void TransferInfo(shared_str info_id, bool add_info) const override;
     bool HasInfo(shared_str info_id) const override;
 
+    // Peer avatars are remote players, not dialogue NPCs.
+    void EnableTalk() override { m_bAllowTalk = false; }
+    bool IsTalkEnabled() override { return false; }
+    bool OfferTalk(CInventoryOwner* /*talk_partner*/) override { return false; }
+
 protected:
     void cam_Set(EActorCameras style) override;
 
 private:
     void reconcile_weapon_state();
+    void advance_smooth_pose(float dt);
+    void apply_pose_to_actor(float dt);
+    void clear_remote_fire_pose();
 
     u32 m_xrr_wire_mstate{0};
     u32 m_xrr_applied_count{0};
@@ -80,6 +96,31 @@ private:
     u8 m_xrr_want_gl_mode{0};
     u16 m_xrr_want_weapon_id{xrr::xrr_no_item_id};
     std::optional<xrr::WeaponStateEdge> m_xrr_pending_weapon_state;
+    u32 m_xrr_fire_anim_until_ms{0};
+    bool m_xrr_pose_valid{false};
+    struct PoseSample
+    {
+        u16 seq{0};
+        double time_s{0.0};
+        Fvector pos{};
+        Fvector vel{};
+        float model_yaw{0.f};
+        SRotation torso{};
+        u32 mstate{0};
+        u32 wire_mstate{0};
+        bool safemode{false};
+    };
+    std::deque<PoseSample> m_xrr_samples;
+    double m_xrr_clock_s{0.0};
+    double m_xrr_render_time_s{0.0};
+    double m_xrr_last_arrival_s{0.0};
+    float m_xrr_avg_interval_s{0.025f};
+    float m_xrr_jitter_s{0.010f};
+    u32 m_xrr_last_box_mstate{u32(-1)};
+    Fvector m_xrr_cur_pos{};
+    Fvector m_xrr_cur_vel{};
+    float m_xrr_cur_model_yaw{0.f};
+    SRotation m_xrr_cur_torso{};
     u64 m_xrr_player_id{0};
     IRenderVisual* m_xrr_head_visual{nullptr};
     MotionID m_xrr_head_talk;

@@ -75,10 +75,20 @@ void CUICursor::InitInternal()
 }
 
 //--------------------------------------------------------------------
+extern ENGINE_API BOOL g_appLoaded;
 u32 last_render_frame = 0;
 
 void CUICursor::OnRender()
 {
+	if (load_screen_renderer.b_registered || (g_pGameLevel && !g_appLoaded))
+	{
+		if (g_btnHint)
+			g_btnHint->Discard();
+		if (g_statHint)
+			g_statHint->Discard();
+		return;
+	}
+
 	g_btnHint->OnRender();
 	g_statHint->OnRender();
 

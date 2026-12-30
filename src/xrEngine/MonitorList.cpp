@@ -28,6 +28,33 @@ ENGINE_API volatile LONG g_monitor_list_dirty = 0;
 
 static xr_vector<HMONITOR> s_monitor_handles;
 
+xr_string SanitizeMonitorName(LPCSTR raw)
+{
+    if (!raw)
+        return {};
+
+    xr_string out;
+    out.reserve(xr_strlen(raw));
+    for (const unsigned char* p = reinterpret_cast<const unsigned char*>(raw); *p; ++p)
+    {
+        const unsigned char c = *p;
+        if (c == '"' || c == ';')
+            continue;
+        if (c == '/' && !out.empty() && out.back() == '/')
+            continue;
+        if (c < 0x20 || c == 0x7f || c == ' ')
+        {
+            if (!out.empty() && out.back() != ' ')
+                out.push_back(' ');
+            continue;
+        }
+        out.push_back(static_cast<char>(c));
+    }
+    while (!out.empty() && out.back() == ' ')
+        out.pop_back();
+    return out;
+}
+
 #ifdef _WIN32
 
 typedef enum _DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY_LOCAL
@@ -328,9 +355,12 @@ namespace
         e.hmon     = hMon;
 
         auto it = ctx->friendly_map->find(e.gdi_name);
-        e.base_label = (it != ctx->friendly_map->end() && !it->second.friendly_name.empty())
-                           ? it->second.friendly_name
-                           : xr_string(e.gdi_name);
+        xr_string raw_label = (it != ctx->friendly_map->end() && !it->second.friendly_name.empty())
+                                  ? it->second.friendly_name
+                                  : xr_string(e.gdi_name);
+        e.base_label = SanitizeMonitorName(raw_label.c_str());
+        if (e.base_label.empty())
+            e.base_label = "Display";
         ctx->outputs->push_back(e);
         return TRUE;
     }
@@ -376,6 +406,10 @@ void fill_vid_monitor_list()
         else
             final_label = e.base_label;
 
+        final_label = SanitizeMonitorName(final_label.c_str());
+        if (final_label.empty())
+            final_label = "Display";
+
         vid_monitor_token[i + 1].name = xr_strdup(final_label.c_str());
         vid_monitor_token[i + 1].id   = static_cast<int>(i + 1);
         s_monitor_handles.push_back(e.hmon);
@@ -406,7 +440,9 @@ void fill_vid_monitor_list()
         for (int i = 0; i < count; ++i)
         {
             const char* dname = SDL_GetDisplayName(displays[i]);
-            xr_string label = (dname && dname[0]) ? xr_string(dname) : xr_string("Display");
+            xr_string label = SanitizeMonitorName(dname);
+            if (label.empty())
+                label = "Display";
             base_labels.push_back(label);
             handles.push_back(reinterpret_cast<HMONITOR>(static_cast<std::uintptr_t>(displays[i])));
         }
@@ -468,7 +504,7 @@ void free_vid_monitor_list()
 
 HMONITOR ResolveSelectedMonitor()
 {
-    const xr_string& name = vid_monitor_name;
+    const xr_string name = SanitizeMonitorName(vid_monitor_name.c_str());
 
     if (name.empty() || name == "Auto")
         return NULL;

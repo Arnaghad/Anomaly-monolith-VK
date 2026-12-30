@@ -618,7 +618,8 @@ void CGamePersistent::game_loaded()
 {
 	// End() consumes one precache frame. Keep physics ticking before the
 	// key prompt and its Lua callbacks, which must only run once.
-	if (Device.dwPrecacheFrame == 3 && awaiting_autosave_landing(m_game_params, m_spawn_settle_start))
+	if (Device.dwPrecacheFrame == 3 &&
+		(awaiting_autosave_landing(m_game_params, m_spawn_settle_start) || xrr::is_awaiting_transition_barrier()))
 	{
 		++Device.dwPrecacheFrame;
 		return;
@@ -626,9 +627,11 @@ void CGamePersistent::game_loaded()
 
 	if (Device.dwPrecacheFrame <= 2)
 	{
+		const bool suppress_transition_prompt = xrr::suppress_transition_keypress_prompt();
 		if (g_pGameLevel &&
 			g_pGameLevel->bReady &&
 			(allow_intro() && psDeviceFlags2.test(rsKeypress)) &&
+			!suppress_transition_prompt &&
 			load_screen_renderer.b_need_user_input &&
 			m_game_params.m_e_game_type == eGameIDSingle)
 		{

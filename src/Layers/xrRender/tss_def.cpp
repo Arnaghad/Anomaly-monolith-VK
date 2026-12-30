@@ -6,7 +6,7 @@
 IDirect3DStateBlock9* SimulatorStates::record()
 {
 	//	TODO: DX10: Implement equivalent for SimulatorStates::record for DX10
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	//VERIFY(!"SimulatorStates::record not implemented!");
 	return 0;
 #else	//	USE_DX10
@@ -104,7 +104,7 @@ void SimulatorStates::clear()
 	States.clear();
 }
 
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 
 #include "../xrRenderDX10/dx10StateUtils.h"
 
@@ -273,7 +273,7 @@ void SimulatorStates::UpdateDesc(D3D_DEPTH_STENCIL_DESC& desc) const
 	}
 }
 
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 void SimulatorStates::UpdateDesc(D3D_BLEND_DESC& desc) const
 {
 	for (u32 it = 0; it < States.size(); it++)

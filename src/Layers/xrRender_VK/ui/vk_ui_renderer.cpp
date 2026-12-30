@@ -113,7 +113,21 @@ struct PSIn
 
 float4 main(PSIn input) : SV_Target0
 {
-    float4 sampled = g_tex.Sample(g_sampler, input.uv);
+    // Narrow the bilinear transition for enlarged UI artwork. Stay within
+    // the same four texels so adjacent icons on a sheet cannot bleed in.
+    float2 uv = input.uv;
+    float2 dx = ddx(uv), dy = ddy(uv);
+    if (parameters.y > 0.0f && parameters.z == 0.0f)
+    {
+        uint width, height;
+        g_tex.GetDimensions(width, height);
+        float2 size = float2(width, height);
+        float2 footprint = (abs(dx) + abs(dy)) * size;
+        float2 strength = saturate((1.0f - footprint) * 1.25f);
+        float2 f = frac(uv * size - 0.5f);
+        uv += (smoothstep(0.0f, 1.0f, f) - f) * strength / size;
+    }
+    float4 sampled = g_tex.SampleGrad(g_sampler, uv, dx, dy);
     sampled.rgb = lerp(sampled.rgb, float3(1.0f, 1.0f, 1.0f), parameters.z);
     float4 tex_color = lerp(float4(1.0f, 1.0f, 1.0f, 1.0f), sampled, parameters.y);
     float4 out_col = tex_color * input.color;

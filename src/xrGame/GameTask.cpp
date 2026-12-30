@@ -7,6 +7,7 @@
 #include "map_manager.h"
 
 #include "Level.h"
+#include "GametaskManager.h"
 #include "Actor.h"
 #include "script_engine.h"
 #include "script_callback_ex.h"
@@ -134,6 +135,29 @@ void CGameTask::ChangeMapLocation(LPCSTR new_map_location, u16 new_map_object_id
 
 	m_task_state = eTaskStateInProgress;
 	CreateMapLocation(false);
+	if (g_pGameLevel)
+		Level().GameTaskManager().OnTaskDataChanged();
+}
+
+void CGameTask::SetTitle_script(LPCSTR _title)
+{
+	m_Title = _title;
+	if (g_pGameLevel)
+		Level().GameTaskManager().OnTaskDataChanged();
+}
+
+void CGameTask::SetDescription_script(LPCSTR _desc)
+{
+	m_Description = _desc;
+	if (g_pGameLevel)
+		Level().GameTaskManager().OnTaskDataChanged();
+}
+
+void CGameTask::SetIconName_script(LPCSTR _tex)
+{
+	m_icon_texture_name = _tex;
+	if (g_pGameLevel)
+		Level().GameTaskManager().OnTaskDataChanged();
 }
 
 void CGameTask::ChangeStateCallback()

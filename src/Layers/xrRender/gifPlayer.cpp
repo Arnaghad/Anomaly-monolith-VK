@@ -21,7 +21,7 @@ CGIFAnimationPlayer::~CGIFAnimationPlayer()
     for (Frame& f : m_Frames)
     {
         _RELEASE(f.surface);
-#if (defined(USE_DX10) || defined(USE_DX11))
+#if (RENDER >= R_R3)
         _RELEASE(f.srv);
 #endif
     }
@@ -45,7 +45,7 @@ bool CGIFAnimationPlayer::Load(const char* fname)
     const u32 imageSize = res.GetImageSize();
     const u32 pitch = width * 4;
 
-#if (defined(USE_DX10) || defined(USE_DX11))
+#if (RENDER >= R_R3)
     D3D_TEXTURE2D_DESC desc_10_11;
     desc_10_11.Width = width;
     desc_10_11.Height = height;
@@ -72,7 +72,7 @@ bool CGIFAnimationPlayer::Load(const char* fname)
 
         f.delay = img.delay;
 
-#if (defined(USE_DX10) || defined(USE_DX11))
+#if (RENDER >= R_R3)
         subRes_10_11.pSysMem = img.data;
 
         const HRESULT result = HW.pDevice->CreateTexture2D(&desc_10_11, &subRes_10_11, &texture);

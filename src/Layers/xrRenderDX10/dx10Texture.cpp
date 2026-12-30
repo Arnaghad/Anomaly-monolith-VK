@@ -87,7 +87,7 @@ u32 calc_texture_size(int lod, u32 mip_cnt, u32 orig_size)
 	return iFloor(res);
 }
 
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 // D3DX converts A8R8G8B8 texel by texel; as A8B8G8R8 it copies the same data to the same R8G8B8A8 texture
 static u32* dds_swap_red_blue(const void* file, u32 size)
 {
@@ -162,7 +162,7 @@ void TW_Save(ID3DTexture2D* T, LPCSTR name, LPCSTR prefix, LPCSTR postfix)
 	string256 fn2;
 	strconcat(sizeof(fn2), fn2, "debug\\", fn, ".dds");
 	Log("* debug texture save: ", fn2);
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 	R_CHK(D3DX11SaveTextureToFile(HW.pContext, T, D3DX11_IFF_DDS, fn2));
 #else
 	R_CHK(D3DX10SaveTextureToFile(T, D3DX10_IFF_DDS, fn2));
@@ -333,7 +333,7 @@ IC u32 it_height_rev_base(u32 d, u32 s)	{	return	color_rgba	(
 ID3DBaseTexture* CRender::texture_load(LPCSTR fRName, u32& ret_msize, bool bStaging)
 {
 	//	Moved here just to avoid warning
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 	D3DX11_IMAGE_INFO IMG;
 #else
 	D3DX10_IMAGE_INFO IMG;
@@ -423,7 +423,7 @@ _DDS:
 		img_size = S->length();
 		R_ASSERT(S);
 		//R_CHK2					(D3DXGetImageInfoFromFileInMemory	(S->pointer(),S->length(),&IMG), fn);
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 		R_CHK2(D3DX11GetImageInfoFromMemory(S->pointer(),S->length(), 0, &IMG, 0), fn);
 #else
 		R_CHK2(D3DX10GetImageInfoFromMemory(S->pointer(),S->length(), 0, &IMG, 0), fn);
@@ -448,7 +448,7 @@ _DDS:
 			//	));
 
 			//	Inited to default by provided default constructor
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 			D3DX11_IMAGE_LOAD_INFO LoadInfo;
 #else
 			D3DX10_IMAGE_LOAD_INFO LoadInfo;
@@ -468,7 +468,7 @@ _DDS:
 
 			LoadInfo.pSrcInfo = &IMG;
 
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 			u32* swapped = dds_swap_red_blue(S->pointer(), S->length());
 			R_CHK(D3DX11CreateTextureFromMemory(
 				HW.pDevice,
@@ -521,7 +521,7 @@ _DDS:
 			img_loaded_lod = get_texture_load_lod(fn);
 
 			//	Inited to default by provided default constructor
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 			D3DX11_IMAGE_LOAD_INFO LoadInfo;
 #else
 			D3DX10_IMAGE_LOAD_INFO LoadInfo;
@@ -551,7 +551,7 @@ _DDS:
 			LoadInfo.pSrcInfo = &IMG;
 
          HRESULT textureLoadResult;
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 			u32* swapped = dds_swap_red_blue(S->pointer(), S->length());
             textureLoadResult = D3DX11CreateTextureFromMemory
 								(

@@ -42,7 +42,7 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(iRender_Visual* pVisual, Fvec
 	{
 		// Menu icons have no level lighting/projector and must not enter world passes.
 		// Do not stamp the world visibility marker: the same mesh can occur in several icons.
-		VERIFY(pVisual->shader._get());
+		VERIFY(xrRender_visual_shader(pVisual)._get());
 		mapSorted_Node* N = mapUI3DSorted.insertInAnyWay(Device.vCameraPosition.distance_to_sqr(Center));
 		N->val.ssa = 1.f;
 		N->val.pObject = nullptr;
@@ -69,8 +69,8 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(iRender_Visual* pVisual, Fvec
 	// Distortive geometry should be marked and R2 special-cases it
 	// a) Allow to optimize RT order
 	// b) Should be rendered to special distort buffer in another pass
-	VERIFY(pVisual->shader._get());
-	ShaderElement* sh_d = &*pVisual->shader->E[4];
+	VERIFY(xrRender_visual_shader(pVisual)._get());
+	ShaderElement* sh_d = &*xrRender_visual_shader(pVisual)->E[4];
 	if (RImplementation.o.distortion && sh_d && sh_d->flags.bDistort && pmask[sh_d->flags.iPriority / 2])
 	{
 		mapSorted_T& test = RI.val_fCustomFOV ? mapCustomFOVDistort : RI.val_bHUD ? mapHUDDistort : mapDistort;
@@ -93,7 +93,7 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(iRender_Visual* pVisual, Fvec
 	_MatrixItem item = {SSA, RI.val_pObject, pVisual, *RI.val_pTransform};
 	item.fov = RI.val_fCustomFOV;
 
-#if defined(USE_DX11) //  Redotix99: for 3D Shader Based Scopes 		
+#if (RENDER == R_R4) //  Redotix99: for 3D Shader Based Scopes 		
 	switch (sh->flags.iScopeLense) {	
 		case 0:
 			break;
@@ -146,7 +146,7 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(iRender_Visual* pVisual, Fvec
 				N->val.pObject = RI.val_pObject;
 				N->val.pVisual = pVisual;
 				N->val.Matrix = *RI.val_pTransform;
-				N->val.se = &*pVisual->shader->E[4]; // 4=L_special
+				N->val.se = &*xrRender_visual_shader(pVisual)->E[4]; // 4=L_special
 				N->val.fov = RI.val_fCustomFOV;
 			}
 #endif // RENDER!=R_R1
@@ -189,7 +189,7 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(iRender_Visual* pVisual, Fvec
 				N->val.pObject = RI.val_pObject;
 				N->val.pVisual = pVisual;
 				N->val.Matrix = *RI.val_pTransform;
-				N->val.se = &*pVisual->shader->E[4]; // 4=L_special
+				N->val.se = &*xrRender_visual_shader(pVisual)->E[4]; // 4=L_special
 				N->val.fov = RI.val_fCustomFOV;
 			}
 #endif	//	RENDER!=R_R1
@@ -228,7 +228,7 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(iRender_Visual* pVisual, Fvec
 				N_->val.pObject = RI.val_pObject;
 				N_->val.pVisual = pVisual;
 				N_->val.Matrix = *RI.val_pTransform;
-				N_->val.se = &*pVisual->shader->E[4];		// 4=L_special
+				N_->val.se = &*xrRender_visual_shader(pVisual)->E[4];		// 4=L_special
 				N_->val.fov = 0.f;
 			}
 #endif	//	RENDER!=R_R1
@@ -268,7 +268,7 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(iRender_Visual* pVisual, Fvec
 		N->val.pObject = RI.val_pObject;
 		N->val.pVisual = pVisual;
 		N->val.Matrix = *RI.val_pTransform;
-		N->val.se = &*pVisual->shader->E[4]; // 4=L_special
+		N->val.se = &*xrRender_visual_shader(pVisual)->E[4]; // 4=L_special
 		N->val.fov = RI.val_fCustomFOV;
 	}
 	if (sh->flags.bWmark && pmask_wmark)
@@ -294,7 +294,7 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(iRender_Visual* pVisual, Fvec
 
 
 #ifdef USE_RESOURCE_DEBUGGER
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 		mapMatrixVS::TNode*			Nvs		= map.insert		(pass.vs);
 		mapMatrixGS::TNode*			Ngs		= Nvs->val.insert	(pass.gs);
 		mapMatrixPS::TNode*			Nps		= Ngs->val.insert	(pass.ps);
@@ -303,7 +303,7 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(iRender_Visual* pVisual, Fvec
 		mapMatrixPS::TNode*			Nps		= Nvs->val.insert	(pass.ps);
 #endif	//	USE_DX10
 #else
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 		mapMatrixVS::TNode* Nvs = map.insert(&*pass.vs);
 		mapMatrixGS::TNode* Ngs = Nvs->val.insert(pass.gs->gs);
 		mapMatrixPS::TNode* Nps = Ngs->val.insert(pass.ps->ps);
@@ -313,7 +313,7 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(iRender_Visual* pVisual, Fvec
 #endif	//	USE_DX10
 #endif
 
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 #	ifdef USE_RESOURCE_DEBUGGER
 		Nps->val.hs = pass.hs;
 		Nps->val.ds = pass.ds;
@@ -341,7 +341,7 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(iRender_Visual* pVisual, Fvec
 				if (SSA > Ncs->val.ssa)
 				{
 					Ncs->val.ssa = SSA;
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 					if (SSA > Nps->val.mapCS.ssa)
 					{
 						Nps->val.mapCS.ssa = SSA;
@@ -350,7 +350,7 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(iRender_Visual* pVisual, Fvec
 					{
 						Nps->val.ssa = SSA;
 #endif
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 						if (SSA > Ngs->val.ssa)
 						{
 							Ngs->val.ssa = SSA;
@@ -358,7 +358,7 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(iRender_Visual* pVisual, Fvec
 						if (SSA > Nvs->val.ssa)
 						{
 							Nvs->val.ssa = SSA;
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 							}
 						}
 					}
@@ -404,8 +404,8 @@ void R_dsgraph_structure::r_dsgraph_insert_static(iRender_Visual* pVisual)
 	// Distortive geometry should be marked and R2 special-cases it
 	// a) Allow to optimize RT order
 	// b) Should be rendered to special distort buffer in another pass
-	VERIFY(pVisual->shader._get());
-	ShaderElement* sh_d = &*pVisual->shader->E[4];
+	VERIFY(xrRender_visual_shader(pVisual)._get());
+	ShaderElement* sh_d = &*xrRender_visual_shader(pVisual)->E[4];
 	if (RImplementation.o.distortion && sh_d && sh_d->flags.bDistort && pmask[sh_d->flags.iPriority / 2])
 	{
 		mapSorted_Node* N = mapDistort.insertInAnyWay(distSQ);
@@ -413,7 +413,7 @@ void R_dsgraph_structure::r_dsgraph_insert_static(iRender_Visual* pVisual)
 		N->val.pObject = NULL;
 		N->val.pVisual = pVisual;
 		N->val.Matrix = Fidentity;
-		N->val.se = &*pVisual->shader->E[4]; // 4=L_special
+		N->val.se = &*xrRender_visual_shader(pVisual)->E[4]; // 4=L_special
 	}
 
 	// Select shader
@@ -459,7 +459,7 @@ void R_dsgraph_structure::r_dsgraph_insert_static(iRender_Visual* pVisual)
 		N->val.pObject = NULL;
 		N->val.pVisual = pVisual;
 		N->val.Matrix = Fidentity;
-		N->val.se = &*pVisual->shader->E[4]; // 4=L_special
+		N->val.se = &*xrRender_visual_shader(pVisual)->E[4]; // 4=L_special
 	}
 	if (sh->flags.bWmark && pmask_wmark)
 	{
@@ -499,7 +499,7 @@ void R_dsgraph_structure::r_dsgraph_insert_static(iRender_Visual* pVisual)
 		//	mapNormalVS::TNode*			Nvs		= map.insert		(pass.vs);
 		//	mapNormalPS::TNode*			Nps		= Nvs->val.insert	(pass.ps);
 		//#else
-		//#if defined(USE_DX10) || defined(USE_DX11)
+		//#if defined(USE_DX10) || defined(R_R4)
 		//	mapNormalVS::TNode*			Nvs		= map.insert		(&*pass.vs);
 		//#else	//	USE_DX10
 		//	mapNormalVS::TNode*			Nvs		= map.insert		(pass.vs->vs);
@@ -508,7 +508,7 @@ void R_dsgraph_structure::r_dsgraph_insert_static(iRender_Visual* pVisual)
 		//#endif
 
 #ifdef USE_RESOURCE_DEBUGGER
-#	if defined(USE_DX10) || defined(USE_DX11)
+#	if (RENDER >= R_R3)
 		mapNormalVS::TNode*			Nvs		= map.insert		(pass.vs);
 		mapNormalGS::TNode*			Ngs		= Nvs->val.insert	(pass.gs);
 		mapNormalPS::TNode*			Nps		= Ngs->val.insert	(pass.ps);
@@ -517,7 +517,7 @@ void R_dsgraph_structure::r_dsgraph_insert_static(iRender_Visual* pVisual)
 		mapNormalPS::TNode*			Nps		= Nvs->val.insert	(pass.ps);
 #	endif	//	USE_DX10
 #else // USE_RESOURCE_DEBUGGER
-#	if defined(USE_DX10) || defined(USE_DX11)
+#	if (RENDER >= R_R3)
 		mapNormalVS::TNode* Nvs = map.insert(&*pass.vs);
 		mapNormalGS::TNode* Ngs = Nvs->val.insert(pass.gs->gs);
 		mapNormalPS::TNode* Nps = Ngs->val.insert(pass.ps->ps);
@@ -527,7 +527,7 @@ void R_dsgraph_structure::r_dsgraph_insert_static(iRender_Visual* pVisual)
 #	endif	//	USE_DX10
 #endif // USE_RESOURCE_DEBUGGER
 
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 #	ifdef USE_RESOURCE_DEBUGGER
 		Nps->val.hs = pass.hs;
 		Nps->val.ds = pass.ds;
@@ -556,7 +556,7 @@ void R_dsgraph_structure::r_dsgraph_insert_static(iRender_Visual* pVisual)
 				if (SSA > Ncs->val.ssa)
 				{
 					Ncs->val.ssa = SSA;
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 					if (SSA > Nps->val.mapCS.ssa)
 					{
 						Nps->val.mapCS.ssa = SSA;
@@ -567,7 +567,7 @@ void R_dsgraph_structure::r_dsgraph_insert_static(iRender_Visual* pVisual)
 #endif
 						//	if (SSA>Nvs->val.ssa)		{ Nvs->val.ssa = SSA;
 						//	} } } } }
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 						if (SSA > Ngs->val.ssa)
 						{
 							Ngs->val.ssa = SSA;
@@ -575,7 +575,7 @@ void R_dsgraph_structure::r_dsgraph_insert_static(iRender_Visual* pVisual)
 						if (SSA > Nvs->val.ssa)
 						{
 							Nvs->val.ssa = SSA;
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 							}
 						}
 					}

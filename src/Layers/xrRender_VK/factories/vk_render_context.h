@@ -79,6 +79,7 @@ struct vk_render_context
     void clear_missing_vfs_dds() noexcept;
     terrain_detail_textures load_terrain_details(std::array<std::string, 5> names);
     void clear_terrain_details() noexcept;
+    static bool read_vfs_ogf(char const* name, ogf_model& model);
     gpu_ogf_model upload_vfs_ogf(char const* name);
     decoded_vfs_ogf decode_vfs_ogf(char const* name, std::unordered_set<std::string>* skip_texture_keys = nullptr);
     gpu_ogf_model upload_decoded_ogf(decoded_vfs_ogf const& decoded);
@@ -102,6 +103,7 @@ struct vk_render_context
     };
 
     bool initialized = false;
+    std::string last_init_error;
     std::atomic<bool> in_frame{false};
     bool async_capture_active = false;
     u32 width = 1280;

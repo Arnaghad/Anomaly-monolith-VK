@@ -5,7 +5,7 @@
 #include "../xrRender/tga.h"
 #include "../../xrEngine/xrImage_Resampler.h"
 
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 #include "D3DX10tex.h"
 #endif	//	USE_DX10
 
@@ -45,7 +45,7 @@ IC void MouseRayFromPoint(Fvector& direction, int x, int y, Fmatrix& m_CamMat)
 
 extern int ps_r4_hdr10_on;
 
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 void CRender::ScreenshotImpl(ScreenshotMode mode, LPCSTR name, CMemoryWriter* memory_writer)
 {
 	// demonized: Disable screenshots if HDR is enabled
@@ -79,7 +79,7 @@ void CRender::ScreenshotImpl(ScreenshotMode mode, LPCSTR name, CMemoryWriter* me
 
 			//	D3DX10_TEXTURE_LOAD_INFO *pLoadInfo
 
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 			CHK_DX(D3DX11LoadTextureFromTexture(HW.pContext, pSrcTexture,
 				NULL, pSrcSmallTexture ));
 #else
@@ -89,7 +89,7 @@ void CRender::ScreenshotImpl(ScreenshotMode mode, LPCSTR name, CMemoryWriter* me
 
 			// save (logical & physical)
 			ID3DBlob* saved = 0;
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 			HRESULT hr = D3DX11SaveTextureToMemory(HW.pContext, pSrcSmallTexture, D3DX11_IFF_DDS, &saved, 0);
 #else
 			HRESULT hr = D3DX10SaveTextureToMemory(pSrcSmallTexture, D3DX10_IFF_DDS, &saved, 0);
@@ -128,7 +128,7 @@ void CRender::ScreenshotImpl(ScreenshotMode mode, LPCSTR name, CMemoryWriter* me
 
 			//	D3DX10_TEXTURE_LOAD_INFO *pLoadInfo
 
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 			CHK_DX(D3DX11LoadTextureFromTexture(HW.pContext, pSrcTexture,
 				NULL, pSrcSmallTexture ));
 #else
@@ -137,7 +137,7 @@ void CRender::ScreenshotImpl(ScreenshotMode mode, LPCSTR name, CMemoryWriter* me
 #endif
 			// save (logical & physical)
 			ID3DBlob* saved = 0;
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 			HRESULT hr = D3DX11SaveTextureToMemory(HW.pContext, pSrcSmallTexture, D3DX11_IFF_DDS, &saved, 0);
 #else
 			HRESULT hr = D3DX10SaveTextureToMemory(pSrcSmallTexture, D3DX10_IFF_DDS, &saved, 0);
@@ -172,7 +172,7 @@ void CRender::ScreenshotImpl(ScreenshotMode mode, LPCSTR name, CMemoryWriter* me
 			xr_sprintf(buf, sizeof(buf), "ss_%s_%s_(%s).%s", Core.UserName, timestamp(t_stemp),
 				(g_pGameLevel) ? g_pGameLevel->name().c_str() : "mainmenu", ps_r_screenshot_token == 0 ? "jpg" : (ps_r_screenshot_token == 1 ? "png" : "tga"));
 			ID3DBlob* saved = 0;
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 			CHK_DX(D3DX11SaveTextureToMemory(HW.pContext, pSrcTexture, ps_r_screenshot_token == 0 ? D3DX11_IFF_JPG : (ps_r_screenshot_token == 1 ? D3DX11_IFF_PNG : D3DX11_IFF_BMP), &saved, 0));
 #else
 			CHK_DX(D3DX10SaveTextureToMemory( pSrcTexture, ps_r_screenshot_token == 0 ? D3DX10_IFF_JPG : (ps_r_screenshot_token == 1 ? D3DX10_IFF_PNG : D3DX10_IFF_BMP), &saved, 0));
@@ -196,7 +196,7 @@ void CRender::ScreenshotImpl(ScreenshotMode mode, LPCSTR name, CMemoryWriter* me
 		HW.pContext->CopyResource(pTex, pSrcTexture);
 
 		D3D_MAPPED_TEXTURE2D MappedData;
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 		HW.pContext->Map(pTex, 0, D3D_MAP_READ, 0, &MappedData);
 #else
 		pTex->Map(0, D3D_MAP_READ, 0, &MappedData);
@@ -215,7 +215,7 @@ void CRender::ScreenshotImpl(ScreenshotMode mode, LPCSTR name, CMemoryWriter* me
 
 		u32* data = (u32*)xr_malloc(Device.dwHeight * Device.dwHeight * 4);
 		imf_Process(data, Device.dwHeight, Device.dwHeight, (u32*)MappedData.pData, Device.dwWidth, Device.dwHeight, imf_lanczos3);
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 		HW.pContext->Unmap(pTex, 0);
 #else
 		pTex->Unmap(0);
@@ -434,7 +434,7 @@ void CRender::ScreenshotAsyncBegin()
 	m_bMakeAsyncSS = true;
 }
 
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 
 void CRender::ScreenshotAsyncEnd(CMemoryWriter& memory_writer)
 {
@@ -445,7 +445,7 @@ void CRender::ScreenshotAsyncEnd(CMemoryWriter& memory_writer)
 
 	D3D_MAPPED_TEXTURE2D MappedData;
 
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 	HW.pContext->Map(pTex, 0, D3D_MAP_READ, 0, &MappedData);
 #else
 	pTex->Map(0, D3D_MAP_READ, 0, &MappedData);
@@ -471,7 +471,7 @@ void CRender::ScreenshotAsyncEnd(CMemoryWriter& memory_writer)
 		memory_writer.w(MappedData.pData, (Device.dwWidth * Device.dwHeight) * 4);
 	}
 
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 	HW.pContext->Unmap(pTex, 0);
 #else
 	pTex->Unmap(0);
@@ -568,7 +568,7 @@ void DoAsyncScreenshot()
 }
 
 // Antglobes: Export Screenshot Func + variable resolution & encoding
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 void CRender::TakeScreenshot(LPCSTR path, Fvector2 dimensions, iEncoding encoding)
 {
 	// demonized: Disable screenshots if HDR is enabled
@@ -641,7 +641,7 @@ void CRender::TakeScreenshot(LPCSTR path, Fvector2 dimensions, iEncoding encodin
 
 	//	D3DX10_TEXTURE_LOAD_INFO *pLoadInfo
 
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 	CHK_DX(D3DX11LoadTextureFromTexture(HW.pContext, pSrcTexture,
 		NULL, pSrcSmallTexture));
 #else
@@ -653,7 +653,7 @@ void CRender::TakeScreenshot(LPCSTR path, Fvector2 dimensions, iEncoding encodin
 
 	// save (logical & physical)
 	ID3DBlob* saved = 0;
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 	HRESULT hr = D3DX11SaveTextureToMemory(HW.pContext, pSrcSmallTexture, D3DX11_IFF_DDS, &saved, 0);
 #else
 	HRESULT hr = D3DX10SaveTextureToMemory(pSrcSmallTexture, D3DX10_IFF_DDS, &saved, 0);

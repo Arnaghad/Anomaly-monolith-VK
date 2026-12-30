@@ -65,6 +65,7 @@ public:
 	virtual void OnAssetsChanged() = 0;
 
 	virtual bool SwitchOutputMonitor(u64 targetMonitorHandle, const xray::pal::native_surface_handle& surface, u32 g_screenmode, u32& vidModeW, u32& vidModeH) { return false; }
+	virtual const char* GetLastCreateError() const { return nullptr; }
 
 #if XRAY_PLATFORM_WINDOWS
 	inline void Reset(HWND hWnd, u32& dwWidth, u32& dwHeight, float& fWidth_2, float& fHeight_2)

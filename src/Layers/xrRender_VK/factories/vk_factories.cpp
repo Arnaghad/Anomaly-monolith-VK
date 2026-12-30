@@ -605,7 +605,8 @@ void vkUIRender::CacheSetCullMode(CullMode) {}
 
 void vkFontRender::Initialize(LPCSTR cShader, LPCSTR cTexture)
 {
-    m_shader.create(cShader, cTexture);
+    string_path resolved;
+    m_shader.create(cShader, m_atlas.select(cTexture, resolved));
 }
 
 void vkFontRender::OnRender(CGameFont& owner)
@@ -623,7 +624,7 @@ void vkFontRender::Draw(vk_render_context& ctx, CGameFont& owner, LPCSTR texture
         return;
     float const texel_x = 1.0f / float(atlas.width);
     float const texel_y = 1.0f / float(atlas.height);
-    float const uv_height = owner.fHeight * texel_y;
+    float const uv_height = (m_atlas.glyphs.empty() ? owner.fHeight : m_atlas.height) * texel_y;
 
     std::vector<ui_vertex> vertices;
     vertices.reserve(owner.strings.size() * 16 * 6);
@@ -645,8 +646,7 @@ void vkFontRender::Draw(vk_render_context& ctx, CGameFont& owner, LPCSTR texture
             float width = multibyte ? owner.SizeOf_(wide) : owner.SizeOf_(line.string);
             if (!fis_zero(owner.GetHeight()))
                 width *= line.height / owner.GetHeight();
-            x -= line.align == CGameFont::alCenter ? float(iFloor(width * 0.5f)) * g_current_font_scale.x
-                                                  : float(iFloor(width));
+            x -= (line.align == CGameFont::alCenter ? float(iFloor(width * 0.5f)) : float(iFloor(width))) * g_current_font_scale.x;
         }
 
         float r, g, b, a;
@@ -654,8 +654,9 @@ void vkFontRender::Draw(vk_render_context& ctx, CGameFont& owner, LPCSTR texture
         for (int i = 0; i < length; ++i)
         {
             u16 const ch = multibyte ? wide[i + 1] : static_cast<u8>(line.string[i]);
-            auto const& tc = owner.GetCharTC(ch);
-            float const width = tc.z * scale * g_current_font_scale.x;
+            auto const& metrics = owner.GetCharTC(ch);
+            auto const& tc = m_atlas.glyphs.empty() ? metrics : m_atlas.glyphs[ch];
+            float const width = metrics.z * scale * g_current_font_scale.x;
             if (width > 0.0f)
             {
                 float const u = tc.x * texel_x;
@@ -670,7 +671,7 @@ void vkFontRender::Draw(vk_render_context& ctx, CGameFont& owner, LPCSTR texture
             }
             x += width * owner.vInterval.x;
             if (multibyte)
-                x += IsNeedSpaceCharacter(ch) ? owner.fXStep - 2.0f : -2.0f;
+                x += (IsNeedSpaceCharacter(ch) ? owner.fXStep - 2.0f : -2.0f) * scale * g_current_font_scale.x;
         }
     }
 
@@ -1117,11 +1118,19 @@ void vkRenderDeviceRender::Create(const xray::pal::native_surface_handle& surfac
         m_owns_vid_modes = true;
     }
 #endif
+    m_last_create_error.clear();
     auto& ctx = vk_render_context::instance();
     ctx.width = dwWidth ? dwWidth : 1280u;
     ctx.height = dwHeight ? dwHeight : 720u;
     if (!ctx.initialize(surface))
-        FATAL("R5 Vulkan initialization failed");
+    {
+        m_last_create_error = !ctx.last_init_error.empty()
+            ? ctx.last_init_error
+            : "R5 Vulkan initialization failed";
+        Msg("! R5: %s", m_last_create_error.c_str());
+        FlushLog();
+        return;
+    }
 #ifndef _WIN32
     // Wayland cannot grant keyboard focus until a buffer has been presented.
     // The main loop normally only renders while focused.

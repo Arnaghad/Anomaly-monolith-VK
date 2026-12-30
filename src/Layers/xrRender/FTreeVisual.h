@@ -1,3 +1,5 @@
+#ifndef FTreeVisualH
+#define FTreeVisualH
 #pragma once
 
 // refs
@@ -66,3 +68,4 @@ private:
 
 const int FTreeVisual_tile = 16;
 const int FTreeVisual_quant = 32768 / FTreeVisual_tile;
+#endif

@@ -135,7 +135,7 @@ public:
     vk_game_scene& operator=(vk_game_scene const&) = delete;
 
     static level_data read_level(IReader& reader);
-    u32 upload_level(level_data const& input);
+    u32 upload_level(level_data const& input, shared_str const& level_name);
     void set_level_details(grass_level_data&& details);
     void unload();
 
@@ -200,6 +200,7 @@ public:
         rhi::rhi_texture_handle scene_depth_tex, float time_sec, u32 viewport_w, u32 viewport_h);
     bool has_visible_water() const noexcept;
     bool has_visible_grass() const noexcept;
+    bool has_hud_overlays() const noexcept { return !m_hud.instances.empty() || !m_cam.instances.empty(); }
     void render_world_only(scene_camera const& camera, scene_lighting const& lighting);
     void render_hud_overlays(float const view[16], float const proj_hud[16], float const proj_cam[16],
         scene_lighting const& hud_lighting);
@@ -296,6 +297,7 @@ private:
 
     vk_render_context& m_context;
     gpu_level_scene m_level;
+    shared_str m_bar_guard_door;
     gpu_level_scene m_visible;
     std::unordered_map<std::string, gpu_ogf_model> m_models;
     std::unordered_set<std::string> m_unavailable_textures;
@@ -330,6 +332,7 @@ private:
     instance_queue m_ui3d;
     std::vector<vk_shadow_caster_draw> m_shadow_casters;
     std::vector<vk_shadow_caster_draw> m_shadow_casters_far;
+    std::vector<vk_shadow_caster_draw> m_shadow_casters_far_dyn;
     std::array<std::vector<secondary_draw_cmd>, vk_secondary_recorder::BUCKET_COUNT> m_buckets;
     std::vector<VkCommandBuffer> m_recorded_cmds;
 
@@ -425,7 +428,11 @@ private:
     float m_sun_far_center[3] = {};
     float m_sun_far_dir[3] = {};
     float m_sun_far_half = 0.0f;
+    float m_sun_far_view1[16] = {};
+    float m_sun_far_proj1[16] = {};
     float m_sun_far_vp1[16] = {};
+    rhi::rhi_texture_handle m_sun_far_static_cache = RHI_INVALID_HANDLE;
+    u32 m_sun_far_static_cache_size = 0;
     u32 m_sun_far_tile_size = 0;
     bool m_sun_far_small_aref = false;
     bool m_sun_far_optimized = false;

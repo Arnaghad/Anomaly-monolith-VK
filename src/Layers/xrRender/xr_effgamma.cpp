@@ -1,7 +1,7 @@
 #include "stdafx.h"
 #include "xr_effgamma.h"
 
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 
 void CGammaControl::Update()
 {

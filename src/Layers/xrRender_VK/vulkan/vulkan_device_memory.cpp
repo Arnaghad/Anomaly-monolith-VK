@@ -18,6 +18,10 @@ VkDeviceSize align_up(VkDeviceSize value, VkDeviceSize alignment) noexcept
 
 VkDeviceSize vulkan_backend::device_slab_size() const noexcept
 {
+    bool const tight_vram = m_is_discrete_gpu && m_device_local_memory_bytes > 0
+        && m_device_local_memory_bytes <= 6ull * 1024ull * 1024ull * 1024ull;
+    if (tight_vram)
+        return 64ull * 1024ull * 1024ull;
     return m_is_discrete_gpu ? (128ull * 1024ull * 1024ull) : (32ull * 1024ull * 1024ull);
 }
 
@@ -28,6 +32,10 @@ VkDeviceSize vulkan_backend::host_slab_size() const noexcept
 
 VkDeviceSize vulkan_backend::dedicated_alloc_threshold() const noexcept
 {
+    bool const tight_vram = m_is_discrete_gpu && m_device_local_memory_bytes > 0
+        && m_device_local_memory_bytes <= 6ull * 1024ull * 1024ull * 1024ull;
+    if (tight_vram)
+        return 16ull * 1024ull * 1024ull;
     return m_is_discrete_gpu ? (32ull * 1024ull * 1024ull) : (16ull * 1024ull * 1024ull);
 }
 
@@ -315,6 +323,82 @@ void vulkan_backend::free_submemory(VkDeviceMemory memory, VkDeviceSize offset, 
     }
 }
 
+void vulkan_backend::release_empty_slabs() noexcept
+{
+    for (auto& slab : m_memory_slabs)
+    {
+        if (slab.memory == VK_NULL_HANDLE || slab.live_count != 0)
+            continue;
+        if (slab.mapped)
+            vkUnmapMemory(m_device, slab.memory);
+        free_memory(slab.memory);
+        slab = {};
+    }
+}
+
+VkResult vulkan_backend::allocate_device_submemory(
+    VkMemoryRequirements const& req, bool is_image, bool allow_system_fallback,
+    VkDeviceMemory& out_memory, VkDeviceSize& out_offset, VkDeviceSize& out_size, u32& out_slab, void*& out_mapped)
+{
+    uint32_t const dev_type = find_memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    VkResult r = allocate_submemory(req, dev_type, is_image, false, out_memory, out_offset, out_size, out_slab, out_mapped);
+    if (r == VK_ERROR_OUT_OF_DEVICE_MEMORY)
+    {
+        collect_retired(false);
+        release_empty_slabs();
+        VkMemoryAllocateInfo info = {};
+        info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+        info.allocationSize = req.size;
+        info.memoryTypeIndex = dev_type;
+        r = allocate_memory(info, out_memory);
+        if (r == VK_SUCCESS)
+        {
+            out_offset = 0;
+            out_size = req.size;
+            out_slab = UINT32_MAX;
+            out_mapped = nullptr;
+            ++m_memory_statistics.suballocations;
+            ++m_memory_statistics.live_suballocations;
+        }
+    }
+    if (r == VK_ERROR_OUT_OF_DEVICE_MEMORY && allow_system_fallback)
+    {
+        uint32_t fallback_type = UINT32_MAX;
+        for (uint32_t i = 0; i < m_memory_properties.memoryTypeCount; ++i)
+        {
+            if (!(req.memoryTypeBits & (1u << i)) || i == dev_type)
+                continue;
+            fallback_type = i;
+            if (!(m_memory_properties.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT))
+                break;
+        }
+        if (fallback_type != UINT32_MAX)
+        {
+            VkMemoryAllocateInfo info = {};
+            info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+            info.allocationSize = req.size;
+            info.memoryTypeIndex = fallback_type;
+            r = allocate_memory(info, out_memory);
+            if (r == VK_SUCCESS)
+            {
+                out_offset = 0;
+                out_size = req.size;
+                out_slab = UINT32_MAX;
+                out_mapped = nullptr;
+                ++m_memory_statistics.suballocations;
+                ++m_memory_statistics.live_suballocations;
+                if (!m_logged_system_ram_fallback)
+                {
+                    m_logged_system_ram_fallback = true;
+                    diagnostic("warning", "DEVICE_LOCAL VRAM exhausted; spilling resource allocation (%llu KiB) to system RAM",
+                        static_cast<unsigned long long>(req.size / 1024ull));
+                }
+            }
+        }
+    }
+    return r;
+}
+
 void vulkan_backend::cleanup_memory_slabs() noexcept
 {
     for (auto& slab : m_memory_slabs)
@@ -359,7 +443,9 @@ void vulkan_backend::warm_streaming_pools() noexcept
             }
         }
 
-        if (m_is_discrete_gpu)
+        bool const tight_vram = m_is_discrete_gpu && m_device_local_memory_bytes > 0
+            && m_device_local_memory_bytes <= 6ull * 1024ull * 1024ull * 1024ull;
+        if (m_is_discrete_gpu && !tight_vram)
         {
             auto warm_device_slab = [&](bool is_image, VkDeviceSize min_free_headroom, VkDeviceSize alloc_cap)
             {

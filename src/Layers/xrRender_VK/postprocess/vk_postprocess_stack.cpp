@@ -602,9 +602,8 @@ vk_render_target_pair::~vk_render_target_pair()
 bool vk_render_target_pair::create(vulkan_backend& backend, u32 width, u32 height, bool with_depth, rhi::format color_format, u32 samples)
 {
     destroy();
-    m_backend = &backend;
-    m_width = std::max(1u, width);
-    m_height = std::max(1u, height);
+    u32 const safe_w = std::max(1u, width);
+    u32 const safe_h = std::max(1u, height);
 
     u32 desired = backend.clamp_msaa_samples(samples);
     while (desired > 1u
@@ -613,51 +612,67 @@ bool vk_render_target_pair::create(vulkan_backend& backend, u32 width, u32 heigh
     {
         desired >>= 1u;
     }
-    m_samples = std::max(1u, desired);
 
-    rhi::texture_desc cdesc;
-    cdesc.type = rhi::texture_type::type_2d;
-    cdesc.width = m_width;
-    cdesc.height = m_height;
-    cdesc.pixel_format = color_format;
-    cdesc.usage = rhi::texture_usage::render_target;
-    cdesc.samples = 1;
-    m_color = backend.create_texture(cdesc, {});
-
-    if (m_samples > 1u)
+    u64 const vram = backend.device_local_memory_bytes();
+    if (desired > 1u && vram > 0)
     {
-        rhi::texture_desc msaa_cdesc = cdesc;
-        msaa_cdesc.samples = m_samples;
-        m_msaa_color = backend.create_texture(msaa_cdesc, {});
+        u64 const bpp = (color_format == rhi::format::r16g16b16a16_float ? 8ull : 4ull) + (with_depth ? 4ull : 0ull);
+        u64 const max_msaa_bytes = vram / 12ull;
+        while (desired > 1u && u64(safe_w) * u64(safe_h) * bpp * desired > max_msaa_bytes)
+            desired >>= 1u;
     }
 
-    if (with_depth)
+    for (u32 try_samples = std::max(1u, desired); ; try_samples >>= 1u)
     {
-        rhi::texture_desc ddesc;
-        ddesc.type = rhi::texture_type::type_2d;
-        ddesc.width = m_width;
-        ddesc.height = m_height;
-        ddesc.pixel_format = rhi::format::d32_float;
-        ddesc.usage = rhi::texture_usage::depth_stencil;
-        ddesc.samples = 1;
-        m_depth = backend.create_texture(ddesc, {});
+        m_backend = &backend;
+        m_width = safe_w;
+        m_height = safe_h;
+        m_samples = try_samples;
+
+        rhi::texture_desc cdesc;
+        cdesc.type = rhi::texture_type::type_2d;
+        cdesc.width = m_width;
+        cdesc.height = m_height;
+        cdesc.pixel_format = color_format;
+        cdesc.usage = rhi::texture_usage::render_target;
+        cdesc.samples = 1;
+        m_color = backend.create_texture(cdesc, {});
 
         if (m_samples > 1u)
         {
-            rhi::texture_desc msaa_ddesc = ddesc;
-            msaa_ddesc.samples = m_samples;
-            m_msaa_depth = backend.create_texture(msaa_ddesc, {});
+            rhi::texture_desc msaa_cdesc = cdesc;
+            msaa_cdesc.samples = m_samples;
+            m_msaa_color = backend.create_texture(msaa_cdesc, {});
         }
-    }
 
-    bool const ok_msaa = (m_samples <= 1u)
-        || (m_msaa_color != RHI_INVALID_HANDLE && (!with_depth || m_msaa_depth != RHI_INVALID_HANDLE));
-    if (m_color == RHI_INVALID_HANDLE || (with_depth && m_depth == RHI_INVALID_HANDLE) || !ok_msaa)
-    {
+        if (with_depth)
+        {
+            rhi::texture_desc ddesc;
+            ddesc.type = rhi::texture_type::type_2d;
+            ddesc.width = m_width;
+            ddesc.height = m_height;
+            ddesc.pixel_format = rhi::format::d32_float;
+            ddesc.usage = rhi::texture_usage::depth_stencil;
+            ddesc.samples = 1;
+            m_depth = backend.create_texture(ddesc, {});
+
+            if (m_samples > 1u)
+            {
+                rhi::texture_desc msaa_ddesc = ddesc;
+                msaa_ddesc.samples = m_samples;
+                m_msaa_depth = backend.create_texture(msaa_ddesc, {});
+            }
+        }
+
+        bool const ok_msaa = (m_samples <= 1u)
+            || (m_msaa_color != RHI_INVALID_HANDLE && (!with_depth || m_msaa_depth != RHI_INVALID_HANDLE));
+        if (m_color != RHI_INVALID_HANDLE && (!with_depth || m_depth != RHI_INVALID_HANDLE) && ok_msaa)
+            return true;
+
         destroy();
-        return false;
+        if (try_samples <= 1u)
+            return false;
     }
-    return true;
 }
 
 void vk_render_target_pair::destroy() noexcept
@@ -933,6 +948,40 @@ void vk_render_target_pair::begin_pass_with_read_only_depth(
         rp.depth.clear_depth = 1.0f;
     }
     m_backend->begin_render_pass(rp);
+}
+
+void vk_render_target_pair::begin_pass_with_cleared_depth(
+    rhi::rhi_texture_handle external_depth,
+    bool preserve_color)
+{
+    if (!m_backend || m_color == RHI_INVALID_HANDLE)
+        return;
+
+    m_backend->transition_texture(m_color, rhi::resource_state::render_target);
+    if (external_depth != RHI_INVALID_HANDLE)
+        m_backend->transition_texture(external_depth, rhi::resource_state::depth_write);
+
+    rhi::render_pass_desc rp;
+    rhi::color_attachment ca;
+    ca.texture = m_color;
+    ca.load = preserve_color ? rhi::attachment_load::load : rhi::attachment_load::clear;
+    ca.store = rhi::attachment_store::store;
+    ca.clear[0] = 0.0f;
+    ca.clear[1] = 0.0f;
+    ca.clear[2] = 0.0f;
+    ca.clear[3] = 1.0f;
+    rp.colors.push_back(ca);
+
+    if (external_depth != RHI_INVALID_HANDLE)
+    {
+        rp.depth.texture = external_depth;
+        rp.depth.load = rhi::attachment_load::clear;
+        rp.depth.store = rhi::attachment_store::store;
+        rp.depth.clear_depth = 1.0f;
+    }
+    m_backend->begin_render_pass(rp);
+    m_backend->set_viewport(0.0f, 0.0f, static_cast<float>(m_width), static_cast<float>(m_height));
+    m_backend->set_scissor(0, 0, m_width, m_height);
 }
 
 void vk_render_target_pair::end_pass_for_sampling()

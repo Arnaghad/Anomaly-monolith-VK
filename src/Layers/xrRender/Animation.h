@@ -1,3 +1,5 @@
+#ifndef AnimationH
+#define AnimationH
 #pragma once
 
 #include	"KinematicAnimatedDefs.h"
@@ -49,3 +51,4 @@ namespace animation
 		}
 	};
 };
+#endif

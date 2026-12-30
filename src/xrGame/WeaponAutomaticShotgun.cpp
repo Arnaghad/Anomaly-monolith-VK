@@ -10,6 +10,9 @@
 
 #include "HudItem.h"
 #include "xrServer_Objects_ALife_Items.h"
+#ifdef XRAY_ENABLE_XRRAZOM
+#include "xrRazom/bridge/xrr_bridge_player.h"
+#endif
 
 CWeaponAutomaticShotgun::CWeaponAutomaticShotgun()
 {
@@ -240,6 +243,13 @@ void CWeaponAutomaticShotgun::OnStateSwitch(u32 S, u32 oldState)
 
 void CWeaponAutomaticShotgun::PlaySoundShot()
 {
+#ifdef XRAY_ENABLE_XRRAZOM
+	if (xrr::is_remote_authored(H_Parent()))
+	{
+		inherited::PlaySoundShot();
+		return;
+	}
+#endif
 	// Temp fix for shotguns last shot
 	if (iAmmoElapsed > 1 || !HudAnimationExist("anm_shot_l"))
 	{

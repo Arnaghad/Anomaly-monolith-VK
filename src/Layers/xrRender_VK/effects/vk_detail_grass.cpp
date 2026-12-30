@@ -381,6 +381,140 @@ float3 rotate_y_inv(float3 v, float a)
     return float3(v.x * c - v.z * s, v.y, v.x * s + v.z * c);
 }
 
+float pow075(float x)
+{
+    float s = sqrt(max(x, 0.0f));
+    return s * sqrt(s);
+}
+
+#if USE_SUN_SHADOW
+float sample_local_shadow(uint index, float3 to_light, float3 geom_normal, float slope, float inv_range, bool spot)
+{
+    uint face = 0;
+    float3 forward = light_dir_cone[index].xyz;
+    float tan_half_fov = 1.0f;
+    if (spot)
+    {
+        float c = light_dir_cone[index].w;
+        tan_half_fov = sqrt(1.0f - c * c) / c;
+    }
+
+    float4 layout = local_shadow_layout[index];
+    float tile_scale = layout.z;
+    float texel = shadow_params.w;
+    float border = 2.0f * texel;
+    float usable_scale = max(tile_scale - 2.0f * border, texel);
+    float dist = length(to_light);
+    float world_texel = (2.0f * dist * tan_half_fov * texel) / usable_scale;
+    float normal_bias = clamp(max(0.015f + 0.025f * slope, world_texel * (0.75f + 1.25f * slope)), 0.015f, 0.12f);
+    float3 offset = geom_normal * normal_bias - to_light;
+
+    if (!spot)
+    {
+        float3 a = abs(offset);
+        if (a.x >= max(a.y, a.z))
+        {
+            face = offset.x < 0.0f ? 1u : 0u;
+            forward = float3(sign(offset.x), 0.0f, 0.0f);
+        }
+        else if (a.y >= a.z)
+        {
+            face = offset.y < 0.0f ? 3u : 2u;
+            forward = float3(0.0f, sign(offset.y), 0.0f);
+        }
+        else
+        {
+            face = offset.z < 0.0f ? 5u : 4u;
+            forward = float3(0.0f, 0.0f, sign(offset.z));
+        }
+    }
+
+    float z = dot(offset, forward);
+    float near_z = layout.y > 0.0f ? layout.y : min(0.06f, 0.1f / inv_range);
+    if (z <= near_z)
+        return 1.0f;
+
+    float3 up = abs(forward.y) < 0.98f ? float3(0.0f, 1.0f, 0.0f) : float3(0.0f, 0.0f, 1.0f);
+    float3 right = normalize(cross(up, forward));
+    up = cross(forward, right);
+    float2 uv = 0.5f + float2(dot(offset, right), -dot(offset, up)) * (0.5f / (tan_half_fov * z));
+
+    uint tile = (uint)layout.x + face;
+    uint columns = max((uint)round(1.0f / max(tile_scale, 1e-4f)), 1u);
+    float2 base = float2(tile % columns, tile / columns) * tile_scale + float2(0.0f, layout.w);
+    float inset = 0.5f * texel;
+    float2 lookup = base + border + uv * (tile_scale - 2.0f * border);
+    float2 low = base + inset;
+    float2 high = base + tile_scale - inset;
+    float depth = (1.0f - near_z / max(near_z, z - 0.02f)) / (1.0f - near_z * inv_range);
+    if (dist > 12.0f)
+        return g_shadow_atlas.SampleCmpLevelZero(g_shadow_cmp, clamp(lookup, low, high), depth);
+    float sum = 0.0f;
+    [unroll]
+    for (int y = -1; y <= 1; y += 2)
+    {
+        [unroll]
+        for (int x = -1; x <= 1; x += 2)
+        {
+            float2 tap = clamp(lookup + float2(x, y) * (0.5f * texel), low, high);
+            sum += g_shadow_atlas.SampleCmpLevelZero(g_shadow_cmp, tap, depth);
+        }
+    }
+    return sum * 0.25f;
+}
+#endif
+
+float3 eval_grass_dynamic_lights(float3 world_pos, float3 n)
+{
+    uint mask = asuint(volume_params.w);
+    if (mask == 0u)
+        return 0.0f;
+#if USE_SUN_SHADOW
+    uint shadow_mask = asuint(r4_params.w);
+#endif
+    float3 sum = 0.0f;
+    while (mask != 0u)
+    {
+        uint i = firstbitlow(mask);
+        mask &= mask - 1u;
+        float inv_range = light_pos_range[i].w;
+        float light_type = light_color_type[i].w;
+        if (inv_range <= 0.0f || light_type < 0.5f)
+            continue;
+        float3 to_light = light_pos_range[i].xyz - world_pos;
+        float distance_squared = dot(to_light, to_light);
+        float inv_attenuation_range = inv_range / 0.95f;
+        float att = saturate(1.0f - distance_squared * inv_attenuation_range * inv_attenuation_range);
+        if (att <= 0.0005f)
+            continue;
+        att *= att;
+
+        float3 ldir = to_light * rsqrt(max(distance_squared, 1e-8f));
+        bool spot = light_type > 1.5f;
+        if (spot)
+        {
+            float cos_ang = dot(-ldir, light_dir_cone[i].xyz);
+            float cos_outer = light_dir_cone[i].w;
+            float cos_inner = lerp(cos_outer, 1.0f, 0.25f);
+            att *= smoothstep(cos_outer, cos_inner, cos_ang);
+        }
+        // Wrapped two-sided foliage diffuse so horizontal lights illuminate upright blades.
+        float ndotl = saturate(dot(n, ldir) * 0.5f + 0.5f);
+        if (att <= 0.0f || ndotl <= 0.0f)
+            continue;
+
+#if USE_SUN_SHADOW
+        if ((shadow_mask & (1u << i)) != 0u)
+        {
+            float3 bias_nrm = normalize(ldir + float3(0.0f, 0.35f, 0.0f));
+            att *= sample_local_shadow(i, to_light, bias_nrm, 0.25f, inv_range, spot);
+        }
+#endif
+        sum += light_color_type[i].rgb * (att * pow075(ndotl));
+    }
+    return sum;
+}
+
 #if USE_SUN_SHADOW
 float sample_shadow_cascade(float3 biased_pos, row_major float4x4 vp, float4 sp, float bias, out float out_edge)
 {
@@ -504,7 +638,8 @@ float4 main(PSIn input) : SV_Target0
     {
         if (tex.a < 0.35f)
             discard;
-        float3 lit = ambient_color.rgb + light_color.rgb;
+        float3 dyn = eval_grass_dynamic_lights(input.world_pos, float3(0.0f, 1.0f, 0.0f));
+        float3 lit = ambient_color.rgb + light_color.rgb + dyn;
         return float4(tex.rgb * input.color.rgb * lit, 1.0f);
     }
 
@@ -576,13 +711,13 @@ float4 main(PSIn input) : SV_Target0
         fog = saturate(fog);
     }
 
+    float3 shadow_pos = float3(input.world_pos.x - input.lighting.z, input.world_pos.y, input.world_pos.z - input.lighting.w);
     float baked_sun = saturate(input.lighting.y);
 #if USE_SUN_SHADOW
     float shadow_fade = (1.0f - smoothstep(32.0f, 70.0f, dist)) * (1.0f - smoothstep(0.20f, 0.60f, fog));
     float sun_vis = baked_sun;
     if (shadow_fade > 0.001f)
     {
-        float3 shadow_pos = float3(input.world_pos.x - input.lighting.z, input.world_pos.y, input.world_pos.z - input.lighting.w);
         float cascade_w = 0.0f;
         float sun_shadow = sample_sun_shadow(shadow_pos, l, cascade_w);
         sun_vis = lerp(baked_sun, sun_shadow, cascade_w * shadow_fade);
@@ -590,7 +725,8 @@ float4 main(PSIn input) : SV_Target0
 #else
     float sun_vis = baked_sun;
 #endif
-    float3 lit = hdiffuse + light_color.rgb * (ndotl * sun_vis);
+    float3 dyn = eval_grass_dynamic_lights(shadow_pos, n);
+    float3 lit = hdiffuse + light_color.rgb * (ndotl * sun_vis) + dyn;
     float3 col = tex.rgb * input.color.rgb * lit;
 
     float3 hdr = lerp(col, projection_params.rgb, fog);
@@ -908,6 +1044,7 @@ void vk_detail_grass::shutdown() noexcept
     m_instance_ssbo = m_expanded_vb = m_mesh_vb = m_compute_cb = m_frame_cb = m_object_cb = RHI_INVALID_HANDLE;
     m_cull_cs = m_grass_vs = m_grass_ps = m_grass_shadow_ps = RHI_INVALID_HANDLE;
     m_instance_count = m_vertex_count = m_model_count = 0;
+    m_last_max_distance = 0.0f;
     m_instance_ssbo_capacity = 0;
     m_expanded_vb_capacity = 0;
     m_buffer_reallocations = 0;
@@ -1079,6 +1216,7 @@ void vk_detail_grass::dispatch_cull_and_wind(
         init_cmds[i] = {m_draws[i].mesh_vertex_count, 0u, m_draws[i].mesh_first_vertex, 0u};
     m_backend->update_buffer_inline(m_expanded_vb, 0, init_cmds, size_t(draw_count) * sizeof(draw_indirect_cmd));
 
+    m_last_max_distance = max_distance;
     compute_grass_params cb = {};
     cb.cam_pos_dist[0] = cam_pos[0];
     cb.cam_pos_dist[1] = cam_pos[1];
@@ -1118,9 +1256,10 @@ void vk_detail_grass::render(
         || m_mesh_vb == RHI_INVALID_HANDLE)
         return;
 
-    bool const shadow_on = lighting.enable_grass_shadow
-        && lighting.shadow_atlas_tex != RHI_INVALID_HANDLE
-        && lighting.shadow_atlas_sampler != RHI_INVALID_HANDLE
+    bool const atlas_valid = lighting.shadow_atlas_tex != RHI_INVALID_HANDLE
+        && lighting.shadow_atlas_sampler != RHI_INVALID_HANDLE;
+    bool const sun_shadow_on = lighting.enable_grass_shadow
+        && atlas_valid
         && lighting.sun_shadow_params[2] > 0.0f;
 
     frame_constants fc = {};
@@ -1154,12 +1293,77 @@ void vk_detail_grass::render(
     oc.projection_params[3] = lighting.fog_density;
     oc.volume_params[0] = lighting.fog_near;
     oc.volume_params[1] = lighting.fog_far;
+
+    u32 light_mask = 0u;
+    u32 local_shadow_mask = 0u;
+    u32 const lcount = static_cast<u32>(std::min<size_t>(lighting.dynamic_lights.size(), k_max_scene_lights));
+    for (u32 i = 0; i < lcount; ++i)
+    {
+        auto const& dl = lighting.dynamic_lights[i];
+        if (dl.range <= 0.05f || dl.type == 0u)
+            continue;
+        if (m_last_max_distance > 0.0f)
+        {
+            float const dx = dl.position[0] - camera.position[0];
+            float const dy = dl.position[1] - camera.position[1];
+            float const dz = dl.position[2] - camera.position[2];
+            float const max_r = m_last_max_distance + dl.range + 4.0f;
+            if (dx * dx + dy * dy + dz * dz > max_r * max_r)
+                continue;
+        }
+        oc.light_pos_range[i][0] = dl.position[0];
+        oc.light_pos_range[i][1] = dl.position[1];
+        oc.light_pos_range[i][2] = dl.position[2];
+        oc.light_pos_range[i][3] = 1.0f / dl.range;
+
+        oc.light_color_type[i][0] = dl.color[0];
+        oc.light_color_type[i][1] = dl.color[1];
+        oc.light_color_type[i][2] = dl.color[2];
+        oc.light_color_type[i][3] = static_cast<float>(dl.type);
+
+        float dir[3] = {dl.direction[0], dl.direction[1], dl.direction[2]};
+        float const len = std::sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+        if (len > 1e-5f)
+        {
+            dir[0] /= len;
+            dir[1] /= len;
+            dir[2] /= len;
+        }
+        else
+        {
+            dir[0] = 0.0f;
+            dir[1] = 0.0f;
+            dir[2] = 1.0f;
+        }
+        float const fov = (dl.type == 2) ? std::clamp(dl.cone_rad, 0.1f, 3.09f) : 1.57079633f;
+        oc.light_dir_cone[i][0] = dir[0];
+        oc.light_dir_cone[i][1] = dir[1];
+        oc.light_dir_cone[i][2] = dir[2];
+        oc.light_dir_cone[i][3] = std::cos(fov * 0.5f);
+        light_mask |= (1u << i);
+
+        auto const& shadow = lighting.local_shadows[i];
+        if (atlas_valid && lighting.sun_shadow_params[3] > 0.0f
+            && (lighting.local_shadow_mask & (1u << i)) != 0u && shadow.tile_size != 0u)
+        {
+            float const inv_atlas = lighting.sun_shadow_params[3];
+            oc.local_shadow_layout[i][0] = static_cast<float>(shadow.first_tile);
+            oc.local_shadow_layout[i][1] = shadow.near_plane;
+            oc.local_shadow_layout[i][2] = static_cast<float>(shadow.tile_size) * inv_atlas;
+            oc.local_shadow_layout[i][3] = static_cast<float>(shadow.atlas_y) * inv_atlas;
+            local_shadow_mask |= (1u << i);
+        }
+    }
+    bool const local_shadow_on = (local_shadow_mask != 0u) && atlas_valid && lighting.sun_shadow_params[3] > 0.0f;
+    bool const shadow_on = sun_shadow_on || local_shadow_on;
+    oc.volume_params[3] = std::bit_cast<float>(light_mask);
+
     std::copy_n(lighting.grass_exclusion.center, 3, oc.extra_forward);
     std::copy_n(lighting.grass_exclusion.half_extent, 3, oc.reflection_parameters);
     oc.viewport_params[0] = camera.position[0];
     oc.viewport_params[1] = camera.position[1];
     oc.viewport_params[2] = camera.position[2];
-    if (shadow_on)
+    if (sun_shadow_on)
     {
         std::memcpy(oc.sun_shadow_vp, lighting.sun_shadow_vp, sizeof(oc.sun_shadow_vp));
         std::memcpy(oc.shadow_params, lighting.sun_shadow_params, sizeof(oc.shadow_params));
@@ -1170,6 +1374,8 @@ void vk_detail_grass::render(
     {
         vk_scene_renderer::set_identity(oc.sun_shadow_vp);
         vk_scene_renderer::set_identity(oc.sun_shadow_vp1);
+        if (local_shadow_on)
+            oc.shadow_params[3] = lighting.sun_shadow_params[3];
     }
     oc.env_params[0] = static_cast<float>(lighting.env0_bindless_slot);
     oc.env_params[1] = static_cast<float>(lighting.env1_bindless_slot);
@@ -1183,6 +1389,7 @@ void vk_detail_grass::render(
     oc.r4_params[0] = lighting.exposure;
     oc.r4_params[1] = m_backend->supports_bindless() ? 1.0f : 0.0f;
     oc.r4_params[2] = use_a2c ? 1.0f : 0.0f;
+    oc.r4_params[3] = std::bit_cast<float>(local_shadow_mask);
     m_backend->update_buffer(m_object_cb, &oc, sizeof(oc));
     m_backend->bind_constant_buffer(1, m_object_cb);
 

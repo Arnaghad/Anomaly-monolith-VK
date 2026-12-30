@@ -2,7 +2,9 @@
 //
 
 #include "stdafx.h"
+#include "../../xrCore/xrCore.h"
 #include "../../Include/xrAPI/xrAPI.h"
+#include "../../Include/xrRender/RendererBackend.h"
 
 XRAPI_API IRender_interface* Render = NULL;
 XRAPI_API IRenderFactory* RenderFactory = NULL;
@@ -15,20 +17,42 @@ XRAPI_API CGameMtlLibrary* PGMLib = NULL;
 #endif
 XRAPI_API IDebugRender*	DRender = NULL;
 
-/*
-// This is an example of an exported variable
-XRAPI_API int nxrAPI=0;
-
-// This is an example of an exported function.
-XRAPI_API int fnxrAPI(void)
+namespace
 {
-	return 42;
+IRenderFactory* s_locked_factory = nullptr;
+xray::render::BackendId s_active_backend_id = xray::render::BackendId::None;
+} // namespace
+
+namespace xray::render
+{
+
+void LockRendererFactory(IRenderFactory* factory, BackendId id)
+{
+    R_ASSERT(!s_locked_factory || s_locked_factory == factory);
+    s_locked_factory = factory;
+    s_active_backend_id = id;
+    ::RenderFactory = factory;
 }
 
-// This is the constructor of a class that has been exported.
-// see xrAPI.h for the class definition
-CxrAPI::CxrAPI()
+void ResetRendererBackendLock()
 {
-	return;
+    s_locked_factory = nullptr;
+    s_active_backend_id = BackendId::None;
 }
-*/
+
+BackendId GetActiveRendererBackendId()
+{
+    return s_active_backend_id;
+}
+
+IRenderFactory* GetLockedRendererFactory()
+{
+    return s_locked_factory;
+}
+
+} // namespace xray::render
+
+IRenderFactory* xrRender_DefaultFactory()
+{
+    return s_locked_factory;
+}

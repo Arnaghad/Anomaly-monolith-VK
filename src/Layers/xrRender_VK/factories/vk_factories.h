@@ -4,6 +4,7 @@
 #include "../../Include/xrRender/ConsoleRender.h"
 #include "../../Include/xrRender/EnvironmentRender.h"
 #include "../../Include/xrRender/FontRender.h"
+#include "../../../xrEngine/FontAtlas.h"
 #include "../../Include/xrRender/ImGuiRender.h"
 #include "../../Include/xrRender/LensFlareRender.h"
 #include "../../Include/xrRender/RainRender.h"
@@ -43,7 +44,7 @@ public:
     virtual void create(LPCSTR sh, LPCSTR tex = nullptr, bool no_cache = false) override;
     virtual bool inited() override;
 
-    u32 texture_handle() const noexcept { return m_tex_handle; }
+    xray::render::rhi::rhi_texture_handle texture_handle() const noexcept { return m_tex_handle; }
     u32 tex_width() const noexcept { return m_tex_width; }
     u32 tex_height() const noexcept { return m_tex_height; }
     bool is_additive() const noexcept { return m_additive; }
@@ -52,7 +53,7 @@ public:
 private:
     std::string m_shader_name;
     std::string m_tex_name;
-    u32 m_tex_handle = 0;
+    xray::render::rhi::rhi_texture_handle m_tex_handle = RHI_INVALID_HANDLE;
     u32 m_tex_width = 0;
     u32 m_tex_height = 0;
     bool m_additive = false;
@@ -139,9 +140,10 @@ public:
     virtual ~vkFontRender() override = default;
     virtual void Initialize(LPCSTR cShader, LPCSTR cTexture) override;
     virtual void OnRender(CGameFont& owner) override;
-    static void Draw(xray::render::vulkan::vk_render_context& context, CGameFont& owner, LPCSTR texture);
+    void Draw(xray::render::vulkan::vk_render_context& context, CGameFont& owner, LPCSTR texture);
 
 private:
+    FontAtlas m_atlas;
     vkUIShader m_shader;
 };
 
@@ -160,7 +162,7 @@ public:
 private:
     void ensure_font_atlas(xray::render::vulkan::vk_render_context& ctx);
     ImGuiContext* m_imgui_context = nullptr;
-    u32 m_font_tex = 0;
+    xray::render::rhi::rhi_texture_handle m_font_tex = RHI_INVALID_HANDLE;
 };
 
 class vkApplicationRender : public IApplicationRender
@@ -245,9 +247,11 @@ public:
     virtual void SetCacheXform_prev(Fmatrix& mView, Fmatrix& mProject) override;
     virtual void OnAssetsChanged() override;
     virtual bool SwitchOutputMonitor(u64 targetMonitorHandle, const xray::pal::native_surface_handle& surface, u32 g_screenmode, u32& vidModeW, u32& vidModeH) override;
+    virtual const char* GetLastCreateError() const override { return m_last_create_error.empty() ? nullptr : m_last_create_error.c_str(); }
 
 private:
     xray::pal::native_surface_handle m_surface;
+    std::string m_last_create_error;
     bool m_owns_vid_modes = false;
     float m_gamma = 1.0f;
     float m_brightness = 1.0f;

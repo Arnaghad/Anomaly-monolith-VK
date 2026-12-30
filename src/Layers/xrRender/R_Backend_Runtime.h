@@ -7,7 +7,7 @@
 #include "SH_Constant.h"
 #include "SH_RT.h"
 
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 #include "../xrRenderDX10/dx10R_Backend_Runtime.h"
 #include "../xrRenderDX10/StateManager/dx10State.h"
 #else	//	USE_DX10
@@ -135,7 +135,7 @@ IC ID3DDepthStencilView* CBackend::get_ZB()
 ICF void CBackend::set_States(ID3DState* _state)
 {
 	//	DX10 Manages states using it's own algorithm. Don't mess with it.
-#if !defined(USE_DX10) && !defined(USE_DX11)
+#if (RENDER < R_R3)
 	if (state != _state)
 #endif	//	USE_DX10
 	{
@@ -177,9 +177,9 @@ IC void CBackend::set_Element(ShaderElement* S, u32 pass)
 	set_States(P.state);
 	set_PS(P.ps);
 	set_VS(P.vs);
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
 	set_GS(P.gs);
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 	set_HS(P.hs);
 	set_DS(P.ds);
 	set_CS(P.cs);

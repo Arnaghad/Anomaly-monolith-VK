@@ -156,6 +156,8 @@ struct scene_lighting
     float gloss_scale           = 1.0f;
     float local_shadow_quality  = 1.0f;
     sun_cascade_settings sun_cascades;
+    rhi::rhi_texture_handle pda_screen_tex = RHI_INVALID_HANDLE;
+    float pda_params[4] = {0.0f, 0.0f, 1.0f, 0.0f}; // x=display_factor, y=psy_influence, z=brightness, w=time_sec
 };
 
 struct terrain_detail_textures
@@ -294,6 +296,7 @@ struct gpu_ogf_submesh
     bool double_sided = false;
     bool light_plane = false;
     bool window_dirt = false;
+    bool is_pda_screen = false;
 
     managed_texture const& diffuse_at(u32 time_ms) const noexcept
     {
@@ -515,6 +518,7 @@ private:
     rhi::rhi_shader_handle m_clouds_vs = RHI_INVALID_HANDLE;
     rhi::rhi_shader_handle m_clouds_ps = RHI_INVALID_HANDLE;
     rhi::rhi_shader_handle m_soft_water_ps = RHI_INVALID_HANDLE;
+    rhi::rhi_shader_handle m_pda_ps = RHI_INVALID_HANDLE;
 
     rhi::rhi_buffer_handle m_cube_vb = RHI_INVALID_HANDLE;
     rhi::rhi_buffer_handle m_cube_ib = RHI_INVALID_HANDLE;

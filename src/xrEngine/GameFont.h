@@ -46,6 +46,7 @@ protected:
 	xr_vector<String> strings;
 
 	IFontRender* pFontRender;
+	class IRenderFactory* pFontRenderFactory;
 
 	u32 nNumChars;
 
@@ -72,6 +73,7 @@ public:
 	~CGameFont();
 
 	void Initialize(LPCSTR shader, LPCSTR texture);
+	void ApplyResolutionScale(u32 authored_height);
 
 	IC void SetColor(u32 C) { dwCurrentColor = C; };
 
@@ -119,6 +121,6 @@ public:
 };
 
 // Resolves which atlas key of `section` to load for the current Device.dwHeight.
-ENGINE_API LPCSTR GetFontTextureName(LPCSTR section);
+ENGINE_API LPCSTR GetFontTextureName(LPCSTR section, u32* out_authored_height = nullptr);
 
 #endif // _XR_GAMEFONT_H_

@@ -7,6 +7,7 @@
 #include "vulkan/vulkan_diagnostics.h"
 #include "vulkan/vulkan_performance.h"
 #include "vulkan/vulkan_platform_surface.h"
+#include "vulkan/vulkan_runtime_probe.h"
 
 #include <algorithm>
 #include <array>
@@ -434,6 +435,8 @@ void vulkan_backend::shutdown() noexcept
     for (auto& serial : m_frames->serials)
         serial = 0;
     m_owner_thread.store(0, std::memory_order_release);
+    m_device_local_memory_bytes = 0;
+    m_logged_system_ram_fallback = false;
     if (was_profiled)
     {
         auto host = host_memory_usage();
@@ -634,105 +637,37 @@ void vulkan_backend::create_window_surface()
 
 void vulkan_backend::pick_physical_device()
 {
-    uint32_t device_count = 0;
-    vk_check(vkEnumeratePhysicalDevices(m_instance, &device_count, nullptr), "Enumerate physical devices");
-    std::vector<VkPhysicalDevice> devices(device_count);
-    vk_check(vkEnumeratePhysicalDevices(m_instance, &device_count, devices.data()), "Read physical devices");
+    vulkan_selection_dispatch dispatch;
+    std::string dispatch_error;
+    if (!load_selection_dispatch(&vkGetInstanceProcAddr, m_instance, m_output->is_offscreen, dispatch, dispatch_error))
+        throw std::runtime_error(dispatch_error);
 
-    int best_score = -1;
-    for (auto device : devices)
+    physical_device_candidate chosen;
+    if (!select_eligible_physical_device(
+            dispatch,
+            m_instance,
+            m_output->surface,
+            m_output->is_offscreen,
+            m_surface_maintenance_enabled,
+            chosen))
     {
-        VkPhysicalDeviceProperties props;
-        vkGetPhysicalDeviceProperties(device, &props);
-        if (!supports_required_api(props.apiVersion))
-            continue;
-
-        uint32_t count = 0;
-        vk_check(vkEnumerateDeviceExtensionProperties(device, nullptr, &count, nullptr), "Enumerate device extensions");
-        std::vector<VkExtensionProperties> extensions(count);
-        vk_check(vkEnumerateDeviceExtensionProperties(device, nullptr, &count, extensions.data()), "Read device extensions");
-
-        if (!m_output->is_offscreen)
-        {
-            if (!has_extension(extensions, VK_KHR_SWAPCHAIN_EXTENSION_NAME))
-                continue;
-            if (!m_surface_maintenance_enabled || !has_extension(extensions, VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME))
-                continue;
-            VkPhysicalDeviceSwapchainMaintenance1FeaturesEXT maintenance = {};
-            maintenance.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_EXT;
-            VkPhysicalDeviceFeatures2 features = {};
-            features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
-            features.pNext = &maintenance;
-            vkGetPhysicalDeviceFeatures2(device, &features);
-            if (!maintenance.swapchainMaintenance1)
-                continue;
-        }
-
-        vkGetPhysicalDeviceQueueFamilyProperties(device, &count, nullptr);
-        std::vector<VkQueueFamilyProperties> families(count);
-        vkGetPhysicalDeviceQueueFamilyProperties(device, &count, families.data());
-        uint32_t graphics = UINT32_MAX, present = UINT32_MAX;
-        for (uint32_t i = 0; i < count; ++i)
-        {
-            if (!families[i].queueCount)
-                continue;
-            bool const renders = (families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) != 0;
-            if (m_output->is_offscreen)
-            {
-                if (renders)
-                {
-                    graphics = present = i;
-                    break;
-                }
-                continue;
-            }
-            VkBool32 supported = VK_FALSE;
-            vk_check(vkGetPhysicalDeviceSurfaceSupportKHR(device, i, m_output->surface, &supported), "Query present support");
-            if (renders && graphics == UINT32_MAX)
-                graphics = i;
-            if (supported && present == UINT32_MAX)
-                present = i;
-            if (renders && supported)
-            {
-                graphics = present = i;
-                break;
-            }
-        }
-        if (graphics == UINT32_MAX || present == UINT32_MAX)
-            continue;
-
-        if (!m_output->is_offscreen)
-        {
-            uint32_t formats = 0, modes = 0;
-            vk_check(vkGetPhysicalDeviceSurfaceFormatsKHR(device, m_output->surface, &formats, nullptr), "Query surface formats");
-            vk_check(vkGetPhysicalDeviceSurfacePresentModesKHR(device, m_output->surface, &modes, nullptr), "Query present modes");
-            if (!formats || !modes)
-                continue;
-            VkSurfaceCapabilitiesKHR caps;
-            vk_check(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(device, m_output->surface, &caps), "Query surface capabilities");
-            if (!(caps.supportedUsageFlags & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT))
-                continue;
-        }
-
-        int score = props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 1000
-                  : props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 100
-                                                                                 : 1;
-        if (score <= best_score)
-            continue;
-        best_score = score;
-        m_physical_device = device;
-        m_graphics_queue_family_index = graphics;
-        m_present_queue_family_index = present;
+        throw std::runtime_error(chosen.failure_reason);
     }
 
-    if (m_physical_device == VK_NULL_HANDLE)
-        throw std::runtime_error("No suitable Vulkan 1.4 GPU found");
+    m_physical_device = chosen.device;
+    m_graphics_queue_family_index = chosen.graphics_queue_family;
+    m_present_queue_family_index = chosen.present_queue_family;
 
-    VkPhysicalDeviceProperties props;
-    vkGetPhysicalDeviceProperties(m_physical_device, &props);
+    VkPhysicalDeviceProperties const& props = chosen.properties;
     m_physical_device_properties = props;
     m_is_discrete_gpu = (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU);
     vkGetPhysicalDeviceMemoryProperties(m_physical_device, &m_memory_properties);
+    m_device_local_memory_bytes = 0;
+    for (uint32_t i = 0; i < m_memory_properties.memoryHeapCount; ++i)
+    {
+        if (m_memory_properties.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)
+            m_device_local_memory_bytes += m_memory_properties.memoryHeaps[i].size;
+    }
     record_device(props.deviceName, props.apiVersion, false);
     diagnostic("info", "GPU: %s; Vulkan %u.%u.%u", props.deviceName,
         VK_API_VERSION_MAJOR(props.apiVersion), VK_API_VERSION_MINOR(props.apiVersion), VK_API_VERSION_PATCH(props.apiVersion));
@@ -795,6 +730,12 @@ void vulkan_backend::create_logical_device()
     m_physical_device_properties = props;
     m_is_discrete_gpu = (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU);
     vkGetPhysicalDeviceMemoryProperties(m_physical_device, &m_memory_properties);
+    m_device_local_memory_bytes = 0;
+    for (uint32_t i = 0; i < m_memory_properties.memoryHeapCount; ++i)
+    {
+        if (m_memory_properties.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)
+            m_device_local_memory_bytes += m_memory_properties.memoryHeaps[i].size;
+    }
 
     VkPhysicalDeviceVulkan12Properties vk12_props = {};
     vk12_props.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES;
@@ -1551,7 +1492,25 @@ void vulkan_backend::create_depth_resource()
         alloc_info.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
         alloc_info.allocationSize = mem_req.size;
         alloc_info.memoryTypeIndex = find_memory_type(mem_req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-        vk_check(allocate_memory(alloc_info, depth.memory), "Allocate depth image memory");
+        VkResult depth_res = allocate_memory(alloc_info, depth.memory);
+        if (depth_res == VK_ERROR_OUT_OF_DEVICE_MEMORY)
+        {
+            uint32_t fallback_type = UINT32_MAX;
+            for (uint32_t i = 0; i < m_memory_properties.memoryTypeCount; ++i)
+            {
+                if (!(mem_req.memoryTypeBits & (1u << i)) || i == alloc_info.memoryTypeIndex)
+                    continue;
+                fallback_type = i;
+                if (!(m_memory_properties.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT))
+                    break;
+            }
+            if (fallback_type != UINT32_MAX)
+            {
+                alloc_info.memoryTypeIndex = fallback_type;
+                depth_res = allocate_memory(alloc_info, depth.memory);
+            }
+        }
+        vk_check(depth_res, "Allocate depth image memory");
         vk_check(vkBindImageMemory(m_device, depth.image, depth.memory, 0), "Bind depth memory");
 
         VkImageViewCreateInfo view_info = {};

@@ -27,7 +27,26 @@ void CRenderDevice::_Destroy(BOOL bKeepTextures)
 
 void CRenderDevice::Destroy(void)
 {
-	if (!b_is_Ready) return;
+	if (!b_is_Ready)
+	{
+		if (m_pRender)
+		{
+			IRenderFactory* factory = m_pRenderFactory ? m_pRenderFactory : ::RenderFactory;
+			R_ASSERT2(factory != nullptr, "CRenderDevice::Destroy called without an owning render factory");
+			factory->DestroyRenderDeviceRender(m_pRender);
+			m_pRender = 0;
+			m_pRenderFactory = 0;
+		}
+		xr_delete(Statistic);
+		if (m_sdl_window)
+		{
+			m_sdl_window->destroy();
+			xr_delete(m_sdl_window);
+		}
+		m_surface = {};
+		m_hWnd = NULL;
+		return;
+	}
 
 	Log("Destroying Direct3D...");
 
@@ -67,8 +86,14 @@ void CRenderDevice::Destroy(void)
 	seqDeviceReset.R.clear();
 	seqParallel.clear();
 
-	RenderFactory->DestroyRenderDeviceRender(m_pRender);
-	m_pRender = 0;
+	if (m_pRender)
+	{
+		IRenderFactory* factory = m_pRenderFactory ? m_pRenderFactory : ::RenderFactory;
+		R_ASSERT2(factory != nullptr, "CRenderDevice::Destroy called without an owning render factory");
+		factory->DestroyRenderDeviceRender(m_pRender);
+		m_pRender = 0;
+		m_pRenderFactory = 0;
+	}
 	xr_delete(Statistic);
 
 	if (m_sdl_window)
@@ -86,8 +111,6 @@ extern bool use_reshade;
 extern bool init_reshade();
 extern void unregister_reshade();
 extern u32 g_screenmode;
-extern void GetMonitorResolution(u32& horizontal, u32& vertical);
-extern void GetMonitorPosition(int& x, int& y);
 extern ENGINE_API u32 psCurrentVidMode[];
 
 void CRenderDevice::Reset(bool precache)
@@ -112,7 +135,9 @@ void CRenderDevice::Reset(bool precache)
 #ifdef _WIN32
 		ShowCursor(TRUE);
 #endif
-#ifndef _WIN32
+#ifdef _WIN32
+	ApplyWindowMode();
+#else
 	if (m_sdl_window && m_sdl_window->valid())
 	{
 		const bool fullscreen = (SDL_GetWindowFlags(m_sdl_window->sdl_handle()) & SDL_WINDOW_FULLSCREEN) != 0;
@@ -120,7 +145,6 @@ void CRenderDevice::Reset(bool precache)
 		{
 			m_sdl_window->set_mode(g_screenmode ? xray::pal::WindowMode::Fullscreen : xray::pal::WindowMode::Windowed,
 				psCurrentVidMode[0], psCurrentVidMode[1]);
-			SDL_SyncWindow(m_sdl_window->sdl_handle());
 		}
 	}
 #endif
@@ -135,37 +159,10 @@ void CRenderDevice::Reset(bool precache)
 	if (precache)
 		PreCache(20, true, false);
 	u32 tm_end = TimerAsync();
-	Msg("*** RESET [%d ms]", tm_end - tm_start);
+	Msg("*** RESET [%d ms] %ux%u -> %ux%u", tm_end - tm_start, dwWidth_before, dwHeight_before, dwWidth, dwHeight);
 
 	// TODO: Remove this! It may hide crash
 	Memory.mem_compact();
-
-	seqDeviceReset.Process(rp_DeviceReset);
-
-	if (dwWidth_before != dwWidth || dwHeight_before != dwHeight)
-	{
-		seqResolutionChanged.Process(rp_ScreenResolutionChanged);
-	}
-
-#ifdef _WIN32
-	if (g_screenmode == 1)
-	{
-		u32 w, h;
-		int monX, monY;
-		GetMonitorResolution(w, h);
-		GetMonitorPosition(monX, monY);
-		if (m_sdl_window && m_sdl_window->valid())
-		{
-			m_sdl_window->set_position(monX, monY);
-			m_sdl_window->set_mode(xray::pal::WindowMode::Borderless, w, h);
-		}
-		else
-		{
-			SetWindowLongPtr(Device.m_hWnd, GWL_STYLE, WS_VISIBLE | WS_POPUP);
-			SetWindowPos(Device.m_hWnd, HWND_TOP, monX, monY, w, h, SWP_FRAMECHANGED);
-		}
-	}
-#endif
 
 #ifndef DEDICATED_SERVER
 #if defined(XRAY_USE_SDL3)
@@ -192,6 +189,13 @@ void CRenderDevice::Reset(bool precache)
 	}
 #endif
 #endif
+
+	seqDeviceReset.Process(rp_DeviceReset);
+
+	if (dwWidth_before != dwWidth || dwHeight_before != dwHeight)
+	{
+		seqResolutionChanged.Process(rp_ScreenResolutionChanged);
+	}
 
 	m_imgui.OnDeviceResetEnd();
 	use_reshade = init_reshade();

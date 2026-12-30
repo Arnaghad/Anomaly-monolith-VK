@@ -22,6 +22,7 @@ CCustomHUD* g_hud = nullptr;
 IGame_Level* g_pGameLevel = nullptr;
 IGame_Persistent* g_pGamePersistent = nullptr;
 CRenderDevice Device;
+CLoadScreenRenderer load_screen_renderer;
 xrSASH g_SASH;
 BOOL g_bRendering = FALSE;
 BOOL g_bootComplete = FALSE;
@@ -49,6 +50,11 @@ void CConsole::Execute(LPCSTR) { needs_engine(); }
 LPCSTR CConsole::ScriptCaller() const { return ""; }
 void CConsole::AddCommand(IConsole_Command* command) { Commands[command->Name()] = command; }
 void CConsole::RemoveCommand(IConsole_Command* command) { Commands.erase(command->Name()); }
+IConsole_Command* CConsole::GetCommand(LPCSTR name) const
+{
+    const auto it = Commands.find(name);
+    return it != Commands.end() ? it->second : nullptr;
+}
 void IConsole_Command::add_to_LRU(const shared_str&) { needs_engine(); }
 void IConsole_Command::add_LRU_to_tips(vecTips&) { needs_engine(); }
 
@@ -60,6 +66,8 @@ void CRenderDevice::CSecondVPParams::SetSVPActive(bool active) { isActive = acti
 bool CRenderDevice::CSecondVPParams::IsSVPFrame() { return false; }
 bool CRenderDevice::Paused() { return false; }
 void CRenderDevice::Pause(BOOL, BOOL, BOOL, LPCSTR) { needs_engine(); }
+CLoadScreenRenderer::CLoadScreenRenderer() : b_registered(false), b_need_user_input(false) {}
+void CLoadScreenRenderer::OnRender() { needs_engine(); }
 void CStats::OnDeviceCreate() { needs_engine(); }
 void CApplication::draw_loading_text(float, float, float) { needs_engine(); }
 

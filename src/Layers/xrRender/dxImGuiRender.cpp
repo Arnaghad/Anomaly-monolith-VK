@@ -3,7 +3,7 @@
 
 #include <imgui.h>
 
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
 #include <backends/imgui_impl_dx11.h>
 #elif defined(USE_DX10)
 #include <backends/imgui_impl_dx10.h>
@@ -18,9 +18,9 @@ void dxImGuiRender::Copy(IImGuiRender& _in)
 
 void dxImGuiRender::SetState(ImDrawData* data)
 {
-#if defined(USE_DX11) || defined(USE_DX10)
+#if (RENDER >= R_R3)
     D3D_VIEWPORT VP = { 0, 0, data->DisplaySize.x, data->DisplaySize.y, 0, 1.f };
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
     HW.pContext->RSSetViewports(1, &VP);
 #else
     HW.pDevice->RSSetViewports(1, &VP);
@@ -55,7 +55,7 @@ void dxImGuiRender::SetState(ImDrawData* data)
 
 void dxImGuiRender::Frame()
 {
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
     ImGui_ImplDX11_NewFrame();
 #elif defined(USE_DX10)
     ImGui_ImplDX10_NewFrame();
@@ -66,7 +66,7 @@ void dxImGuiRender::Frame()
 
 void dxImGuiRender::Render(ImDrawData* data)
 {
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
     ImGui_ImplDX11_RenderDrawData(data);
 #elif defined(USE_DX10)
     ImGui_ImplDX10_RenderDrawData(data);
@@ -89,7 +89,7 @@ void dxImGuiRender::OnDeviceCreate(ImGuiContext* context)
     );
     ImGui::SetCurrentContext(context);
 
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
     ImGui_ImplDX11_Init(HW.pDevice, HW.pContext);
 #elif defined(USE_DX10)
     ImGui_ImplDX10_Init(HW.pDevice);
@@ -99,7 +99,7 @@ void dxImGuiRender::OnDeviceCreate(ImGuiContext* context)
 }
 void dxImGuiRender::OnDeviceDestroy()
 {
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
     ImGui_ImplDX11_Shutdown();
 #elif defined(USE_DX10)
     ImGui_ImplDX10_Shutdown();
@@ -110,7 +110,7 @@ void dxImGuiRender::OnDeviceDestroy()
 
 void dxImGuiRender::OnDeviceResetBegin()
 {
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
     ImGui_ImplDX11_InvalidateDeviceObjects();
 #elif defined(USE_DX10)
     ImGui_ImplDX10_InvalidateDeviceObjects();
@@ -121,7 +121,7 @@ void dxImGuiRender::OnDeviceResetBegin()
 
 void dxImGuiRender::OnDeviceResetEnd()
 {
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
     ImGui_ImplDX11_CreateDeviceObjects();
 #elif defined(USE_DX10)
     ImGui_ImplDX10_CreateDeviceObjects();

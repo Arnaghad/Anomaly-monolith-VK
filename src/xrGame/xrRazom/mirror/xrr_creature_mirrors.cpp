@@ -1322,16 +1322,6 @@ void apply_peer_npc_community_change(const NpcCommunityChange& change)
         smart_cast<CGameObject*>(Level().Objects.net_Find(change.npc_id)), change.community);
 }
 
-void apply_peer_avatar_community(std::uint16_t avatar_id, std::string_view community)
-{
-    if (!g_pGameLevel || avatar_id == no_entity_id || community.empty())
-        return;
-    auto* avatar = smart_cast<CXrrPeerAvatar*>(Level().Objects.net_Find(avatar_id));
-    if (!avatar || avatar->getDestroy())
-        return;
-    set_entity_community_direct(avatar, community);
-}
-
 void apply_peer_tele_event(const TeleEvent& ev)
 {
     if (!g_pGameLevel)

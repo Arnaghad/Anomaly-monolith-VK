@@ -6,7 +6,7 @@
 #include "../../xrCore/xr_ini.h"
 
 // eye-params
-float r__dtex_range = 50;
+extern float r__dtex_range;
 
 class cl_dt_scaler : public R_constant_setup
 {

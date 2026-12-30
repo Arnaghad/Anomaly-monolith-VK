@@ -6,7 +6,7 @@
 
 #pragma warning(disable:4995)
 #include <d3dx9.h>
-#ifdef USE_DX11
+#if (RENDER == R_R4)
 # include <d3d11_4.h>
 # include <dxgi1_5.h>
 #endif
@@ -49,7 +49,7 @@ CHW::CHW() :
 	m_pAdapter(0),
 	m_pOutput(nullptr),
 	pDevice(NULL),
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
 	m_move_window(true),
 	pAnnotation(nullptr)
 #else
@@ -98,7 +98,7 @@ IDXGIOutput* CHW::FindOutputOnCurrentAdapter(HMONITOR hMon)
     return nullptr;
 }
 
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
 void CHW::SelectAdapterAndOutput(HMONITOR hTargetMonitor)
 {
     m_pAdapter = nullptr;
@@ -157,7 +157,7 @@ void CHW::CreateD3D()
     pFactory->Release();
     */
 
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
     R_CHK(CreateDXGIFactory2(0, IID_PPV_ARGS(&m_pFactory)));
 #elif defined(USE_DX10)
     IDXGIFactory* pFactory;
@@ -172,7 +172,7 @@ void CHW::CreateD3D()
     // Look for 'NVIDIA NVPerfHUD' adapter
     // If it is present, override default settings
     UINT i = 0;
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
     while (m_pFactory->EnumAdapters1(i, &m_pAdapter) != DXGI_ERROR_NOT_FOUND)
 #elif defined(USE_DX10)
     while (pFactory->EnumAdapters(i, &m_pAdapter) != DXGI_ERROR_NOT_FOUND)
@@ -196,7 +196,7 @@ void CHW::CreateD3D()
 #endif	//	MASTER_GOLD
 
     if (!m_pAdapter) {
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
         SelectAdapterAndOutput(MonitorFromWindow(m_hWnd, MONITOR_DEFAULTTOPRIMARY));
 #elif defined(USE_DX10)
         const HMONITOR hTarget = MonitorFromWindow(m_hWnd, MONITOR_DEFAULTTOPRIMARY);
@@ -236,7 +236,7 @@ void CHW::CreateD3D()
 #endif
     }
 
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
     // when using FLIP_* present modes, to disable DWM vsync we have to use DXGI_PRESENT_ALLOW_TEARING with ->Present()
     // when vsync is off (PresentInterval = 0) and only when in window mode
     // store whether we can use the flag for later use (swapchain creation, buffer resize, present call)
@@ -291,7 +291,7 @@ void CHW::DestroyD3D()
     _SHOW_REF("refCount:m_pAdapter", m_pAdapter);
     _RELEASE(m_pAdapter);
 
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
     _SHOW_REF("refCount:m_pFactory", m_pFactory);
     _RELEASE(m_pFactory);
 #endif
@@ -303,7 +303,7 @@ extern u32 g_screenmode;
 
 void CHW::CreateDevice(HWND hwnd, bool move_window)
 {
-#if defined(USE_DX10) || defined(USE_DX11)
+#if (RENDER >= R_R3)
     m_hWnd = hwnd;
 #endif
     m_move_window = move_window;
@@ -445,7 +445,7 @@ void CHW::CreateDevice(HWND hwnd, bool move_window)
 
     // Set up the presentation parameters
 
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
     DXGI_SWAP_CHAIN_DESC1& sd = m_ChainDesc;
     ZeroMemory(&sd, sizeof(sd));
 
@@ -456,7 +456,7 @@ void CHW::CreateDevice(HWND hwnd, bool move_window)
     ZeroMemory(&sd, sizeof(sd));
 #endif
 
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
     selectResolution(sd.Width, sd.Height, bWindowed);
     sd_fullscreen.Windowed = bWindowed;
 #elif defined(USE_DX10)
@@ -469,7 +469,7 @@ void CHW::CreateDevice(HWND hwnd, bool move_window)
     //	TODO: DX10: implement dynamic format selection
     //sd.BufferDesc.Format		= fTarget;
 
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
     sd.AlphaMode   = DXGI_ALPHA_MODE_IGNORE;
     sd.Format      = ps_r4_hdr10_on ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM;
 #elif defined(USE_DX10)
@@ -486,7 +486,7 @@ void CHW::CreateDevice(HWND hwnd, bool move_window)
 	//P.hDeviceWindow			= m_hWnd;
 	//P.Windowed				= bWindowed;
 
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
     // Required for HDR, provides better performance in windowed/borderless mode
     // https://learn.microsoft.com/en-us/windows/win32/direct3ddxgi/for-best-performance--use-dxgi-flip-
     sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
@@ -513,7 +513,7 @@ void CHW::CreateDevice(HWND hwnd, bool move_window)
 
 	if (bWindowed) {
         // TODO: fix this, shouldn't just default to 60hz
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
         sd_fullscreen.RefreshRate.Numerator   = 60;
         sd_fullscreen.RefreshRate.Denominator = 1;
 #elif defined(USE_DX10)
@@ -521,7 +521,7 @@ void CHW::CreateDevice(HWND hwnd, bool move_window)
 		sd.BufferDesc.RefreshRate.Denominator = 1;
 #endif
     } else {
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
 		sd_fullscreen.RefreshRate = selectRefresh(sd.Width, sd.Height, sd.Format);
 #elif defined(USE_DX10)
         sd.BufferDesc.RefreshRate = selectRefresh(sd.BufferDesc.Width, sd.BufferDesc.Height, sd.BufferDesc.Format);
@@ -532,7 +532,7 @@ void CHW::CreateDevice(HWND hwnd, bool move_window)
     sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
     sd.Flags       = DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
 
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
     if (m_SupportsVRR) {
         sd.Flags |= DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING;
     }
@@ -546,7 +546,7 @@ void CHW::CreateDevice(HWND hwnd, bool move_window)
     // Create the device
     //	DX10 don't need it?
 	//u32 GPU		= selectGPU();
-#ifdef USE_DX11
+#if (RENDER == R_R4)
     D3D_FEATURE_LEVEL pFeatureLevels[] = {
         // D3D_FEATURE_LEVEL_11_1,
         D3D_FEATURE_LEVEL_11_0,
@@ -737,7 +737,7 @@ void CHW::DestroyDevice()
 	//#endif
 
     //	Must switch to windowed mode to release swap chain
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
     BOOL is_windowed = m_ChainDescFullscreen.Windowed;
 #elif defined(USE_DX10)
     BOOL is_windowed = m_ChainDesc.Windowed;
@@ -747,7 +747,7 @@ void CHW::DestroyDevice()
         m_pSwapChain->SetFullscreenState(FALSE, NULL);
 
         if (strstr(Core.Params, dxgiOld)) {
-#ifdef USE_DX11
+#if (RENDER == R_R4)
             const auto& cd = m_ChainDesc;
             CHK_DX(m_pSwapChain->ResizeBuffers(
                 cd.BufferCount,
@@ -763,11 +763,11 @@ void CHW::DestroyDevice()
     _SHOW_REF("refCount:m_pSwapChain", m_pSwapChain);
     _RELEASE(m_pSwapChain);
 
-#ifdef USE_DX11
+#if (RENDER == R_R4)
     _RELEASE(pContext);
 #endif
 
-#ifndef USE_DX11
+#if (RENDER != R_R4)
     _RELEASE(HW.pDevice1);
     pContext1 = nullptr;
     pContext = nullptr;
@@ -775,7 +775,7 @@ void CHW::DestroyDevice()
     _SHOW_REF("DeviceREF:", HW.pDevice);
     _RELEASE(HW.pDevice);
 
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
     _RELEASE(pAnnotation);
 #endif
 
@@ -791,7 +791,7 @@ void CHW::DestroyDevice()
 //////////////////////////////////////////////////////////////////////
 void CHW::Reset(HWND hwnd)
 {
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
     DXGI_SWAP_CHAIN_DESC1&           cd    = m_ChainDesc;
     DXGI_SWAP_CHAIN_FULLSCREEN_DESC& cd_fs = m_ChainDescFullscreen;
 #elif defined(USE_DX10)
@@ -800,7 +800,7 @@ void CHW::Reset(HWND hwnd)
 
     BOOL bWindowed = (g_screenmode != 2);
 
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
     cd_fs.Windowed = bWindowed;
 #elif defined(USE_DX10)
     cd.Windowed = bWindowed;
@@ -814,7 +814,7 @@ void CHW::Reset(HWND hwnd)
 
     m_pSwapChain->SetFullscreenState(!bWindowed, bWindowed ? NULL : m_pOutput);
 
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
     selectResolution(cd.Width, cd.Height, bWindowed);
 #elif defined(USE_DX10)
     DXGI_MODE_DESC& desc = m_ChainDesc.BufferDesc;
@@ -823,7 +823,7 @@ void CHW::Reset(HWND hwnd)
 
 	if (bWindowed)
 	{
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
         // TODO: fix
 		cd_fs.RefreshRate.Numerator = 60;
         cd_fs.RefreshRate.Denominator = 1;
@@ -833,14 +833,14 @@ void CHW::Reset(HWND hwnd)
 #endif
 	}
 	else {
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
         cd_fs.RefreshRate = selectRefresh(cd.Width, cd.Height, cd.Format);
 #elif defined(USE_DX10)
         desc.RefreshRate = selectRefresh(desc.Width, desc.Height, desc.Format);
 #endif
     }
 
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
     DXGI_MODE_DESC mode;
     ZeroMemory(&mode, sizeof(mode));
 
@@ -863,7 +863,7 @@ void CHW::Reset(HWND hwnd)
     _RELEASE(pBaseZB);
     _RELEASE(pBaseRT);
 
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
     UINT flags = DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
     if (m_SupportsVRR) {
         flags |= DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING;
@@ -1091,7 +1091,7 @@ extern void unregister_reshade();
 
 void CHW::OnAppActivate()
 {
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
     BOOL is_windowed = m_ChainDescFullscreen.Windowed;
 #elif defined(USE_DX10)
     BOOL is_windowed = m_ChainDesc.Windowed;
@@ -1102,7 +1102,7 @@ void CHW::OnAppActivate()
         ShowWindow(m_hWnd, SW_RESTORE);
         m_pSwapChain->SetFullscreenState(TRUE, m_pOutput);
 
-#ifdef USE_DX11
+#if (RENDER == R_R4)
         if (!strstr(Core.Params, dxgiOld)) {
             _SHOW_REF("refCount:pBaseZB", pBaseZB);
             _RELEASE(pBaseZB);
@@ -1135,7 +1135,7 @@ void CHW::OnAppActivate()
 
 void CHW::OnAppDeactivate()
 {
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
     BOOL is_windowed = m_ChainDescFullscreen.Windowed;
 #elif defined(USE_DX10)
     BOOL is_windowed = m_ChainDesc.Windowed;
@@ -1148,7 +1148,7 @@ void CHW::OnAppDeactivate()
 		
         m_pSwapChain->SetFullscreenState(FALSE, NULL);
 
-#ifdef USE_DX11
+#if (RENDER == R_R4)
         if (!strstr(Core.Params, dxgiOld)) {
             _SHOW_REF("refCount:pBaseZB", pBaseZB);
             _RELEASE(pBaseZB);
@@ -1467,7 +1467,7 @@ void fill_vid_mode_list(CHW* _hw)
 
 void CHW::UpdateViews()
 {
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
     DXGI_SWAP_CHAIN_DESC1& sd = m_ChainDesc;
 #elif defined(USE_DX10)
     DXGI_SWAP_CHAIN_DESC& sd = m_ChainDesc;
@@ -1490,7 +1490,7 @@ void CHW::UpdateViews()
 	ID3DTexture2D* pDepthStencil = NULL;
 
     D3D_TEXTURE2D_DESC descDepth;
-#if defined(USE_DX11)
+#if (RENDER == R_R4)
 	descDepth.Width  = sd.Width;
 	descDepth.Height = sd.Height;
 #elif defined(USE_DX10)

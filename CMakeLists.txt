@@ -15,6 +15,11 @@ option(XRAY_USE_SYSTEM_BULLET "Prefer system Bullet via pkg-config when availabl
 option(XRAY_PHYSICS_BULLET_MT "Enable multithreaded Bullet (BT_THREADSAFE=1, btDiscreteDynamicsWorldMt)" ON)
 option(XRAY_BUILD_LINUX_FULL_ENGINE "Build the native Linux engine layers" OFF)
 option(XRAY_BUILD_WINDOWS_R5_ONLY "Build the Windows engine with only the Vulkan R5 renderer" OFF)
+set(_xray_combined_default OFF)
+if(WIN32 AND MINGW AND XRAY_BUILD_VULKAN_RHI AND NOT XRAY_BUILD_PAL_TESTS_ONLY AND NOT XRAY_BUILD_WINDOWS_R5_ONLY)
+    set(_xray_combined_default ON)
+endif()
+option(XRAY_BUILD_COMBINED_R4_R5 "Build a single Windows xrEngine.exe containing both DX11 R4 and delay-loaded Vulkan R5" ${_xray_combined_default})
 set(_anomaly_default "${CMAKE_CURRENT_SOURCE_DIR}/../Anomaly")
 if(WIN32 AND NOT CMAKE_CROSSCOMPILING AND NOT EXISTS "${_anomaly_default}/fsgame.ltx"
    AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../Anomaly-Monolith-VK-Windows/fsgame.ltx")
@@ -29,6 +34,11 @@ endif()
 if(XRAY_BUILD_WINDOWS_R5_ONLY AND
    (NOT WIN32 OR NOT XRAY_BUILD_VULKAN_RHI OR XRAY_BUILD_PAL_TESTS_ONLY OR XRAY_BUILD_LEGACY_R1_R3))
     message(FATAL_ERROR "XRAY_BUILD_WINDOWS_R5_ONLY requires a full Windows build with Vulkan and without R1-R3")
+endif()
+
+if(XRAY_BUILD_COMBINED_R4_R5 AND
+   (NOT WIN32 OR NOT MINGW OR NOT XRAY_BUILD_VULKAN_RHI OR XRAY_BUILD_PAL_TESTS_ONLY OR XRAY_BUILD_WINDOWS_R5_ONLY))
+    message(FATAL_ERROR "XRAY_BUILD_COMBINED_R4_R5 requires a full Windows MinGW build with Vulkan and without XRAY_BUILD_WINDOWS_R5_ONLY")
 endif()
 
 if(XRAY_BUILD_LEGACY_R1_R3)
@@ -152,7 +162,7 @@ if(XRAY_ENABLE_TESTS)
     if(Python3_Interpreter_FOUND)
         add_test(
             NAME h1_source_hygiene_contract
-            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/h1_source_hygiene_contract.py" "${CMAKE_CURRENT_SOURCE_DIR}"
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/h1_source_hygiene_contract.py" "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_BINARY_DIR}"
         )
         set_tests_properties(h1_source_hygiene_contract PROPERTIES TIMEOUT 30)
 
@@ -542,6 +552,10 @@ add_subdirectory("src/3rd party/crypto")
 add_subdirectory("src/3rd party/cximage")
 endif()
 
+if(WIN32 OR (XRAY_BUILD_LINUX_FULL_ENGINE AND XRAY_BUILD_VULKAN_RHI))
+add_subdirectory("src/Layers/xrRender_common")
+endif()
+
 if(WIN32)
 add_subdirectory("src/ReShadeCompat")
 
@@ -660,12 +674,10 @@ if(NOT CMAKE_CROSSCOMPILING)
 endif()
 
 function(monolith_add_windows_engine_executable)
-    cmake_parse_arguments(ARG "" "TARGET;RENDERER_DEFINE;CXX_STANDARD_FEATURE" "RENDERER_LIBS;EXTRA_COMPILE_DEFS;DIRECTX_LIBS" ${ARGN})
+    cmake_parse_arguments(ARG "" "TARGET;BACKEND_MANIFEST;CXX_STANDARD_FEATURE" "RENDERER_LIBS;EXTRA_COMPILE_DEFS;DIRECTX_LIBS" ${ARGN})
     add_executable(${ARG_TARGET} WIN32
         src/xrEngine/x_ray.cpp
-        src/xrEngine/EngineAPI.cpp
-        src/xrEngine/xr_ioc_cmd.cpp
-        src/xrEngine/GIFResource.cpp
+        "${ARG_BACKEND_MANIFEST}"
         src/xrEngine/resource.rc
     )
     if(ARG_CXX_STANDARD_FEATURE)
@@ -681,18 +693,14 @@ function(monolith_add_windows_engine_executable)
         "${MONOLITH_SDK_ROOT}/include"
         "${MONOLITH_SDK_ROOT}/include/OpenAutomate"
     )
-    target_include_directories(${ARG_TARGET} SYSTEM AFTER PRIVATE
-        "${MONOLITH_SDK_ROOT}/include/dxsdk"
-    )
     target_compile_definitions(${ARG_TARGET} PRIVATE
-        ${ARG_RENDERER_DEFINE}
         ${ARG_EXTRA_COMPILE_DEFS}
         ENGINE_BUILD
         AL_LIBTYPE_STATIC
         $<$<BOOL:${XRAY_USE_SDL3}>:XRAY_USE_SDL3>
     )
     set(_texture_tools)
-    if(TARGET NVTT)
+    if(TARGET NVTT AND ARG_DIRECTX_LIBS)
         set(_texture_tools "NVTT,")
     endif()
     string(JOIN "," _renderer_libs_csv ${ARG_RENDERER_LIBS})
@@ -733,40 +741,49 @@ function(monolith_add_windows_engine_executable)
     endif()
 endfunction()
 
-# Layer 2E: Main Engine Executable
-if(XRAY_BUILD_WINDOWS_R5_ONLY)
+# Layer 2E: Main Engine Executables
+if(NOT XRAY_BUILD_WINDOWS_R5_ONLY)
+    if(XRAY_BUILD_COMBINED_R4_R5)
+        monolith_add_windows_engine_executable(
+            TARGET xrEngine
+            BACKEND_MANIFEST src/xrEngine/backends/compiled_backends_r4_r5.cpp
+            RENDERER_LIBS xrRender_R4 xrRender_R5 xrRender_common xrRender_VK_factories xrRender_VK_rhi imgui_dx11
+            DIRECTX_LIBS d3d11 d3dx9_43 d3dx10_43 dxgi dxguid d3dcompiler d3d10
+        )
+        set_target_properties(xrEngine PROPERTIES XRAY_DELAY_LOAD_VULKAN TRUE)
+        if(MINGW)
+            target_link_options(xrEngine PRIVATE "-Wl,-Map,$<TARGET_FILE_DIR:xrEngine>/xrEngine.map")
+        endif()
+    else()
+        monolith_add_windows_engine_executable(
+            TARGET xrEngine
+            BACKEND_MANIFEST src/xrEngine/backends/compiled_backends_r4.cpp
+            RENDERER_LIBS xrRender_R4 xrRender_common imgui_dx11
+            DIRECTX_LIBS d3d11 d3dx9_43 d3dx10_43 dxgi dxguid d3dcompiler d3d10
+        )
+    endif()
+endif()
+
+if(TARGET xrRender_R5 AND NOT XRAY_BUILD_COMBINED_R4_R5)
     monolith_add_windows_engine_executable(
-        TARGET xrEngine
-        RENDERER_DEFINE XRAY_NATIVE_R5
-        RENDERER_LIBS xrRender_R5 xrRender_VK_factories xrRender_VK_rhi
+        TARGET xrEngine_R5
+        BACKEND_MANIFEST src/xrEngine/backends/compiled_backends_r5.cpp
+        RENDERER_LIBS xrRender_R5 xrRender_common xrRender_VK_factories xrRender_VK_rhi
     )
     if(MINGW)
-        target_link_options(xrEngine PRIVATE "-Wl,-Map,$<TARGET_FILE_DIR:xrEngine>/xrEngine.map")
+        target_link_options(xrEngine_R5 PRIVATE "-Wl,-Map,$<TARGET_FILE_DIR:xrEngine_R5>/xrEngine_R5.map")
     endif()
-else()
-    set(_R4_RENDERER_LIBS xrRender_R4 imgui_dx11)
-    set(_R4_EXTRA_DEFS)
-    if(TARGET xrRender_R5_bridge)
-        list(APPEND _R4_RENDERER_LIBS xrRender_R5_bridge xrRender_VK_factories)
-        list(APPEND _R4_EXTRA_DEFS XRAY_ENABLE_R5_BRIDGE)
-    endif()
-    monolith_add_windows_engine_executable(
-        TARGET xrEngine
-        RENDERER_DEFINE STATIC_RENDERER_R4
-        RENDERER_LIBS ${_R4_RENDERER_LIBS}
-        EXTRA_COMPILE_DEFS ${_R4_EXTRA_DEFS}
-        DIRECTX_LIBS d3d11 d3dx9_43 d3dx10_43 dxgi dxguid d3dcompiler d3d10
-    )
-    if(TARGET xrRender_R5_bridge)
-        set_property(TARGET xrEngine PROPERTY XRAY_DELAY_LOAD_VULKAN TRUE)
-    endif()
+endif()
+
+if(TARGET h0_render_r5_windows_smoke)
+    add_dependencies(h0_render_r5_windows_smoke stage_windows_runtime)
 endif()
 
 if(XRAY_BUILD_LEGACY_R1_R3)
     if(TARGET xrRender_R1)
         monolith_add_windows_engine_executable(
             TARGET xrEngine_R1
-            RENDERER_DEFINE STATIC_RENDERER_R1
+            BACKEND_MANIFEST src/xrEngine/backends/compiled_backends_r1.cpp
             CXX_STANDARD_FEATURE cxx_std_23
             RENDERER_LIBS xrRender_R1 imgui_dx9
             DIRECTX_LIBS d3d9 d3dx9_43 dxguid
@@ -775,7 +792,7 @@ if(XRAY_BUILD_LEGACY_R1_R3)
     if(TARGET xrRender_R2)
         monolith_add_windows_engine_executable(
             TARGET xrEngine_R2
-            RENDERER_DEFINE STATIC_RENDERER_R2
+            BACKEND_MANIFEST src/xrEngine/backends/compiled_backends_r2.cpp
             CXX_STANDARD_FEATURE cxx_std_23
             RENDERER_LIBS xrRender_R2 imgui_dx9
             DIRECTX_LIBS d3d9 d3dx9_43 dxguid
@@ -784,7 +801,7 @@ if(XRAY_BUILD_LEGACY_R1_R3)
     if(TARGET xrRender_R3)
         monolith_add_windows_engine_executable(
             TARGET xrEngine_R3
-            RENDERER_DEFINE STATIC_RENDERER_R3
+            BACKEND_MANIFEST src/xrEngine/backends/compiled_backends_r3.cpp
             CXX_STANDARD_FEATURE cxx_std_23
             RENDERER_LIBS xrRender_R3 imgui_dx10
             DIRECTX_LIBS d3d10 d3dx10_43 d3dx9_43 dxgi dxguid d3dcompiler
@@ -792,7 +809,8 @@ if(XRAY_BUILD_LEGACY_R1_R3)
     endif()
 endif()
 
-add_executable(AnomalyLauncher WIN32
+# Retain the legacy launcher for explicit builds only. Windows releases use the Rust GUI.
+add_executable(AnomalyLauncher WIN32 EXCLUDE_FROM_ALL
     src/launcher/anomaly_launcher_win.cpp
     src/launcher/launcher_config.cpp
     src/launcher/anomaly_launcher.rc
@@ -811,6 +829,7 @@ find_library(ICUUC_LIBRARY NAMES icuuc libicuuc.so.78 REQUIRED)
 
 add_executable(xrEngine
     src/xrEngine/x_ray.cpp
+    src/xrEngine/backends/compiled_backends_r5.cpp
 )
 target_include_directories(xrEngine PRIVATE
     "${MONOLITH_SRC_ROOT}/xrEngine"
@@ -824,18 +843,17 @@ target_include_directories(xrEngine PRIVATE
 )
 target_compile_definitions(xrEngine PRIVATE
     ENGINE_BUILD
-    XRAY_NATIVE_R5
-    XRAY_ENABLE_R5_BRIDGE
     $<$<BOOL:${XRAY_USE_SDL3}>:XRAY_USE_SDL3>
 )
 target_link_libraries(xrEngine PRIVATE
-    "$<LINK_GROUP:RESCAN,xrEngine_lib,xrGame,${_xrr_rescan_libs}xrRender_R5,xrRender_VK_factories,xrRender_VK_rhi,monolith_pal,xrPhysics,xrPhysics_bullet,xrSound,xrNetServer,xrCDB,xrParticles,xrXMLParser,xrAPI,xrCore,luabind,luajit,lua_extensions,crypto,cximage,imgui,giflib,theora,ode,xrCPU_Pipe>"
+    "$<LINK_GROUP:RESCAN,xrEngine_lib,xrGame,${_xrr_rescan_libs}xrRender_R5,xrRender_common,xrRender_VK_factories,xrRender_VK_rhi,monolith_pal,xrPhysics,xrPhysics_bullet,xrSound,xrNetServer,xrCDB,xrParticles,xrXMLParser,xrAPI,xrCore,luabind,luajit,lua_extensions,crypto,cximage,imgui,giflib,theora,ode,xrCPU_Pipe>"
     SDL3::SDL3
     ${ICUUC_LIBRARY}
     dl
     Threads::Threads
 )
 set_target_properties(xrEngine PROPERTIES BUILD_RPATH "$ORIGIN")
+target_link_options(xrEngine PRIVATE -Wl,--disable-new-dtags)
 
 add_executable(AnomalyVK
     src/launcher/linux_launcher.cpp
@@ -843,15 +861,56 @@ add_executable(AnomalyVK
 target_compile_features(AnomalyVK PRIVATE cxx_std_23)
 endif() # WIN32 / Linux full engine
 
-if(TARGET xrEngine AND EXISTS "${MONOLITH_DXC_LIBRARY}")
-    add_custom_target(stage_dxc
-        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:xrEngine>"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${MONOLITH_DXC_LIBRARY}" "$<TARGET_FILE_DIR:xrEngine>/${MONOLITH_DXC_NAME}"
-        COMMENT "Staging ${MONOLITH_DXC_NAME} alongside xrEngine"
-        VERBATIM
-    )
-    add_dependencies(xrEngine stage_dxc)
+if(XRAY_BUILD_VULKAN_RHI AND EXISTS "${MONOLITH_DXC_LIBRARY}")
+    set(_dxc_primary_target "")
+    if(TARGET xrEngine AND (NOT WIN32 OR XRAY_BUILD_COMBINED_R4_R5))
+        set(_dxc_primary_target xrEngine)
+    elseif(TARGET xrEngine_R5)
+        set(_dxc_primary_target xrEngine_R5)
+    endif()
+    if(_dxc_primary_target)
+        add_custom_target(stage_dxc
+            COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${_dxc_primary_target}>"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${MONOLITH_DXC_LIBRARY}" "$<TARGET_FILE_DIR:${_dxc_primary_target}>/${MONOLITH_DXC_NAME}"
+            COMMENT "Staging ${MONOLITH_DXC_NAME} alongside ${_dxc_primary_target}"
+            VERBATIM
+        )
+        add_dependencies(${_dxc_primary_target} stage_dxc)
+        if(TARGET xrEngine_R5 AND NOT _dxc_primary_target STREQUAL "xrEngine_R5")
+            add_dependencies(xrEngine_R5 stage_dxc)
+        endif()
+    endif()
+endif()
+
+if(WIN32 AND XRAY_ENABLE_TESTS AND Python3_Interpreter_FOUND)
+    if(TARGET xrEngine AND XRAY_BUILD_COMBINED_R4_R5)
+        add_test(
+            NAME windows_renderer_imports_contract_combined
+            COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/windows_renderer_imports_contract.py"
+                --mode combined
+                --exe "$<TARGET_FILE:xrEngine>"
+                --check-runtime-dlls-dir "$<TARGET_FILE_DIR:xrEngine>"
+        )
+        set_tests_properties(windows_renderer_imports_contract_combined PROPERTIES TIMEOUT 30)
+    elseif(TARGET xrEngine)
+        add_test(
+            NAME windows_renderer_imports_contract_r4
+            COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/windows_renderer_imports_contract.py"
+                --mode r4-only
+                --exe "$<TARGET_FILE:xrEngine>"
+        )
+        set_tests_properties(windows_renderer_imports_contract_r4 PROPERTIES TIMEOUT 30)
+    endif()
+    if(TARGET xrEngine_R5)
+        add_test(
+            NAME windows_renderer_imports_contract_r5
+            COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/windows_renderer_imports_contract.py"
+                --mode r5-only
+                --exe "$<TARGET_FILE:xrEngine_R5>"
+        )
+        set_tests_properties(windows_renderer_imports_contract_r5 PROPERTIES TIMEOUT 30)
+    endif()
 endif()
 
 # Tests
@@ -895,6 +954,98 @@ if(XRAY_ENABLE_TESTS)
     add_executable(npc_torch_motion_contract tests/npc_torch_motion_contract.cpp)
     target_link_libraries(npc_torch_motion_contract PRIVATE xrCore)
     add_test(NAME npc_torch_motion_contract COMMAND npc_torch_motion_contract)
+
+    if(TARGET xrRender_common AND (TARGET xrRender_R5 OR TARGET xrRender_R4))
+        set(_abi_objs)
+        set(_abi_defs)
+        add_library(renderer_abi_tu_engine OBJECT tests/renderer_abi_tu_engine.cpp)
+        target_compile_features(renderer_abi_tu_engine PRIVATE cxx_std_23)
+        target_compile_definitions(renderer_abi_tu_engine PRIVATE
+            ENGINE_BUILD
+            $<$<BOOL:${XRAY_USE_SDL3}>:XRAY_USE_SDL3>
+        )
+        target_include_directories(renderer_abi_tu_engine PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests"
+            "${MONOLITH_SRC_ROOT}/xrEngine"
+            "${MONOLITH_SRC_ROOT}"
+            "${MONOLITH_SRC_ROOT}/Include"
+            "${MONOLITH_SDK_ROOT}/include"
+        )
+        target_link_libraries(renderer_abi_tu_engine PRIVATE xrCore xrAPI)
+        list(APPEND _abi_objs $<TARGET_OBJECTS:renderer_abi_tu_engine>)
+
+        if(TARGET xrRender_R5)
+            add_library(renderer_abi_tu_r5 OBJECT tests/renderer_abi_tu_r5.cpp)
+            target_compile_features(renderer_abi_tu_r5 PRIVATE cxx_std_23)
+            target_include_directories(renderer_abi_tu_r5 PRIVATE
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests"
+                "${MONOLITH_SRC_ROOT}/Layers/xrRender_R5"
+                "${MONOLITH_SRC_ROOT}/Layers/xrRender_common"
+                "${MONOLITH_SRC_ROOT}"
+                "${MONOLITH_SRC_ROOT}/Include"
+                "${MONOLITH_SDK_ROOT}/include"
+            )
+            target_link_libraries(renderer_abi_tu_r5 PRIVATE xrRender_common xrCore xrAPI xrCDB xrParticles xrCPU_Pipe)
+            list(APPEND _abi_objs $<TARGET_OBJECTS:renderer_abi_tu_r5>)
+            list(APPEND _abi_defs XRAY_ABI_HAS_R5)
+        endif()
+
+        if(TARGET xrRender_R4)
+            add_library(renderer_abi_tu_r4 OBJECT tests/renderer_abi_tu_r4.cpp)
+            target_compile_features(renderer_abi_tu_r4 PRIVATE cxx_std_23)
+            target_compile_definitions(renderer_abi_tu_r4 PRIVATE XRRENDER_R4_EXPORTS)
+            target_include_directories(renderer_abi_tu_r4 PRIVATE
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests"
+                "${MONOLITH_SRC_ROOT}/Layers/xrRenderPC_R4"
+                "${MONOLITH_SRC_ROOT}/Layers/xrRender"
+                "${MONOLITH_SRC_ROOT}/Layers/xrRenderDX10"
+                "${MONOLITH_SRC_ROOT}/Layers/xrRender_common"
+                "${MONOLITH_SRC_ROOT}"
+                "${MONOLITH_SRC_ROOT}/Include"
+                "${MONOLITH_SDK_ROOT}/include"
+                "${MONOLITH_SDK_ROOT}/include/nvapi"
+                "${MONOLITH_SDK_ROOT}/include/OpenAutomate"
+            )
+            target_include_directories(renderer_abi_tu_r4 SYSTEM AFTER PRIVATE
+                "${MONOLITH_SDK_ROOT}/include/dxsdk"
+            )
+            target_link_libraries(renderer_abi_tu_r4 PRIVATE xrRender_common xrCore xrAPI xrCDB xrParticles xrCPU_Pipe)
+            list(APPEND _abi_objs $<TARGET_OBJECTS:renderer_abi_tu_r4>)
+            list(APPEND _abi_defs XRAY_ABI_HAS_R4)
+        endif()
+
+        add_executable(renderer_abi_contract
+            tests/renderer_abi_contract_main.cpp
+            tests/h0_render_r5_linux_host.cpp
+            "${MONOLITH_SRC_ROOT}/xrEngine/bone.cpp"
+            "${MONOLITH_SRC_ROOT}/xrEngine/defines.cpp"
+            "${MONOLITH_SRC_ROOT}/xrEngine/GameFont.cpp"
+            "${MONOLITH_SRC_ROOT}/xrEngine/GameMtlLib.cpp"
+            "${MONOLITH_SRC_ROOT}/xrEngine/GameMtlLib_Engine.cpp"
+            "${MONOLITH_SRC_ROOT}/xrEngine/IRender.cpp"
+            "${MONOLITH_SRC_ROOT}/xrEngine/IRenderable.cpp"
+            "${MONOLITH_SRC_ROOT}/xrEngine/MbHelpers.cpp"
+            "${MONOLITH_SRC_ROOT}/xrEngine/shader_bus.cpp"
+            "${MONOLITH_SRC_ROOT}/xrEngine/SkeletonMotions.cpp"
+            "${MONOLITH_SRC_ROOT}/xrEngine/xrTheora_Stream.cpp"
+            "${MONOLITH_SRC_ROOT}/xrEngine/xrTheora_Surface.cpp"
+            ${_abi_objs}
+        )
+        target_compile_features(renderer_abi_contract PRIVATE cxx_std_23)
+        target_compile_definitions(renderer_abi_contract PRIVATE ${_abi_defs})
+        target_include_directories(renderer_abi_contract PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests"
+            "${MONOLITH_SRC_ROOT}"
+            "${MONOLITH_SRC_ROOT}/Include"
+            "${MONOLITH_SDK_ROOT}/include"
+        )
+        target_link_libraries(renderer_abi_contract PRIVATE xrRender_common xrSound theora xrAPI xrCore xrCDB xrParticles xrCPU_Pipe)
+        if(TARGET stage_windows_runtime)
+            add_dependencies(renderer_abi_contract stage_windows_runtime)
+        endif()
+        add_test(NAME renderer_abi_contract COMMAND renderer_abi_contract)
+        set_tests_properties(renderer_abi_contract PROPERTIES ENVIRONMENT "XRAY_NO_DIALOGS=1" TIMEOUT 60)
+    endif()
 
     add_executable(h0_layer1_smoke tests/h0_layer1_smoke.cpp)
     target_link_libraries(h0_layer1_smoke PRIVATE

@@ -230,6 +230,7 @@ public:
     void begin_color_only_preserve();
     void begin_pass_with_read_only_depth(rhi::rhi_texture_handle external_depth,
         float clear_r = 0.0f, float clear_g = 0.0f, float clear_b = 0.0f, float clear_a = 1.0f);
+    void begin_pass_with_cleared_depth(rhi::rhi_texture_handle external_depth, bool preserve_color);
     void end_pass_for_sampling();
 
     rhi::rhi_texture_handle color_handle() const noexcept { return m_color; }

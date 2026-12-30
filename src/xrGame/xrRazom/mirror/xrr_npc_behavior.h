@@ -831,4 +831,22 @@ public:
 private:
     std::unordered_map<std::string, std::int32_t> values_;
 };
+
+inline std::string preferred_actor_community_id(std::string_view community)
+{
+    if (community.empty())
+        return {};
+    if (community == "actor" || community.starts_with("actor_"))
+        return std::string(community);
+    std::string out;
+    out.reserve(6 + community.size());
+    out.append("actor_");
+    out.append(community);
+    return out;
+}
+
+inline bool avatar_name_safe_for_server_str(std::string_view name)
+{
+    return !name.empty() && name.find(":lname_") == std::string_view::npos;
+}
 } // namespace xrr
